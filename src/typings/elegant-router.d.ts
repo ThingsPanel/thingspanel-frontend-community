@@ -30,7 +30,7 @@ declare module "@elegant-router/types" {
     "alarm_notification-record": "/alarm/notification-record";
     "alarm_warning-message": "/alarm/warning-message";
     "apply": "/apply";
-    "apply_plugin": "/apply/plugin";
+    "apply_plugin": "/plugin-management";
     "apply_service": "/apply/service";
     "automation": "/automation";
     "automation_linkage-edit": "/automation/linkage-edit";

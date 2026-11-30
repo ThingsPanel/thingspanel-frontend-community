@@ -140,7 +140,7 @@
   "route.visualization-app-preview": "Dashboard Preview",
   "route.alarm_warning-message": "Alert Center",
   "route.personal-center": "Personal Center",
-  "route.apply_plugin": "Apply Plugin",
+  "route.apply_plugin": "Plugin Management",
   "route.device_integration": "Third-party Integrations",
   "route.device_plugin-install": "Plugin install",
   "route.device_service-details": "Third-party Integration Details",

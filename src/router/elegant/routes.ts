@@ -96,7 +96,7 @@ export const generatedRoutes: GeneratedRoute[] = [
     children: [
       {
         name: 'apply_plugin',
-        path: '/apply/plugin',
+        path: '/plugin-management',
         component: 'view.apply_plugin',
         meta: {
           title: 'apply_plugin',

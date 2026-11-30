@@ -134,7 +134,7 @@
   "route.device_market-installed": "已安装方案",
   "route.device_market-installed-detail": "安装详情",
   "route.personal-center": "个人中心",
-  "route.apply_plugin": "应用插件",
+  "route.apply_plugin": "插件管理",
   "route.device_integration": "三方接入",
   "route.device_plugin-install": "插件安装",
   "route.device_service-details": "三方接入详情",
