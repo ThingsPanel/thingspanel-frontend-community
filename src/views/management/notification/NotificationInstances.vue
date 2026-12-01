@@ -55,6 +55,7 @@ const canEditAccounts = computed(() => capabilities.value.canManageAccounts && B
 const plugins = ref<NotificationPlugin[]>([])
 const instances = ref<NotificationInstance[]>([])
 const loading = ref(false)
+const listFailed = ref(false)
 const saving = ref(false)
 const errorText = ref('')
 const successText = ref('')
@@ -200,6 +201,7 @@ function clearSecretsAndEditor() {
 
 function clearSessionState() {
   saving.value = false
+  listFailed.value = false
   loading.value = false
   plugins.value = []
   instances.value = []
@@ -242,6 +244,7 @@ async function loadInstances() {
     return
   }
   const generation = ++viewGeneration.value
+  listFailed.value = false
   loading.value = true
   errorText.value = ''
   try {
@@ -257,7 +260,20 @@ async function loadInstances() {
     total.value = instanceResponse.data.total
   } catch (error) {
     if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
-    errorText.value = notificationErrorMessage(error, '无法读取通知账号。', 'Could not load notification accounts.')
+    listFailed.value = true
+    plugins.value = []
+    instances.value = []
+    total.value = 0
+    if (error instanceof NotificationClientError && error.httpStatus === 403) {
+      errorText.value = tx('无权查看此租户的通知渠道。', 'You do not have access to this tenant’s channels.')
+    } else if (error instanceof Error && error.message && !/^notification request failed[.!]?$/i.test(error.message)) {
+      errorText.value = notificationErrorMessage(error, '通知渠道加载失败。', 'Could not load notification channels.')
+    } else {
+      errorText.value = tx(
+        '通知渠道加载失败，请点击刷新重试。',
+        'Could not load notification channels. Refresh to retry.'
+      )
+    }
   } finally {
     if (generation === viewGeneration.value) loading.value = false
   }
@@ -280,11 +296,15 @@ function setSchemaDefaults(config: Record<string, unknown>) {
   })
 }
 
-function startOfficialChannel(plugin: NotificationPlugin) {
+function pluginLabel(plugin: NotificationPlugin) {
+  if (plugin.pluginId === 'thingspanel.smtp') return tx('邮箱通知', 'Email notifications')
+  if (plugin.pluginId === 'thingspanel.unipush') return tx('App 推送', 'App push')
+  return plugin.manifest.name
+}
+function startChannel(plugin: NotificationPlugin) {
   openCreate()
   selectedPluginId.value = plugin.id
-  formName.value =
-    plugin.pluginId === 'thingspanel.smtp' ? tx('邮箱通知', 'Email notifications') : tx('App 推送', 'App push')
+  formName.value = pluginLabel(plugin)
 }
 function fieldLabel(name: string, schema: SchemaField) {
   if (selectedPlugin.value?.pluginId === 'thingspanel.smtp') {
@@ -854,20 +874,11 @@ onMounted(loadInstances)
         <NSpace>
           <template v-if="canEditAccounts && !loading">
             <NButton
-              v-for="plugin in plugins.filter(
-                p =>
-                  p.enabled &&
-                  ['thingspanel.smtp', 'thingspanel.unipush'].includes(p.pluginId) &&
-                  !instances.some(i => i.pluginRegistrationId === p.id)
-              )"
+              v-for="plugin in plugins.filter(p => p.enabled && !instances.some(i => i.pluginRegistrationId === p.id))"
               :key="plugin.id"
-              @click="startOfficialChannel(plugin)"
+              @click="startChannel(plugin)"
             >
-              {{
-                plugin.pluginId === 'thingspanel.smtp'
-                  ? tx('配置邮箱', 'Set up email')
-                  : tx('配置 App 推送', 'Set up App push')
-              }}
+              {{ tx('配置', 'Set up ') + pluginLabel(plugin) }}
             </NButton>
           </template>
           <NButton @click="loadInstances">{{ tx('刷新', 'Refresh') }}</NButton>
@@ -889,6 +900,7 @@ onMounted(loadInstances)
         }}
       </NAlert>
       <NDataTable
+        v-if="!listFailed"
         :columns="columns"
         :data="instances"
         :loading="loading"

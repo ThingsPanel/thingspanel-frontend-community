@@ -653,6 +653,34 @@ describe('notification instance page submit boundaries', () => {
     wrapper.unmount()
   })
 
+  it('offers a registered third-party plugin by name and opens its channel form', async () => {
+    api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Set up Fixture SMTP')!
+      .trigger('click')
+    await flushPromises()
+    expect((wrapper.get('input[aria-label="Channel name"]').element as HTMLInputElement).value).toBe('Fixture SMTP')
+    wrapper.unmount()
+  })
+
+  it('distinguishes a failed list request from an empty tenant and recovers on refresh', async () => {
+    api.listInstances.mockRejectedValueOnce(new Error('notification request failed'))
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Could not load notification channels. Refresh to retry.')
+    expect(wrapper.text()).not.toContain('notification request failed')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Refresh')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Could not load notification channels.')
+    wrapper.unmount()
+  })
+
   it('shows a configuration failure in the page without issuing notification mutations', async () => {
     api.listPlugins.mockRejectedValueOnce(new NotificationClientError('Notification API is not configured.', null))
     const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
