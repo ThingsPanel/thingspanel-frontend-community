@@ -26,6 +26,7 @@ import {
 } from 'naive-ui'
 import { $t } from '@/locales'
 import { templateNative, type DeviceAccessTemplate } from '@/service/api/template-native'
+import { isBuiltinNativeMqttConfiguration } from '@/service/api/template-settings-state'
 import {
   buildTopicMappingsConfiguration,
   clearTemplateTopicAttempt,
@@ -89,6 +90,7 @@ let disposed = false
 
 const canWrite = computed(() => canManageDeviceGroups(authStore.userInfo.roles))
 const configuration = computed(() => template.value?.configuration ?? null)
+const builtinMqtt = computed(() => isBuiltinNativeMqttConfiguration(configuration.value))
 const access = computed(() => configuration.value?.access ?? null)
 const mappings = computed<TopicMapping[]>(() => configuration.value?.topicMappings ?? [])
 const hasModel = computed(() => Boolean(configuration.value?.model))
@@ -461,8 +463,8 @@ onBeforeUnmount(() => {
           <NDescriptionsItem label="连接方向">
             {{ access.connectionDirection === 'platform_to_device' ? '平台 → 设备' : '设备 → 平台' }}
           </NDescriptionsItem>
-          <NDescriptionsItem label="凭据类型">{{ access.credentialPolicy.kind }}</NDescriptionsItem>
-          <NDescriptionsItem label="自动注册">
+          <NDescriptionsItem v-if="!builtinMqtt" label="凭据类型">{{ access.credentialPolicy.kind }}</NDescriptionsItem>
+          <NDescriptionsItem v-if="!builtinMqtt" label="自动注册">
             {{ access.credentialPolicy.autoRegister ? '是' : '否' }}
           </NDescriptionsItem>
           <NDescriptionsItem label="在线判定">

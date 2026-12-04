@@ -87,9 +87,6 @@ const hasCover = computed(() => Boolean(template.value?.imageAssetId))
 
 const builtinMqtt = computed(() => isBuiltinNativeMqttConfiguration(template.value?.configuration))
 const capabilityIssue = computed(() => nativeMqttPolicyIssue(policy.value, builtinMqtt.value))
-const unsupportedCredentialPolicy = computed(
-  () => builtinMqtt.value && template.value?.configuration.access.credentialPolicy.kind !== 'none'
-)
 function changeOnlineMode(mode: TemplateAccessPolicy['onlineMode']) {
   policy.value = changeTemplateOnlineMode(policy.value, mode, builtinMqtt.value)
 }
@@ -218,8 +215,8 @@ async function retryUnknown() {
 async function savePolicy() {
   if (busy.value) return
   policyError.value = ''
-  if (capabilityIssue.value || unsupportedCredentialPolicy.value) {
-    policyError.value = t('native-mqtt-policy.' + (capabilityIssue.value || 'credentialUnsupported'))
+  if (capabilityIssue.value) {
+    policyError.value = t('native-mqtt-policy.' + capabilityIssue.value)
     return
   }
   const validation = validateAccessPolicy(policy.value)
@@ -233,7 +230,7 @@ async function savePolicy() {
   }
   let configurationJson: string
   try {
-    configurationJson = buildAccessPolicyConfiguration(rawText.value, policy.value)
+    configurationJson = buildAccessPolicyConfiguration(rawText.value, policy.value, builtinMqtt.value)
   } catch (error) {
     message.error(error instanceof Error ? error.message : '无法生成配置内容。')
     return
@@ -382,25 +379,13 @@ onBeforeUnmount(() => {
         </section>
 
         <section>
-          <h4 class="mb-2">注册与在线策略</h4>
+          <h4 class="mb-2">{{ builtinMqtt ? '在线策略' : '注册与在线策略' }}</h4>
           <NAlert v-if="policyError" type="error" :show-icon="false" class="mb-2">{{ policyError }}</NAlert>
           <NForm label-placement="left" label-width="140px">
-            <NFormItem label="自动注册">
+            <NFormItem v-if="!builtinMqtt" label="自动注册">
               <NSpace vertical>
-                <NSwitch v-model:value="policy.autoRegister" :disabled="!canWrite || busy || builtinMqtt" />
-                <NButton
-                  v-if="builtinMqtt && policy.autoRegister"
-                  size="small"
-                  :disabled="!canWrite || busy"
-                  @click="policy.autoRegister = false"
-                >
-                  {{ t('native-mqtt-policy.disableRegistration') }}
-                </NButton>
-                <span class="text-gray-500">
-                  {{
-                    builtinMqtt ? t('native-mqtt-policy.autoRegisterUnsupported') : '开启后允许凭据策略自动登记新设备。'
-                  }}
-                </span>
+                <NSwitch v-model:value="policy.autoRegister" :disabled="!canWrite || busy" />
+                <span class="text-gray-500">开启后允许凭据策略自动登记新设备。</span>
               </NSpace>
             </NFormItem>
             <NFormItem label="在线判定方式">
@@ -419,32 +404,15 @@ onBeforeUnmount(() => {
                 :disabled="!canWrite || busy"
               />
             </NFormItem>
-            <NAlert
-              v-if="builtinMqtt && policy.onlineMode === 'transport'"
-              :show-icon="false"
-              :type="policy.onlineTimeoutSeconds !== 60 ? 'warning' : 'info'"
-              class="mb-3"
-            >
-              {{
-                t(
-                  'native-mqtt-policy.' + (policy.onlineTimeoutSeconds !== 60 ? 'transportNeedsReset' : 'transportHint')
-                )
-              }}
-              <NButton
-                v-if="policy.onlineTimeoutSeconds !== 60"
-                size="small"
-                :disabled="!canWrite || busy"
-                @click="policy.onlineTimeoutSeconds = 60"
-              >
+            <NAlert v-if="capabilityIssue" :show-icon="false" type="warning" class="mb-3">
+              {{ t('native-mqtt-policy.' + capabilityIssue) }}
+              <NButton size="small" :disabled="!canWrite || busy" @click="policy.onlineTimeoutSeconds = 60">
                 {{ t('native-mqtt-policy.resetTransport') }}
               </NButton>
             </NAlert>
-            <NAlert v-if="unsupportedCredentialPolicy" type="warning" :show-icon="false" class="mb-3">
-              {{ t('native-mqtt-policy.credentialUnsupported') }}
-            </NAlert>
             <NSpace>
               <NButton type="primary" :loading="saving" :disabled="!canWrite || busy || !template" @click="savePolicy">
-                保存注册与在线策略
+                {{ builtinMqtt ? '保存在线策略' : '保存注册与在线策略' }}
               </NButton>
             </NSpace>
           </NForm>

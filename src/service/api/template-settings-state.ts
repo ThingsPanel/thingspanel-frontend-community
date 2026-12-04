@@ -4,7 +4,7 @@
  * Three independent edits live here and each one is patched on its own:
  * the cover asset and the administrative state sit next to `configuration`,
  * while the auto-register flag and the online policy live inside
- * `configuration.access`. The policy edit splices only the four scalars it
+ * `configuration.access`. The policy edit splices only the scalars it
  * owns, so provider parameters (which can hold integers above 2^53) keep the
  * server's original tokens.
  */
@@ -59,14 +59,19 @@ export function validateAccessPolicy(policy: TemplateAccessPolicy): string | und
 
 /**
  * Produces the exact `configuration` text to PATCH for the policy edit: only
- * the four policy scalars change, every other token stays as the server sent it.
+ * policy scalars change, every other token stays as the server sent it.
  */
-export function buildAccessPolicyConfiguration(rawText: string, policy: TemplateAccessPolicy): string {
+export function buildAccessPolicyConfiguration(
+  rawText: string,
+  policy: TemplateAccessPolicy,
+  builtinMqtt = false
+): string {
   let text = replaceConfigurationPath(
     rawText,
     ['access', 'credentialPolicy', 'autoRegister'],
-    policy.autoRegister ? 'true' : 'false'
+    String(!builtinMqtt && policy.autoRegister)
   )
+  if (builtinMqtt) text = replaceConfigurationPath(text, ['access', 'credentialPolicy', 'kind'], '"none"')
   text = replaceConfigurationPath(text, ['access', 'onlinePolicy', 'mode'], JSON.stringify(policy.onlineMode))
   text = replaceConfigurationPath(
     text,
@@ -116,11 +121,10 @@ export function isBuiltinNativeMqttConfiguration(
   )
 }
 export function nativeMqttPolicyIssue(
-  policy: TemplateAccessPolicy,
+  policy: Pick<TemplateAccessPolicy, 'onlineMode' | 'onlineTimeoutSeconds'>,
   builtin: boolean
-): 'autoRegisterUnsupported' | 'transportNeedsReset' | undefined {
+): 'transportNeedsReset' | undefined {
   if (!builtin) return undefined
-  if (policy.autoRegister) return 'autoRegisterUnsupported'
   if (policy.onlineMode === 'transport' && policy.onlineTimeoutSeconds !== 60) return 'transportNeedsReset'
   return undefined
 }

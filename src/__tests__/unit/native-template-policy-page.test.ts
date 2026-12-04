@@ -33,7 +33,7 @@ function fixture(timeout = 60, autoRegister = false, deviceKind = 'standalone') 
         protocol: 'mqtt',
         providerId: null,
         serviceInstanceId: null,
-        credentialPolicy: { kind: 'none', autoRegister },
+        credentialPolicy: { kind: autoRegister ? 'token' : 'none', autoRegister },
         onlinePolicy: { mode: 'transport', timeoutSeconds: timeout }
       },
       topicMappings: [],
@@ -53,9 +53,11 @@ describe('native MQTT policy UI', () => {
     getRaw.mockReset()
     patchBody.mockReset()
   })
-  it('disables automatic registration and shows timeout only for timed modes', async () => {
+  it('hides automatic registration and shows timeout only for timed modes', async () => {
     const wrapper = await page()
-    expect(wrapper.findComponent(NSwitch).props('disabled')).toBe(true)
+    expect(wrapper.findComponent(NSwitch).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('自动注册')
+    expect(wrapper.text()).not.toContain('native-mqtt-policy.')
     expect(wrapper.findComponent(NInputNumber).exists()).toBe(false)
     wrapper.findComponent(NSelect).vm.$emit('update:value', 'activity')
     await flushPromises()
@@ -67,19 +69,16 @@ describe('native MQTT policy UI', () => {
     expect(wrapper.text()).not.toContain('native-mqtt-policy.transportNeedsReset')
     wrapper.unmount()
   })
-  it('preserves old unsupported values until explicit correction and save', async () => {
+  it('normalizes legacy credentials only when the online policy is saved', async () => {
     const wrapper = await page(fixture(90, true))
-    expect(wrapper.findComponent(NSwitch).props('value')).toBe(true)
+    expect(wrapper.findComponent(NSwitch).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('自动注册')
     expect(wrapper.text()).toContain('native-mqtt-policy.transportNeedsReset')
     await wrapper
       .findAll('button')
-      .find(b => b.text().includes('保存注册与在线策略'))!
+      .find(b => b.text() === '保存在线策略')!
       .trigger('click')
     expect(patchBody).not.toHaveBeenCalled()
-    await wrapper
-      .findAll('button')
-      .find(b => b.text().includes('native-mqtt-policy.disableRegistration'))!
-      .trigger('click')
     await wrapper
       .findAll('button')
       .find(b => b.text().includes('native-mqtt-policy.resetTransport'))!
@@ -88,11 +87,11 @@ describe('native MQTT policy UI', () => {
     patchBody.mockResolvedValue({ template: fixture(), etag: '"v2"' })
     await wrapper
       .findAll('button')
-      .find(b => b.text().includes('保存注册与在线策略'))!
+      .find(b => b.text() === '保存在线策略')!
       .trigger('click')
     await flushPromises()
     const body = JSON.parse(patchBody.mock.calls[0][1])
-    expect(body.configuration.access.credentialPolicy.autoRegister).toBe(false)
+    expect(body.configuration.access.credentialPolicy).toEqual({ kind: 'none', autoRegister: false })
     expect(body.configuration.access.onlinePolicy.timeoutSeconds).toBe(60)
     wrapper.unmount()
   })
@@ -106,9 +105,7 @@ describe('native MQTT policy UI', () => {
         access: { mode: 'direct', protocol: 'mqtt', providerId: 'provider' }
       })
     ).toBe(false)
-    expect(
-      nativeMqttPolicyIssue({ autoRegister: true, onlineMode: 'transport', onlineTimeoutSeconds: 90 }, false)
-    ).toBeUndefined()
+    expect(nativeMqttPolicyIssue({ onlineMode: 'transport', onlineTimeoutSeconds: 90 }, false)).toBeUndefined()
     expect(
       changeTemplateOnlineMode(
         { autoRegister: false, onlineMode: 'activity', onlineTimeoutSeconds: 120 },

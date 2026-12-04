@@ -107,12 +107,9 @@ const builtinMqtt = computed(() =>
 )
 const capabilityIssue = computed(() =>
   nativeMqttPolicyIssue(
-    { autoRegister: autoRegister.value, onlineMode: onlineMode.value, onlineTimeoutSeconds: timeoutSeconds.value ?? 0 },
+    { onlineMode: onlineMode.value, onlineTimeoutSeconds: timeoutSeconds.value ?? 0 },
     builtinMqtt.value
   )
-)
-const availableCredentialOptions = computed(() =>
-  credentialOptions.map(option => ({ ...option, disabled: builtinMqtt.value && option.value !== 'none' }))
 )
 function changeOnlineMode(mode: OnlineMode) {
   onlineMode.value = mode
@@ -218,7 +215,7 @@ function defaultConfiguration(): TemplateConfiguration {
       protocol: 'mqtt',
       providerId: null,
       parameters: {},
-      credentialPolicy: { kind: credentialKind.value, autoRegister: autoRegister.value },
+      credentialPolicy: { kind: 'none', autoRegister: false },
       onlinePolicy: { mode: onlineMode.value, timeoutSeconds: timeoutSeconds.value ?? 60 },
       connectionDirection: connectionDirection.value,
       serviceInstanceId: null
@@ -247,8 +244,8 @@ function buildConfiguration(): TemplateConfiguration {
       : null
   next.access.credentialPolicy = {
     ...next.access.credentialPolicy,
-    kind: credentialKind.value,
-    autoRegister: autoRegister.value
+    kind: builtinMqtt.value ? 'none' : credentialKind.value,
+    autoRegister: !builtinMqtt.value && autoRegister.value
   }
   next.access.connectionDirection = connectionDirection.value
   next.access.onlinePolicy = {
@@ -514,8 +511,8 @@ async function save() {
     message.error('在线策略时长须为 1 到 86400 秒。')
     return
   }
-  if (capabilityIssue.value || (builtinMqtt.value && credentialKind.value !== 'none')) {
-    message.error(t('native-mqtt-policy.' + (capabilityIssue.value || 'credentialUnsupported')))
+  if (capabilityIssue.value) {
+    message.error(t('native-mqtt-policy.' + capabilityIssue.value))
     return
   }
   if (form.tags.length > 32) {
@@ -697,34 +694,15 @@ function goBack() {
               </NButton>
             </NSpace>
           </NFormItem>
-          <NFormItem label="凭据类型" class="editor-width">
+          <NFormItem v-if="!builtinMqtt" label="凭据类型" class="editor-width">
             <NSelect
               v-model:value="credentialKind"
-              :options="availableCredentialOptions"
+              :options="credentialOptions"
               :disabled="!protocolEditable || saving"
             />
-            <NSpace v-if="builtinMqtt && credentialKind !== 'none'" vertical>
-              <span>{{ t('native-mqtt-policy.credentialUnsupported') }}</span>
-              <NButton size="small" :disabled="!protocolEditable || saving" @click="credentialKind = 'none'">
-                {{ t('native-mqtt-policy.useManagedCredentials') }}
-              </NButton>
-            </NSpace>
           </NFormItem>
-          <NFormItem label="自动注册" class="editor-width">
-            <NSpace vertical>
-              <NCheckbox v-model:checked="autoRegister" :disabled="!protocolEditable || saving || builtinMqtt">
-                启用自动注册
-              </NCheckbox>
-              <span v-if="builtinMqtt">{{ t('native-mqtt-policy.autoRegisterUnsupported') }}</span>
-              <NButton
-                v-if="builtinMqtt && autoRegister"
-                size="small"
-                :disabled="!protocolEditable || saving"
-                @click="autoRegister = false"
-              >
-                {{ t('native-mqtt-policy.disableRegistration') }}
-              </NButton>
-            </NSpace>
+          <NFormItem v-if="!builtinMqtt" label="自动注册" class="editor-width">
+            <NCheckbox v-model:checked="autoRegister" :disabled="!protocolEditable || saving">启用自动注册</NCheckbox>
           </NFormItem>
           <NFormItem label="连接方向" class="editor-width">
             <NSelect
@@ -750,7 +728,6 @@ function goBack() {
                 :disabled="!protocolEditable || saving"
               />
               <span v-if="!builtinMqtt || onlineMode !== 'transport'" class="unit-label">秒</span>
-              <span v-else>{{ t('native-mqtt-policy.transportHint') }}</span>
               <NSpace v-if="builtinMqtt && onlineMode === 'transport' && timeoutSeconds !== 60" vertical>
                 <span>{{ t('native-mqtt-policy.transportNeedsReset') }}</span>
                 <NButton size="small" :disabled="!protocolEditable || saving" @click="timeoutSeconds = 60">
