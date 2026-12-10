@@ -30,7 +30,7 @@ vi.mock('@/views/device/native-model-consumption', async () => {
 })
 vi.mock('@/views/device/details/modules/public/distribution-and-table.vue', () => ({
   default: {
-    props: ['manualCommand', 'submitApi', 'fetchDataApi', 'nativeCommandsResolved', 'expect'],
+    props: ['manualCommand', 'submitApi', 'fetchDataApi', 'nativeCommandsResolved', 'expect', 'tableColumns'],
     template: '<div />'
   }
 }))
@@ -44,6 +44,19 @@ describe('device detail downlink', () => {
     const [, history] = wrapper.findAllComponents(DistributionAndTable)
     expect(history.props('submitApi')).toBe(attributeDataPub)
     expect(history.props('fetchDataApi')).toBe(getAttributeDataSetLogs)
+  })
+
+  it('shows broker publication and missing device response separately in attribute history', () => {
+    const wrapper = shallowMount(Stats, { props: { id }, global })
+    const [, history] = wrapper.findAllComponents(DistributionAndTable)
+    const status = history.props('tableColumns').find((column: { key: string }) => column.key === 'status')
+    expect(status.render({ status: '1', delivery_state: 'broker_acknowledged' })).toBe(
+      'generate.sentAwaitingDeviceResponse'
+    )
+    expect(status.render({ status: '2', delivery_state: 'acknowledgement_timeout' })).toBe(
+      'generate.deviceResponseTimeout'
+    )
+    expect(status.render({ status: '0' })).toBe('page.expect.pending')
   })
 
   it('uses manual command submission and community receipts for an unbound device', () => {

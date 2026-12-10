@@ -67,8 +67,8 @@ const logColumns = [
   {
     title: $t('generate.status'),
     key: 'status',
-    minWidth: 120,
-    render: (row: { status: string }) => controlLogStatus(row.status)
+    minWidth: 165,
+    render: (row: { status: string; delivery_state?: string }) => controlLogStatus(row.status, row.delivery_state)
   },
   {
     title: $t('generate.attributeDeliveryTime'),
