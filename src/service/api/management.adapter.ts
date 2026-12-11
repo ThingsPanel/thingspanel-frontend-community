@@ -33,6 +33,7 @@ const FIRST_LEVEL_ROUTE_COMPONENT_SPLIT = '$'
 
 /** 浏览器显示路径，与 build/plugins/router.ts 的 routePathTransformer 保持一致 */
 const ROUTE_DISPLAY_PATH_MAP: Record<string, string> = {
+  apply_plugin: '/plugin-management',
   device_config: DEVICE_ROUTE_PATHS.device_config,
   device_template: DEVICE_ROUTE_PATHS.device_template,
   device_integration: DEVICE_ROUTE_PATHS.device_integration,
@@ -42,6 +43,7 @@ const ROUTE_DISPLAY_PATH_MAP: Record<string, string> = {
 
 /** 已有数据库中的旧命名，升级期间统一映射到新的集成路由。 */
 const LEGACY_ROUTE_KEY_MAP: Record<string, string> = {
+  plug_in: 'apply_plugin',
   'device_service-access': 'device_integration'
 }
 
@@ -61,6 +63,7 @@ const HIDDEN_LEGACY_ROUTE_KEYS = new Set(['visualization_thingsvis-template'])
 /** 后台 param1 仍可能使用旧路径，用于组件解析 */
 const LEGACY_PATH_TO_ROUTE: Record<string, string> = {
   ...DEVICE_ROUTE_NAME_BY_PATH,
+  '/apply/plugin': 'apply_plugin',
   '/device/config-detail': 'device_config-detail'
 }
 
