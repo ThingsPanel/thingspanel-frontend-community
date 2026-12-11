@@ -145,7 +145,7 @@ const columns = [
     title: $t('generate.status'),
     minWidth: '140px',
     key: 'status',
-    render: row => (hasModel.value ? row.status_label || '--' : controlLogStatus(row.status))
+    render: row => (hasModel.value ? row.status_label || '--' : controlLogStatus(row.status, row.delivery_state))
   },
   { title: $t('generate.commandConetnt'), minWidth: '140px', key: 'data' },
   {

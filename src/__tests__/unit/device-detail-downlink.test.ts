@@ -69,6 +69,21 @@ describe('device detail downlink', () => {
     expect(table.props('expect')).toBe(false)
   })
 
+  it('distinguishes delivery, response timeout and send failure in community command history', () => {
+    const wrapper = shallowMount(CommandDelivery, { props: { id, deviceData: { device_config: null } }, global })
+    const columns = wrapper.getComponent(DistributionAndTable).props('tableColumns') as
+      | Array<{ key: string; render: (row: { status: string; delivery_state?: string }) => unknown }>
+      | undefined
+    const status = columns?.find(column => column.key === 'status')
+    expect(status?.render({ status: '1', delivery_state: 'broker_acknowledged' })).toBe(
+      'generate.sentAwaitingDeviceResponse'
+    )
+    expect(status?.render({ status: '2', delivery_state: 'acknowledgement_timeout' })).toBe(
+      'generate.deviceResponseTimeout'
+    )
+    expect(status?.render({ status: '2' })).toBe('generate.sendingFail')
+  })
+
   it('uses the pinned model workflow for a bound device', async () => {
     vi.mocked(deviceCommandNative.list).mockResolvedValue({ items: [], page: 1, pageSize: 4, total: 0 })
     const wrapper = shallowMount(CommandDelivery, {
