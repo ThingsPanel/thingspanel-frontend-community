@@ -83,11 +83,8 @@ function describeError(error: unknown): string {
       '此主机尚未启用一键安装（未配置安装代理）。',
       'One-click install is not enabled on this host (no agent configured).'
     )
-  if ((error as any)?.response?.status === 403)
-    return tx(
-      '只有租户管理员可以安装插件，请使用租户管理员账号登录。',
-      'Only a tenant administrator can install plugins. Sign in with a tenant administrator account.'
-    )
+  if (((error as any)?.error?.status ?? (error as any)?.response?.status) === 403)
+    return tx('请使用平台管理员账号安装插件。', 'Sign in as a platform administrator to install plugins.')
   if (code === 'BAD_STATE') return tx('当前状态下不能执行该操作。', 'This is not allowed in the current state.')
   return installErrorMessage(error) || tx('请求失败', 'Request failed')
 }
@@ -96,19 +93,24 @@ async function load() {
   if (locked.value) return
   const version = revision
   loading.value = items.value.length === 0
-  const { data, error } = await getInstallCatalog()
-  loading.value = false
-  if (version !== revision) return
-  if (error) {
-    notice.value = describeError(error)
-    return
-  }
-  notice.value = ''
-  items.value = data || []
-  if (modal.open && modal.item) {
-    const fresh = items.value.find(i => i.id === modal.item?.id)
-    if (fresh) modal.item = fresh
-    if (fresh?.installation) await refreshDetail(fresh.installation.id)
+  try {
+    const { data, error } = await getInstallCatalog()
+    if (version !== revision) return
+    if (error) {
+      notice.value = describeError(error)
+      return
+    }
+    notice.value = ''
+    items.value = data || []
+    if (modal.open && modal.item) {
+      const fresh = items.value.find(i => i.id === modal.item?.id)
+      if (fresh) modal.item = fresh
+      if (fresh?.installation) await refreshDetail(fresh.installation.id)
+    }
+  } catch (error) {
+    if (version === revision) notice.value = describeError(error)
+  } finally {
+    loading.value = false
   }
 }
 
@@ -313,7 +315,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="install-plugins">
-    <NAlert v-if="notice" type="warning" :bordered="false" class="mb-12px">{{ notice }}</NAlert>
+    <NAlert v-if="notice" type="warning" :bordered="false" class="mb-12px">
+      {{ notice }}
+      <NButton text class="ml-8px" :disabled="loading || locked" @click="load">{{ tx('重试', 'Retry') }}</NButton>
+    </NAlert>
     <NSpin :show="loading">
       <NEmpty
         v-if="!items.length && !loading && !notice"

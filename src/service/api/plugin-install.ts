@@ -62,11 +62,13 @@ const quiet = { silentError: true } as any
 
 /** Error code from the backend envelope, e.g. AGENT_OFFLINE, PLUGIN_INSTALL_NOT_CONFIGURED, INVALID_CONFIG. */
 export function installErrorCode(error: any): string {
-  return error?.response?.data?.data?.errorCode || ''
+  return (
+    error?.error?.data?.data?.errorCode || error?.data?.data?.errorCode || error?.response?.data?.data?.errorCode || ''
+  )
 }
 
 export function installErrorMessage(error: any): string {
-  return error?.response?.data?.message || error?.message || ''
+  return error?.error?.message || error?.response?.data?.message || error?.message || ''
 }
 
 export async function getInstallCatalog() {

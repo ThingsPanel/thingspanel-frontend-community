@@ -10,10 +10,10 @@ const api = vi.hoisted(() => ({
   uninstallPlugin: vi.fn()
 }))
 
-vi.mock('@/service/api/plugin-install', () => ({
-  ...api,
-  installErrorCode: (e: any) => e?.code || '',
-  installErrorMessage: (e: any) => e?.message || ''
+vi.mock('@/service/request', () => ({ request: {} }))
+vi.mock('@/service/api/plugin-install', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/service/api/plugin-install')>()),
+  ...api
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ hasRoute: () => true, push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en-us' } }) }))
@@ -70,6 +70,25 @@ describe('plugin install page', () => {
     w.unmount()
   })
 
+  it('shows a rejected catalog request and lets the user reload', async () => {
+    api.getInstallCatalog
+      .mockRejectedValueOnce({ data: null, error: { status: 503, data: { data: { errorCode: 'AGENT_OFFLINE' } } } })
+      .mockResolvedValueOnce({ data: catalog(), error: null })
+    const wrapper = mount(InstallPlugins)
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('The host agent is offline')
+      const retry = wrapper.findAll('button').find(button => button.text() === 'Retry')
+      expect(retry?.attributes('disabled')).toBeUndefined()
+      await retry?.trigger('click')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Home Assistant')
+      expect(wrapper.text()).not.toContain('The host agent is offline')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('opens management over HTTP when randomUUID is unavailable', async () => {
     vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) })
     api.getInstallCatalog.mockResolvedValue({ data: catalog(installed()), error: null })
@@ -86,7 +105,7 @@ describe('plugin install page', () => {
   })
 
   it('explains when the host agent is offline', async () => {
-    api.getInstallCatalog.mockResolvedValue({ data: null, error: { code: 'AGENT_OFFLINE' } })
+    api.getInstallCatalog.mockResolvedValue({ data: null, error: { data: { data: { errorCode: 'AGENT_OFFLINE' } } } })
     const w = mount(InstallPlugins, { attachTo: document.body })
     await flushPromises()
     expect(w.text()).toContain('agent is offline')
