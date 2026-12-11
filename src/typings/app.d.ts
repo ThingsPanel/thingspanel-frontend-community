@@ -1931,6 +1931,8 @@ declare namespace App {
         fieldKey: string
         addAlarm: string
         addAlarmRule: string
+        addConditionAlarm: string
+        addLinkedAlarm: string
         heartbeatFunctionInfo: string
         manualOnlineStatusEdit: string
         forceDeviceOnline: string

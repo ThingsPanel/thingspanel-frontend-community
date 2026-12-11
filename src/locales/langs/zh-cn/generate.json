@@ -438,6 +438,8 @@
   "generate.fieldKey": "键",
   "generate.addAlarm": "新建告警",
   "generate.addAlarmRule": "新建告警规则",
+  "generate.addConditionAlarm": "新建条件告警",
+  "generate.addLinkedAlarm": "新建联动告警",
   "generate.heartbeatFunctionInfo": "当设备模板里启用心跳判断功能，手动修改无效；当前设备模板启用超时时间，在超时的情况下手动修改无效。",
   "generate.manualOnlineStatusEdit": "手动修改在线状态",
   "generate.forceDeviceOnline": "强制设备在线",

@@ -24,6 +24,7 @@ const logger = createLogger('PopUp')
 export interface Props {
   visible: boolean
   type?: 'add' | 'edit'
+  addTitle?: string
   editData?: any
 }
 
@@ -37,7 +38,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const title = computed(() => {
   const titles: Record<ModalType, string> = {
-    add: $t('generate.addAlarm'),
+    add: props.addTitle ?? $t('generate.addAlarm'),
     edit: $t('generate.editAlarm')
   }
   return titles[props.type]

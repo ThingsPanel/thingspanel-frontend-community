@@ -26,6 +26,7 @@ import { useBoolean } from '~/packages/hooks'
 const router = useRouter()
 const auth = useAuthStore()
 const nativeRules = ref(false)
+const addAlarmTitle = computed(() => (nativeRules.value ? $t('generate.addLinkedAlarm') : $t('generate.addAlarm')))
 onMounted(async () => {
   try {
     nativeRules.value =
@@ -287,10 +288,10 @@ const getPlatform = computed(() => {
       class="mr-2"
       @click="router.push({ path: '/automation/rule-edit', query: { kind: 'alarm_policy' } })"
     >
-      新建告警规则
+      {{ $t('generate.addConditionAlarm') }}
     </NButton>
     <NButton :type="nativeRules ? 'default' : 'primary'" @click="addWarningMessageBut">
-      {{ nativeRules ? '新建事件告警' : $t('generate.addAlarm') }}
+      {{ addAlarmTitle }}
     </NButton>
   </div>
   <div class="h-full flex-col">
@@ -321,6 +322,7 @@ const getPlatform = computed(() => {
     v-model:visible="visible"
     :class="getPlatform ? 'w-90%' : 'w-600px'"
     :type="modalType"
+    :add-title="addAlarmTitle"
     :edit-data="editData"
     @new-edit="newEdit"
   />

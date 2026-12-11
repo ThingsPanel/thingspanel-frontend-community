@@ -438,6 +438,8 @@
   "generate.fieldKey": "Field Key",
   "generate.addAlarm": "New Alert",
   "generate.addAlarmRule": "New Alert Rule",
+  "generate.addConditionAlarm": "New condition-based alarm",
+  "generate.addLinkedAlarm": "New automation-triggered alarm",
   "generate.heartbeatFunctionInfo": "Heartbeat Function Info",
   "generate.manualOnlineStatusEdit": "Manual Online Status Edit",
   "generate.forceDeviceOnline": "Force device online",
