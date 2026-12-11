@@ -49,7 +49,8 @@ describe('device detail downlink', () => {
   it('shows broker publication and missing device response separately in attribute history', () => {
     const wrapper = shallowMount(Stats, { props: { id }, global })
     const [, history] = wrapper.findAllComponents(DistributionAndTable)
-    const status = history.props('tableColumns').find((column: { key: string }) => column.key === 'status')
+    const status = history.props('tableColumns')?.find(column => column.key === 'status')
+    if (!status) throw new Error('Attribute history is missing its status column')
     expect(status.render({ status: '1', delivery_state: 'broker_acknowledged' })).toBe(
       'generate.sentAwaitingDeviceResponse'
     )
