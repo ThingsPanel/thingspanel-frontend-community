@@ -93,6 +93,9 @@
   .n-data-table-wrapper {
     border: 1px solid var(--n-border-color, #e1e6ef);
   }
+}
+.resource-hub-page.dashboard-hub,
+.resource-hub-page.plugin-hub {
   .thingspanel-card-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
   }
@@ -102,5 +105,19 @@
   .thingspanel-card-grid + .n-pagination {
     margin-top: 16px;
     justify-content: flex-end;
+  }
+}
+
+.resource-hub-page .market-filter-toolbar .market-filter-field--search {
+  grid-column: auto;
+}
+@media (min-width: 769px) and (max-width: 1120px) {
+  .resource-hub-page .market-filter-toolbar,
+  .resource-hub-page.dashboard-hub .filters {
+    grid-template-columns: minmax(135px, 1.5fr) repeat(2, minmax(100px, 1fr)) auto;
+  }
+  .resource-hub-page .market-filter-field--search,
+  .resource-hub-page.dashboard-hub .filter-control--search {
+    min-width: 0;
   }
 }

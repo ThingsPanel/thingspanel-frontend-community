@@ -1,17 +1,29 @@
 <script setup lang="ts">
-import { HardwareChipOutline, NotificationsOutline, GitNetworkOutline } from '@vicons/ionicons5'
-import { NIcon } from 'naive-ui'
-const icons = { device: HardwareChipOutline, notification: NotificationsOutline, northbound: GitNetworkOutline }
-defineProps<{ kind: keyof typeof icons }>()
+import { HardwareChipOutline, NotificationsOutline, GitNetworkOutline, GridOutline } from '@vicons/ionicons5'
+import { NIcon, useThemeVars } from 'naive-ui'
+const theme = useThemeVars()
+function hideThumbnail(event: Event) {
+  if (event.target instanceof HTMLImageElement) event.target.hidden = true
+}
+const icons = {
+  dashboard: GridOutline,
+  device: HardwareChipOutline,
+  notification: NotificationsOutline,
+  northbound: GitNetworkOutline
+}
+defineProps<{ kind: keyof typeof icons; thumbnail?: string }>()
 </script>
 <template>
-  <article class="plugin-tile" :class="kind">
+  <article class="plugin-tile" :data-kind="kind">
     <header>
       <NIcon size="20"><component :is="icons[kind]" /></NIcon>
       <strong><slot name="title" /></strong>
       <slot name="status" />
     </header>
-    <section><slot /></section>
+    <section>
+      <img v-if="thumbnail" :src="thumbnail" alt="" loading="lazy" @error="hideThumbnail" />
+      <slot />
+    </section>
     <footer v-if="$slots.actions"><slot name="actions" /></footer>
   </article>
 </template>
@@ -23,16 +35,25 @@ defineProps<{ kind: keyof typeof icons }>()
   overflow: hidden;
   border: 1px solid var(--n-border-color, #e1e6ef);
   border-radius: 12px;
-  background: var(--n-color, #fff);
+  background: v-bind('theme.cardColor');
   box-shadow: 0 2px 5px rgb(30 50 90 / 5%);
   transition:
     box-shadow 0.18s,
     border-color 0.18s;
 }
-.notification {
+section img {
+  width: 100%;
+  height: 126px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+[data-kind='dashboard'] {
+  --accent: #326ccc;
+}
+[data-kind='notification'] {
   --accent: #a058c0;
 }
-.northbound {
+[data-kind='northbound'] {
   --accent: #008e87;
 }
 .plugin-tile:hover {

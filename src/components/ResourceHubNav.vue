@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { NTabs, NTab, useThemeVars } from 'naive-ui'
+import { useThemeVars } from 'naive-ui'
 import { pluginQuery } from '@/views/apply/plugin/hub-query'
 import HubViewSwitch from './HubViewSwitch.vue'
 import './resource-hub.scss'
@@ -41,12 +41,28 @@ function go(name: string, localView = true) {
 
 <template>
   <div class="hub-nav">
-    <NTabs :value="String(route.name)" type="line" size="large" @update:value="go">
-      <NTab v-for="page in pages" :key="page" :name="page">{{ t('route.' + page) }}</NTab>
-    </NTabs>
+    <header>
+      <h1>{{ t('route.resource-hub') }}</h1>
+      <HubViewSwitch
+        :grid="route.query.view === 'grid'"
+        @change="router.push({ query: { ...route.query, view: $event ? 'grid' : undefined } })"
+      />
+    </header>
     <div class="hub-filters">
+      <div class="hub-filter">
+        <span class="hub-label">{{ zh ? '资源分类' : 'Resource type' }}</span>
+        <button
+          v-for="page in pages"
+          :key="page"
+          type="button"
+          :aria-pressed="route.name === page"
+          @click="route.name !== page && go(page)"
+        >
+          {{ t('route.' + page) }}
+        </button>
+      </div>
       <div v-if="$slots.category" class="hub-filter">
-        <span class="hub-label">{{ zh ? '插件分类' : 'Category' }}</span>
+        <span class="hub-label">{{ zh ? '插件分类' : 'Plugin type' }}</span>
         <slot name="category" />
       </div>
       <div class="hub-filter">
@@ -64,28 +80,31 @@ function go(name: string, localView = true) {
         </button>
       </div>
     </div>
-    <HubViewSwitch
-      :grid="route.query.view === 'grid'"
-      @change="router.push({ query: { ...route.query, view: $event ? 'grid' : undefined } })"
-    />
   </div>
 </template>
 <style scoped>
 .hub-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
-  padding: 0 16px;
+  margin: 16px 16px 0;
+  background: v-bind('theme.cardColor');
+  border-radius: 10px;
+  padding: 0 24px;
 }
-.hub-nav > .n-tabs {
-  flex-basis: 100%;
+header {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  border-bottom: 1px solid v-bind('theme.dividerColor');
+}
+h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 .hub-filters {
   display: grid;
   gap: 6px;
-  flex: 1;
-  min-width: min(100%, 340px);
+  padding: 12px 0;
 }
 .hub-filter {
   display: flex;
@@ -95,8 +114,8 @@ function go(name: string, localView = true) {
   min-height: 30px;
 }
 .hub-label {
-  width: 5em;
-  color: var(--n-text-color-3, #7c8698);
+  width: v-bind("zh ? '5em' : '8em'");
+  color: v-bind('theme.textColor3');
 }
 .hub-filter :deep(button) {
   color: inherit;
@@ -104,7 +123,7 @@ function go(name: string, localView = true) {
   border: 0;
   font: inherit;
   text-align: left;
-  min-width: 4em;
+  min-width: v-bind("zh ? '4em' : '11em'");
   padding: 4px 0;
   cursor: pointer;
 }
@@ -114,11 +133,14 @@ function go(name: string, localView = true) {
   font-weight: 600;
 }
 @media (max-width: 560px) {
+  .hub-nav {
+    padding: 0 12px;
+  }
   .hub-filter {
-    gap: 6px 12px;
+    gap: 6px 10px;
   }
   .hub-label {
-    width: 4.5em;
+    width: 4em;
   }
 }
 </style>

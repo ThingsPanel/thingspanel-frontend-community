@@ -11,7 +11,19 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
-import { NTable, NSpin, NEmpty, NPagination, NIcon, NButton, NCard, NEllipsis, useDialog, useMessage } from 'naive-ui'
+import {
+  NTag,
+  NTable,
+  NSpin,
+  NEmpty,
+  NPagination,
+  NIcon,
+  NButton,
+  NCard,
+  NEllipsis,
+  useDialog,
+  useMessage
+} from 'naive-ui'
 import { CloudDownloadOutline, GridOutline, ListOutline } from '@vicons/ionicons5'
 import { $t } from '@/locales'
 import {
@@ -28,6 +40,8 @@ import MarketBundleDetailDrawer from './MarketBundleDetailDrawer.vue'
 import MarketLoginModal from '@/views/device/config/modules/market-login-modal.vue'
 import defaultDashboardCover from '@/assets/imgs/default_dashboard_cover.png'
 import AdvancedListLayout from '@/components/list-page/index.vue'
+import ResourceTile from '@/components/PluginTile.vue'
+import { useI18n } from 'vue-i18n'
 import CardGrid from '@/components/card-grid/index.vue'
 import MarketFilterBar from './MarketFilterBar.vue'
 
@@ -43,6 +57,7 @@ const props = withDefaults(
 
 // ========== Auth ==========
 
+const { locale } = useI18n()
 const router = useRouter()
 const dialog = useDialog()
 const message = useMessage()
@@ -411,7 +426,7 @@ onMounted(() => {
     >
       <template #header-title>
         <div class="resource-market-title">
-          <h2 class="text-xl font-bold">看板模板</h2>
+          <h2 v-if="!hubView" class="text-xl font-bold">看板模板</h2>
           <span class="text-gray-400">{{ total }} 个模板</span>
         </div>
       </template>
@@ -444,6 +459,36 @@ onMounted(() => {
             </NEmpty>
           </div>
 
+          <CardGrid v-else-if="hubView" variant="rich">
+            <ResourceTile v-for="item in bundleList" :key="item.bundleKey" kind="dashboard" :thumbnail="item.thumbnail">
+              <template #title>
+                <button class="bundle-link" type="button" @click="handleViewDetail(item)">{{ item.name }}</button>
+              </template>
+              <template #status>
+                <NTag size="small" type="info">{{ locale.startsWith('zh') ? '可安装' : 'Available' }}</NTag>
+              </template>
+              <p v-if="item.description">{{ item.description }}</p>
+              <div class="flex justify-between gap-8px text-gray-500">
+                <span>{{ item.category ? getCategoryLabel(item.category) : $t('route.resource-hub_dashboard') }}</span>
+                <span v-if="item.latestVersion">{{ $t('card.version') }} {{ item.latestVersion }}</span>
+              </div>
+              <div class="flex justify-between gap-8px">
+                <span>{{ item.author }}</span>
+                <span>{{ formatInstallCount(item.installCount) }} {{ $t('market.installCount') }}</span>
+              </div>
+              <template #actions>
+                <NButton size="small" @click="handleViewDetail(item)">{{ $t('market.viewDetail') }}</NButton>
+                <NButton
+                  type="primary"
+                  size="small"
+                  :loading="downloadingBundleKey === item.bundleKey"
+                  @click="handleDownload(item)"
+                >
+                  {{ $t('market.browse.downloadTemplate') }}
+                </NButton>
+              </template>
+            </ResourceTile>
+          </CardGrid>
           <CardGrid v-else variant="rich">
             <div v-for="item in bundleList" :key="item.bundleKey" class="min-w-0">
               <NCard
@@ -574,6 +619,16 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+.bundle-link {
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .resource-market-layout {
   :deep(.inline-search-form),
   :deep(.market-filter-area) {

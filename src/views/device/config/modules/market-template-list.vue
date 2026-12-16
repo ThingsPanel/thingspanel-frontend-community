@@ -252,7 +252,7 @@ onMounted(() => {
     >
       <template #header-title>
         <div class="resource-market-title">
-          <h2 class="text-xl font-bold">设备模板</h2>
+          <h2 v-if="!hubView" class="text-xl font-bold">设备模板</h2>
           <span class="text-gray-400">{{ total }} 个模板</span>
         </div>
       </template>

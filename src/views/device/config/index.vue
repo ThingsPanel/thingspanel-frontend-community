@@ -332,7 +332,7 @@ const availableViews = [
       <template #header-title>
         <div class="device-template-header">
           <div class="flex items-center gap-3">
-            <h2 class="text-xl font-bold">设备模板</h2>
+            <h2 v-if="!hubView" class="text-xl font-bold">设备模板</h2>
             <span class="text-gray-400">{{ dataTotal }} 个模板</span>
           </div>
           <NButton

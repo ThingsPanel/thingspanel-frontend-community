@@ -3,7 +3,6 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
-  NAvatar,
   NButton,
   NCard,
   NEmpty,
@@ -14,10 +13,8 @@ import {
   NPagination,
   NProgress,
   NSelect,
-  NSpace,
   NSpin,
   NTag,
-  NTooltip,
   useMessage
 } from 'naive-ui'
 import {
@@ -29,6 +26,7 @@ import {
   type LocalDashboardTemplateStatus
 } from '@/service/api/dashboard-template'
 import { NTable } from 'naive-ui'
+import ResourceTile from '@/components/PluginTile.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { $t } from '@/locales'
 
@@ -307,52 +305,34 @@ onMounted(() => {
           </NTable>
         </div>
         <CardGrid v-else variant="rich">
-          <NCard v-for="template in templates" :key="template.id" hoverable class="template-card">
-            <div class="template-heading">
-              <NAvatar :src="template.thumbnail" :size="48" round>
-                {{ template.name.charAt(0) }}
-              </NAvatar>
-              <div class="template-title">
-                <NTooltip>
-                  <template #trigger>
-                    <h3>{{ template.name }}</h3>
-                  </template>
-                  {{ template.name }}
-                </NTooltip>
-                <NSpace size="small">
-                  <NTag size="small" :type="template.source === 'MARKET' ? 'info' : 'default'">
-                    {{ template.source === 'MARKET' ? '资源中心下载' : '本地新建' }}
-                  </NTag>
-                  <NTag size="small" :type="statusType(template.status)">
-                    {{ statusLabel(template.status) }}
-                  </NTag>
-                </NSpace>
-              </div>
+          <ResourceTile v-for="item in templates" :key="item.id" kind="dashboard" :thumbnail="item.thumbnail">
+            <template #title>{{ item.name }}</template>
+            <template #status>
+              <NTag size="small" :type="statusType(item.status)">{{ statusLabel(item.status) }}</NTag>
+            </template>
+            <p>{{ item.description || '暂无描述' }}</p>
+            <div class="flex justify-between gap-8px text-gray-500">
+              <span>{{ item.source === 'MARKET' ? '资源中心下载' : '本地新建' }}</span>
+              <span>版本 {{ item.version }}</span>
             </div>
-
-            <p class="description">{{ template.description || '暂无描述' }}</p>
-
-            <div class="template-meta">
-              <span>版本 {{ template.version }}</span>
-              <span>{{ template.bindings.length }} 个设备模板</span>
-              <span>已创建 {{ template.instanceCount }} 个看板</span>
+            <div class="flex justify-between gap-8px">
+              <span>{{ item.bindings.length }} 个设备模板</span>
+              <span>已创建 {{ item.instanceCount }} 个看板</span>
             </div>
-
-            <div class="binding-summary">
-              <div v-for="binding in template.bindings" :key="binding.bindingKey" class="binding-item">
+            <div v-if="item.bindings.length">
+              <div v-for="binding in item.bindings" :key="binding.bindingKey" class="binding-item">
                 <span>{{ binding.displayName }}</span>
                 <NTag size="tiny" :type="binding.required ? 'error' : 'default'">
                   {{ binding.required ? '必需' : '可选' }}
                 </NTag>
               </div>
             </div>
-
-            <div class="card-actions">
-              <NButton type="primary" :disabled="template.status === 'DISABLED'" @click="openCreate(template)">
+            <template #actions>
+              <NButton size="small" type="primary" :disabled="item.status === 'DISABLED'" @click="openCreate(item)">
                 {{ $t('generate.create-dashboard') }}
               </NButton>
-            </div>
-          </NCard>
+            </template>
+          </ResourceTile>
         </CardGrid>
       </NSpin>
 
@@ -451,8 +431,6 @@ onMounted(() => {
 }
 
 .filters,
-.template-heading,
-.card-actions,
 .progress-title,
 .binding-row,
 .modal-actions {
@@ -490,54 +468,6 @@ onMounted(() => {
   padding: 80px 0;
 }
 
-.template-card {
-  height: 100%;
-}
-
-.template-heading {
-  gap: 12px;
-}
-
-.template-title {
-  min-width: 0;
-
-  h3 {
-    max-width: 220px;
-    margin: 0 0 8px;
-    overflow: hidden;
-    font-size: 16px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.description {
-  min-height: 42px;
-  margin: 16px 0;
-  overflow: hidden;
-  color: #606266;
-  line-height: 21px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.template-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 0;
-  border-top: 1px solid #f0f0f0;
-  border-bottom: 1px solid #f0f0f0;
-  color: #909399;
-  font-size: 12px;
-}
-
-.binding-summary {
-  min-height: 48px;
-  padding: 12px 0;
-}
-
 .binding-item {
   display: inline-flex;
   align-items: center;
@@ -545,7 +475,6 @@ onMounted(() => {
   margin: 0 8px 8px 0;
 }
 
-.card-actions,
 .modal-actions {
   justify-content: flex-end;
   gap: 12px;

@@ -7,7 +7,7 @@ const route = useRoute()
 </script>
 
 <template>
-  <div class="resource-hub-page">
+  <div class="resource-hub-page dashboard-hub">
     <ResourceHubNav />
     <LocalDashboardTemplates v-if="route.query.tab === 'local'" :grid="route.query.view === 'grid'" />
     <MarketBrowse v-else :hub-view="route.query.view === 'grid' ? 'card' : 'list'" />
