@@ -15,6 +15,7 @@
 </template>
 
 <script setup lang="ts">
+import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { clearThingsVisToken, getThingsVisToken } from '@/utils/thingsvis'
@@ -22,7 +23,6 @@ import {
   deviceGroupTree,
   deviceList,
   deviceListByGroup,
-  deviceAlarmStatus,
   deviceDictProtocolServiceFirstLevel,
   getDeviceConfigList,
   deviceConfigInfo,
@@ -49,14 +49,6 @@ import { getWebsocketServerUrl } from '@/utils/common/tool'
 import { resolveHostPreviewUrl } from '@/utils/thingsvis/share-url'
 
 const EDITOR_DEVICE_CONFIG_PAGE_SIZE = 1000
-const DEVICE_ALARM_STATUS_FIELD_IDS = new Set([
-  'device_alarm_active',
-  'device_alarm_count',
-  'device_alarm_highest_level',
-  'latest_device_alarm_title',
-  'latest_device_alarm_level',
-  'latest_device_alarm_time'
-])
 const EDITOR_GROUP_DEVICE_PAGE_SIZE = 1000
 const DEFAULT_PLATFORM_BUFFER_SIZE = 100
 const GENERATED_HOST_DATA_SOURCE_ID_RE = /^(?:__platform_.+__|thingspanel_.+)$/
@@ -1178,60 +1170,6 @@ async function buildRequestedFieldDataUncached(
     if (kvMap[fieldId] !== undefined) result[fieldId] = kvMap[fieldId]
   })
   return result
-}
-
-function normalizeAlarmLevel(raw: unknown) {
-  const value = String(raw ?? '')
-    .toLowerCase()
-    .trim()
-  if (value === '1' || value === 'critical' || value === 'high' || value === 'serious') return 'critical'
-  if (value === '2' || value === 'warning' || value === 'medium' || value === 'warn') return 'warning'
-  if (value === '3' || value === 'info' || value === 'low') return 'info'
-  return value || ''
-}
-
-function normalizeAlarmTime(row: any) {
-  return row?.last_trigger_time ?? row?.create_time ?? row?.created_at ?? row?.time ?? ''
-}
-
-function isActiveAlarm(row: any) {
-  const raw = String(row?.alarm_status ?? row?.status ?? row?.is_active ?? '').toLowerCase()
-  return row?.is_active === true || raw === '1' || raw === 'active' || raw === 'triggered' || raw === 'a'
-}
-
-async function buildRequestedAlarmStatusData(fieldIds: string[], deviceId?: string): Promise<Record<string, unknown>> {
-  if (!deviceId || fieldIds.length === 0) return {}
-
-  try {
-    const response = await deviceAlarmStatus({ device_id: deviceId, page: 1, page_size: 20 })
-    const payload = response?.data ?? response
-    const rows = Array.isArray(payload?.list)
-      ? payload.list
-      : Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload)
-          ? payload
-          : []
-    const activeRows = rows.filter(isActiveAlarm)
-    const latest = rows[0] ?? null
-    const highest = activeRows[0] ?? latest
-    const allFields: Record<string, unknown> = {
-      device_alarm_active: activeRows.length > 0 ? 1 : 0,
-      device_alarm_count: Number(payload?.total ?? activeRows.length ?? 0),
-      device_alarm_highest_level: normalizeAlarmLevel(highest?.alarm_level ?? highest?.level),
-      latest_device_alarm_title: String(latest?.alarm_name ?? latest?.name ?? latest?.title ?? ''),
-      latest_device_alarm_level: normalizeAlarmLevel(latest?.alarm_level ?? latest?.level),
-      latest_device_alarm_time: latest ? normalizeAlarmTime(latest) : ''
-    }
-
-    return fieldIds.reduce<Record<string, unknown>>((acc, fieldId) => {
-      acc[fieldId] = allFields[fieldId]
-      return acc
-    }, {})
-  } catch (error) {
-    console.warn('[AppFrame] Failed to load requested device alarm status:', deviceId, error)
-    return {}
-  }
 }
 
 async function hydrateConfiguredPlatformSources(): Promise<boolean> {

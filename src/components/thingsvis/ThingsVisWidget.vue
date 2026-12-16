@@ -3,9 +3,10 @@
 </template>
 
 <script setup lang="ts">
+import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ThingsVisClient } from '@/utils/thingsvis/sdk/client'
-import { attributeDataPub, commandDataPub, deviceAlarmStatus, telemetryDataHistoryList } from '@/service/api/device'
+import { attributeDataPub, commandDataPub, telemetryDataHistoryList } from '@/service/api/device'
 import { getPlatformApiBase, getThingsVisApiBase } from '@/utils/thingsvis/constants'
 import { canonicalizeThingsVisConfig } from '@/utils/thingsvis/chart-config-normalizer'
 import {
@@ -25,14 +26,6 @@ const FIELD_BINDING_EXPR_GLOBAL_RE = /\{\{\s*ds\.([^.\s]+)\.data(?:\.(.+?))?\s*\
 const HISTORY_FIELD_SUFFIX = '__history'
 const TEMPLATE_DEVICE_ID = '__template__'
 const RUNTIME_STATUS_FIELD_IDS = new Set(['is_online', 'online_text', 'online_status_updated_at'])
-const DEVICE_ALARM_STATUS_FIELD_IDS = new Set([
-  'device_alarm_active',
-  'device_alarm_count',
-  'device_alarm_highest_level',
-  'latest_device_alarm_title',
-  'latest_device_alarm_level',
-  'latest_device_alarm_time'
-])
 const HISTORY_TIME_RANGE_BY_PRESET: Record<string, string> = {
   '1h': 'last_1h',
   '6h': 'last_6h',
@@ -680,60 +673,6 @@ const buildRequestedFieldData = async (fieldIds: string[], deviceId?: string) =>
   return result
 }
 
-const normalizeAlarmLevel = (raw: unknown) => {
-  const value = String(raw ?? '')
-    .toLowerCase()
-    .trim()
-  if (value === '1' || value === 'critical' || value === 'high' || value === 'serious') return 'critical'
-  if (value === '2' || value === 'warning' || value === 'medium' || value === 'warn') return 'warning'
-  if (value === '3' || value === 'info' || value === 'low') return 'info'
-  return value || ''
-}
-
-const normalizeAlarmTime = (row: any) =>
-  row?.last_trigger_time ?? row?.create_time ?? row?.created_at ?? row?.time ?? ''
-
-const isActiveAlarm = (row: any) => {
-  const raw = String(row?.alarm_status ?? row?.status ?? row?.is_active ?? '').toLowerCase()
-  return row?.is_active === true || raw === '1' || raw === 'active' || raw === 'triggered' || raw === 'a'
-}
-
-const buildRequestedAlarmStatusData = async (fieldIds: string[], deviceId?: string) => {
-  const requestedAlarmFields = fieldIds.filter(fieldId => DEVICE_ALARM_STATUS_FIELD_IDS.has(fieldId))
-  if (!deviceId || deviceId === TEMPLATE_DEVICE_ID || requestedAlarmFields.length === 0) return {}
-
-  try {
-    const response = await deviceAlarmStatus({ device_id: deviceId, page: 1, page_size: 20 })
-    const payload = response?.data ?? response
-    const rows = Array.isArray(payload?.list)
-      ? payload.list
-      : Array.isArray(payload?.data)
-        ? payload.data
-        : Array.isArray(payload)
-          ? payload
-          : []
-    const activeRows = rows.filter(isActiveAlarm)
-    const latest = rows[0] ?? null
-    const highest = activeRows[0] ?? latest
-    const allFields: Record<string, unknown> = {
-      device_alarm_active: activeRows.length > 0 ? 1 : 0,
-      device_alarm_count: Number(payload?.total ?? activeRows.length ?? 0),
-      device_alarm_highest_level: normalizeAlarmLevel(highest?.alarm_level ?? highest?.level),
-      latest_device_alarm_title: String(latest?.alarm_name ?? latest?.name ?? latest?.title ?? ''),
-      latest_device_alarm_level: normalizeAlarmLevel(latest?.alarm_level ?? latest?.level),
-      latest_device_alarm_time: latest ? normalizeAlarmTime(latest) : ''
-    }
-
-    return requestedAlarmFields.reduce<Record<string, unknown>>((acc, fieldId) => {
-      acc[fieldId] = allFields[fieldId]
-      return acc
-    }, {})
-  } catch (error) {
-    console.warn('[ThingsVisWidget] device alarm status request failed:', deviceId, error)
-    return {}
-  }
-}
-
 function normalizeViewerConfig(config: any) {
   if (!config || props.mode !== 'viewer') return config
 
@@ -1004,7 +943,7 @@ const handleFieldDataRequest = async (event: MessageEvent) => {
         ? currentFieldIds.filter(fieldId => historyBoundFieldIds.has(fieldId))
         : currentFieldIds
     prefillFieldIds.forEach(fieldId => {
-      registerHistoryTimeRange(historyRequests, fieldId)
+      if (!DEVICE_ALARM_STATUS_FIELD_IDS.has(fieldId)) registerHistoryTimeRange(historyRequests, fieldId)
     })
   }
 

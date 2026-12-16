@@ -8,6 +8,7 @@
 import { ref, onMounted, onBeforeUnmount, watch, computed } from 'vue'
 import { NSpin } from 'naive-ui'
 import { getThingsVisToken } from '@/utils/thingsvis'
+import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { getPlatformApiBase, getThingsVisApiBase } from '@/utils/thingsvis/constants'
 import { telemetryDataCurrent, getAttributeDataSet } from '@/service/api/device'
 import { localStg } from '@/utils/storage'
@@ -403,8 +404,11 @@ async function buildRequestedFieldData(fieldIds: unknown[], deviceId?: string): 
 
   if (!deviceId || requestedFields.length === 0) return {}
 
-  const currentFieldIds = requestedFields.filter(fieldId => !fieldId.endsWith('__history'))
-  if (currentFieldIds.length === 0) return {}
+  const result = await buildRequestedAlarmStatusData(requestedFields, deviceId)
+  const currentFieldIds = requestedFields.filter(
+    fieldId => !fieldId.endsWith('__history') && !DEVICE_ALARM_STATUS_FIELD_IDS.has(fieldId)
+  )
+  if (currentFieldIds.length === 0) return result
 
   const [telemetryResult, attributeResult] = await Promise.allSettled([
     telemetryDataCurrent(deviceId),
@@ -423,7 +427,6 @@ async function buildRequestedFieldData(fieldIds: unknown[], deviceId?: string): 
   if (Array.isArray(telemetryRes?.data)) telemetryRes.data.forEach(collect)
   if (Array.isArray(attributeRes?.data)) attributeRes.data.forEach(collect)
 
-  const result: Record<string, unknown> = {}
   currentFieldIds.forEach(fieldId => {
     if (kvMap[fieldId] !== undefined) result[fieldId] = kvMap[fieldId]
   })
