@@ -1,4 +1,5 @@
 <script lang="tsx" setup>
+import { useRoute } from 'vue-router'
 import { onMounted, ref, computed, h, onActivated } from 'vue'
 import { NButton, NInput, NIcon, NPagination, NDataTable, NTag, NSpace, NEmpty, NModal } from 'naive-ui'
 import { IosSearch } from '@vicons/ionicons4'
@@ -20,6 +21,7 @@ import ItemCard from '@/components/dev-card-item/index.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { tableThemeOverrides } from '@/utils/table-theme'
 
+const route = useRoute()
 const { routerPushByKey } = useRouterPush()
 const authStore = useAuthStore()
 const canWrite = computed(() => canManageDeviceGroups(authStore.userInfo.roles))
@@ -331,6 +333,14 @@ const availableViews = [
             <h2 class="text-xl font-bold">设备模板</h2>
             <span class="text-gray-400">{{ dataTotal }} 个模板</span>
           </div>
+          <NButton
+            v-if="route.name === 'resource-hub_device' && !loading && !listError && !queryData.name && !dataTotal"
+            secondary
+            type="primary"
+            @click="routerPushByKey('resource-hub_device', { query: { tab: 'resources' } })"
+          >
+            {{ $t('route.hubBrowse') }}
+          </NButton>
           <NButton v-if="canWrite" type="primary" @click="handleAddNew">
             {{ $t('generate.createDeviceConfig') }}
           </NButton>

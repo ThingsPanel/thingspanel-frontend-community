@@ -252,17 +252,13 @@ onMounted(() => {
       </div>
 
       <NSpin :show="loading">
-        <NEmpty
-          v-if="!loading && templates.length === 0"
-          description="暂无本地看板模板，请先到资源中心获取"
-          class="empty"
-        >
+        <NEmpty v-if="!loading && templates.length === 0" description="暂无本地看板模板" class="empty">
           <template #extra>
             <NButton
               type="primary"
               @click="router.push({ name: 'resource-hub_dashboard', query: { tab: 'resources' } })"
             >
-              前往资源中心
+              {{ $t('route.hubBrowse') }}
             </NButton>
           </template>
         </NEmpty>

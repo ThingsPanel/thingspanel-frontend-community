@@ -75,3 +75,16 @@ it('opens the authorized plugin screen at the new address after refresh', async 
   expect(router.currentRoute.value.name).toBe('apply_plugin')
   expect(router.currentRoute.value.matched.at(-1)?.components?.default).toBe(views.apply_plugin)
 })
+
+it('redirects the old plugin link with its destination intact', async () => {
+  const router = makeRouter(true)
+  await router.push('/plugin-management?tab=notification#settings')
+  expect(router.currentRoute.value.fullPath).toBe('/resource-hub/plugins?tab=notification#settings')
+  expect(router.currentRoute.value.meta.activeMenu).toBe('resource-hub')
+})
+
+it('keeps local device management limited to users with the original permission', async () => {
+  const router = makeRouter(false)
+  await router.push('/resource-hub')
+  expect(router.currentRoute.value.fullPath).toBe('/resource-hub/device-template')
+})

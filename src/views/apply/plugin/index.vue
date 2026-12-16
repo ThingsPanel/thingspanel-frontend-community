@@ -1,7 +1,9 @@
 <!-- eslint-disable require-atomic-updates -->
 <script setup lang="tsx">
 import { computed, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
+import { buildHomeAssistantMarketUrl } from '@/views/resource-hub/dashboard/external-market'
+import { useRoute, useRouter } from 'vue-router'
 import { getNotificationUiCapabilities } from '@/service/api/notification-v2'
 import { NButton, NEmpty, NPopconfirm, NSpace, NTag } from 'naive-ui'
 import { delRegisterService, getServices } from '@/service/api/plugin'
@@ -14,6 +16,14 @@ import NotificationAvailablePlugins from '@/views/alarm/notification-group/Notif
 import NotificationPlugins from './NotificationPlugins.vue'
 import InstallPlugins from './InstallPlugins.vue'
 const router = useRouter()
+const route = useRoute()
+const marketUrl = buildHomeAssistantMarketUrl(
+  import.meta.env.VITE_MARKET_URL,
+  window.location.origin,
+  import.meta.env.VITE_BASE_URL
+)
+const available = computed(() => ['install', 'resources'].includes(String(route.query.tab)))
+const notification = computed(() => capabilities.value.canRead && route.query.tab === 'notification')
 const capabilities = computed(() => getNotificationUiCapabilities())
 function configureTenant(tenant: string) {
   return router.push({ path: '/management/notification', query: { tenant } })
@@ -172,14 +182,56 @@ watch(
   { deep: true }
 )
 
-getList()
+watch(
+  () => !available.value && !notification.value,
+  active => {
+    if (active) getList()
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
-  <NTabs type="line">
-    <NTabPane name="legacy" :tab="tx('设备插件', 'Device plugins')">
-      <div>
-        <NCard :title="$t('route.apply_in')" :bordered="false" class="h-full rounded-8px shadow-sm">
+  <div>
+    <ResourceHubNav>
+      <NButton
+        v-if="available && marketUrl"
+        tag="a"
+        :href="marketUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        text
+        type="primary"
+      >
+        {{ tx('查看 Home Assistant 详情', 'Home Assistant details') }} ↗
+      </NButton>
+      <NSpace v-else-if="!available && capabilities.canRead">
+        <NButton
+          size="small"
+          :type="!notification ? 'primary' : 'default'"
+          quaternary
+          @click="router.push({ path: '/resource-hub/plugins' })"
+        >
+          {{ tx('设备接入', 'Device access') }}
+        </NButton>
+        <NButton
+          size="small"
+          :type="notification ? 'primary' : 'default'"
+          quaternary
+          @click="router.push({ path: '/resource-hub/plugins', query: { tab: 'notification' } })"
+        >
+          {{ tx('消息通知', 'Notifications') }}
+        </NButton>
+      </NSpace>
+    </ResourceHubNav>
+    <div class="p-4">
+      <InstallPlugins v-if="available" />
+      <template v-else-if="notification">
+        <NotificationPlugins v-if="capabilities.canManagePlugins" @configure-tenant="configureTenant" />
+        <NotificationAvailablePlugins v-else />
+      </template>
+      <div v-else>
+        <NCard :bordered="false" class="h-full rounded-8px shadow-sm">
           <div class="header">
             <n-select
               v-model:value="queryInfo.service_type"
@@ -216,17 +268,9 @@ getList()
         <serviceModal ref="serviceModalRef" @get-list="getList"></serviceModal>
         <serviceConfigModal ref="serviceConfigModalRef" @get-list="getList"></serviceConfigModal>
       </div>
-    </NTabPane>
-    <NTabPane name="install" :tab="tx('插件安装', 'Plugin install')">
-      <InstallPlugins />
-    </NTabPane>
-    <NTabPane v-if="capabilities.canRead" name="notification" :tab="tx('通知插件', 'Notification plugins')">
-      <NotificationPlugins v-if="capabilities.canManagePlugins" @configure-tenant="configureTenant" />
-      <NotificationAvailablePlugins v-else />
-    </NTabPane>
-  </NTabs>
+    </div>
+  </div>
 </template>
-
 <style lang="scss" scoped>
 .header {
   display: flex;

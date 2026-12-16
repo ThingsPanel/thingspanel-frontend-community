@@ -1,3 +1,4 @@
+import { configureHub } from '../resource-hub'
 import type { CustomRoute, ElegantConstRoute, ElegantRoute } from '@elegant-router/types'
 import type { RouteComponent, RouteRecordRaw } from 'vue-router'
 import type { ElegantConstRoute as RuntimeRoute } from '@elegant-router/vue'
@@ -284,14 +285,5 @@ export function createRoutes() {
  * @param routes Elegant routes
  */
 export function getAuthVueRoutes(routes: ElegantConstRoute[]) {
-  const records = transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews)
-  // 仅为已授权的插件页提供新地址，沿用原路由名和父级权限。
-  function addPluginAlias(record: RouteRecordRaw) {
-    if (record.name === 'apply_plugin' && record.path === '/plugin-management') {
-      record.alias = '/resource-hub/plugins'
-    }
-    record.children?.forEach(addPluginAlias)
-  }
-  records.forEach(addPluginAlias)
-  return records
+  return configureHub(transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews))
 }
