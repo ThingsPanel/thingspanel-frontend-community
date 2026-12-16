@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import HubCards from '@/components/HubCards.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -85,8 +86,16 @@ onMounted(load)
 <template>
   <NCard :bordered="false">
     <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
-    <HubCards v-if="grid && rows.length" :columns="columns" :rows="rows" />
-    <NDataTable v-else :columns="columns" :data="rows" :loading="loading" :row-key="row => row.id" />
+    <HubCards v-if="grid && rows.length" kind="notification" :columns="columns" :rows="rows" />
+    <NDataTable
+      v-else
+      :theme-overrides="tableThemeOverrides"
+      :single-line="false"
+      :columns="columns"
+      :data="rows"
+      :loading="loading"
+      :row-key="row => row.id"
+    />
     <div v-if="!loading && !errorText && rows.length === 0" class="mt-12px text-secondary">
       {{ tx('当前租户暂无可用通知插件。', 'No notification plugins are currently available to this tenant.') }}
     </div>

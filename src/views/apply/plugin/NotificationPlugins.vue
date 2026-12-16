@@ -1,4 +1,6 @@
 <script setup lang="tsx">
+import PluginTile from '@/components/PluginTile.vue'
+import { tableThemeOverrides } from '@/utils/table-theme'
 import HubCards from '@/components/HubCards.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { NTable, NEmpty } from 'naive-ui'
@@ -567,33 +569,57 @@ async function toggle(row: NotificationPlugin) {
 
 const columns: DataTableColumns<NotificationPlugin> = [
   {
-    title: tx('名称', 'Name'),
+    title: tx('插件名称', 'Plugin name'),
     key: 'name',
-    minWidth: 150,
+    minWidth: props.hubMode ? 120 : 150,
     render: row => pluginName(row.pluginId, row.manifest.name)
   },
-  { title: 'pluginId', key: 'pluginId', minWidth: 180, ellipsis: { tooltip: true } },
-  { title: tx('版本', 'Version'), key: 'pluginVersion', width: 110 },
-  { title: tx('渠道', 'Channels'), key: 'channels', minWidth: 160, render: row => row.manifest.channels.join(', ') },
+  {
+    title: tx('插件 ID', 'Plugin ID'),
+    key: 'pluginId',
+    minWidth: props.hubMode ? 150 : 180,
+    ellipsis: { tooltip: true }
+  },
+  { title: tx('版本', 'Version'), key: 'pluginVersion', width: props.hubMode ? 90 : 110 },
+  {
+    title: tx('渠道', 'Channels'),
+    key: 'channels',
+    minWidth: props.hubMode ? 90 : 160,
+    render: row => row.manifest.channels.join(', ')
+  },
   {
     title: tx('回执', 'Receipts'),
     key: 'receipt',
-    width: 100,
+    width: props.hubMode ? 78 : 100,
     render: row => (row.manifest.capabilities.deliveryReceipts ? tx('支持', 'Supported') : tx('不支持', 'Unsupported'))
   },
-  { title: tx('健康状态', 'Health'), key: 'health', width: 110, render: row => healthLabel(row.health) },
   {
-    title: tx('启用', 'Enabled'),
+    title: tx('健康状态', 'Health'),
+    key: 'health',
+    width: props.hubMode ? 90 : 110,
+    render: row => healthLabel(row.health)
+  },
+  {
+    title: props.hubMode ? tx('状态', 'Status') : tx('启用', 'Enabled'),
     key: 'enabled',
     width: 90,
-    render: row => (row.enabled ? tx('是', 'Yes') : tx('否', 'No'))
+    render: row =>
+      props.hubMode ? (
+        <NTag size="small" type={row.enabled ? 'success' : 'default'}>
+          {row.enabled ? tx('已启用', 'Enabled') : tx('已停用', 'Disabled')}
+        </NTag>
+      ) : row.enabled ? (
+        tx('是', 'Yes')
+      ) : (
+        tx('否', 'No')
+      )
   },
   {
     title: tx('操作', 'Actions'),
     key: 'actions',
-    width: 240,
+    width: props.hubMode ? 190 : 240,
     render: row => (
-      <NSpace>
+      <NSpace justify={props.hubMode ? 'end' : 'start'}>
         {props.channelOverview && officialPlugins.value.some(plugin => plugin.id === row.pluginId) && (
           <NButton
             size="small"
@@ -605,6 +631,7 @@ const columns: DataTableColumns<NotificationPlugin> = [
           </NButton>
         )}
         <NButton
+          type={props.hubMode ? 'primary' : 'default'}
           v-show={!props.channelOverview}
           size="small"
           disabled={!capabilities.value.canManagePlugins}
@@ -662,11 +689,25 @@ onMounted(load)
         </tbody>
       </NTable>
       <CardGrid v-else-if="directoryLoaded" variant="rich">
-        <NCard v-for="plugin in missingPlugins" :key="plugin.id" :title="plugin.label" size="small">
-          <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
-            {{ tx('登记', 'Register') }}
-          </NButton>
-        </NCard>
+        <PluginTile v-for="plugin in missingPlugins" :key="plugin.id" kind="notification">
+          <template #title>{{ plugin.label }}</template>
+          <template #status>
+            <NTag size="small">{{ tx('未登记', 'Not registered') }}</NTag>
+          </template>
+          <p>
+            {{
+              plugin.id === 'thingspanel.smtp'
+                ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
+                : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
+            }}
+          </p>
+          <span class="text-gray-500">{{ plugin.id }}</span>
+          <template #actions>
+            <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
+              {{ tx('登记', 'Register') }}
+            </NButton>
+          </template>
+        </PluginTile>
       </CardGrid>
     </template>
     <div
@@ -683,7 +724,12 @@ onMounted(load)
       v-if="hubMode === 'local' && directoryLoaded && !rows.length"
       :description="tx('暂无已登记的通知插件', 'No registered notification plugins')"
     />
-    <HubCards v-else-if="hubMode === 'local' && grid && rows.length" :rows="rows" :columns="columns" />
+    <HubCards
+      v-else-if="hubMode === 'local' && grid && rows.length"
+      kind="notification"
+      :rows="rows"
+      :columns="columns"
+    />
     <NDataTable
       v-else-if="hubMode === 'local' || (!hubMode && (!directoryLoaded || rows.length || !missingPlugins.length))"
       :columns="
@@ -696,7 +742,9 @@ onMounted(load)
       :data="rows"
       :loading="loading"
       :row-key="row => row.id"
-      :scroll-x="channelOverview ? 600 : 1050"
+      :theme-overrides="hubMode ? tableThemeOverrides : undefined"
+      :single-line="!hubMode"
+      :scroll-x="channelOverview ? 600 : hubMode ? 920 : 1050"
     />
   </NCard>
 

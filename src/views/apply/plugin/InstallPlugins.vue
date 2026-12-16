@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginTile from '@/components/PluginTile.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { createReusableTemplate } from '@vueuse/core'
 import { NTable } from 'naive-ui'
@@ -12,7 +13,6 @@ import {
   useThemeVars,
   NAlert,
   NButton,
-  NCard,
   NModal,
   NCollapse,
   NCollapseItem,
@@ -413,29 +413,20 @@ onBeforeUnmount(() => {
         </NTable>
       </div>
       <CardGrid v-else variant="rich">
-        <NCard
-          v-for="item in items"
-          :key="item.id"
-          :title="item.display_name"
-          size="small"
-          class="plugin-card"
-          :data-testid="`plugin-${item.id}`"
-        >
-          <template #header-extra>
+        <PluginTile v-for="item in items" :key="item.id" kind="device" :data-testid="`plugin-${item.id}`">
+          <template #title>{{ item.display_name }}</template>
+          <template #status>
             <NTag :type="stateView(item.installation?.state, tx).type" size="small">
               {{ stateView(item.installation?.state, tx).label }}
             </NTag>
           </template>
-          <p class="desc">{{ description(item.description) }}</p>
-          <p class="meta">{{ tx('版本', 'Version') }} {{ item.version }}</p>
-          <div class="card-footer">
-            <span v-if="item.installation?.state === 'enabled'" class="meta">
-              {{ tx('健康', 'Health') }}: {{ health(item.installation.health) }}
-            </span>
-            <span v-else />
-            <Actions :item="item" />
-          </div>
-        </NCard>
+          <p>{{ description(item.description) }}</p>
+          <span>{{ tx('版本', 'Version') }} {{ item.version }}</span>
+          <span v-if="item.installation?.state === 'enabled'">
+            {{ tx('健康', 'Health') }}: {{ health(item.installation.health) }}
+          </span>
+          <template #actions><Actions :item="item" /></template>
+        </PluginTile>
       </CardGrid>
     </NSpin>
 
@@ -710,31 +701,6 @@ h3 {
   margin-top: 20px;
 }
 
-.plugin-card {
-  min-width: 0;
-}
-.plugin-card :deep(.n-card__content) {
-  display: flex;
-  flex-direction: column;
-}
-.card-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: auto;
-  padding-top: 12px;
-}
-.card-footer .meta {
-  margin-bottom: 0;
-}
-.desc {
-  flex: 1;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  margin: 0 0 8px;
-  color: v-bind('themeVars.textColor2');
-}
 .meta {
   margin: 0 0 8px;
   font-size: 12px;

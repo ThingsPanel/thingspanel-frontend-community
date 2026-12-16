@@ -1,6 +1,19 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { NAlert, NCard, NDescriptions, NDescriptionsItem, NGrid, NGridItem, NSpin, NStatistic, NTabPane, NTabs, NTag } from 'naive-ui'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import {
+  NAlert,
+  NCard,
+  NDescriptions,
+  NDescriptionsItem,
+  NGrid,
+  NGridItem,
+  NSpin,
+  NStatistic,
+  NTabPane,
+  NTabs,
+  NTag
+} from 'naive-ui'
 import { $t } from '@/locales'
 import { fetchOverview, fetchSourceStatus } from '@/service/api/northbound'
 import { formatDateTime } from '@/utils/common/datetime'
@@ -11,7 +24,9 @@ import PipelinePanel from './modules/pipeline-panel.vue'
 const loading = ref(false)
 const overview = ref<Northbound.Overview | null>(null)
 const source = ref<Northbound.SourceStatus | null>(null)
-const activeTab = ref('overview')
+const route = useRoute()
+const activeTab = ref(route.query.tab === 'connections' ? 'connections' : 'overview')
+const panel = ref<InstanceType<typeof ConnectionPanel>>()
 
 const connectors = computed(() => overview.value?.connectors ?? [])
 const pendingCount = computed(() => overview.value?.deliveries.pending ?? 0)
@@ -47,6 +62,18 @@ function refresh() {
   load()
 }
 
+// Only preselect a ready connector. The form still requires explicit user submission.
+const stopPrefill = watch(
+  [panel, connectors],
+  ([target, list]) => {
+    const id = route.query.connector
+    if (activeTab.value !== 'connections' || !target || typeof id !== 'string') return
+    if (!list.some(item => item.id === id && item.state === 'ready')) return
+    target.createForConnector(id)
+    stopPrefill()
+  },
+  { flush: 'post' }
+)
 onMounted(load)
 </script>
 
@@ -76,7 +103,10 @@ onMounted(load)
               </NGridItem>
               <NGridItem span="4 s:2 m:1">
                 <NCard size="small">
-                  <NStatistic :label="$t('page.northbound.statDelivered')" :value="overview?.deliveries.delivered ?? 0" />
+                  <NStatistic
+                    :label="$t('page.northbound.statDelivered')"
+                    :value="overview?.deliveries.delivered ?? 0"
+                  />
                 </NCard>
               </NGridItem>
               <NGridItem span="4 s:2 m:1">
@@ -104,7 +134,11 @@ onMounted(load)
             </NCard>
 
             <NCard size="small" :title="$t('page.northbound.connectors')">
-              <div v-for="c in connectors" :key="c.id" class="mb-12px border-b border-gray-100 pb-12px last:mb-0 last:border-0 last:pb-0">
+              <div
+                v-for="c in connectors"
+                :key="c.id"
+                class="mb-12px border-b border-gray-100 pb-12px last:mb-0 last:border-0 last:pb-0"
+              >
                 <div class="flex items-center gap-8px">
                   <span class="font-600">{{ c.displayName }}</span>
                   <NTag size="small" :type="connectorStateTag(c.state)">{{ connectorStateText(c.state) }}</NTag>
@@ -142,7 +176,11 @@ onMounted(load)
                   {{ source.outbox.failed }}
                 </NDescriptionsItem>
                 <NDescriptionsItem :label="$t('page.northbound.sourceRelayOk')" :span="2">
-                  {{ source.relay.lastSuccessAt ? formatDateTime(source.relay.lastSuccessAt) : $t('page.northbound.never') }}
+                  {{
+                    source.relay.lastSuccessAt
+                      ? formatDateTime(source.relay.lastSuccessAt)
+                      : $t('page.northbound.never')
+                  }}
                 </NDescriptionsItem>
                 <NDescriptionsItem :label="$t('page.northbound.sourceRelayErr')">
                   <span :class="source.relay.lastError ? 'text-red-500' : ''">
@@ -155,7 +193,7 @@ onMounted(load)
         </NTabPane>
 
         <NTabPane name="connections" :tab="$t('page.northbound.tabConnections')">
-          <ConnectionPanel :connectors="connectors" @changed="refresh" />
+          <ConnectionPanel ref="panel" :connectors="connectors" @changed="refresh" />
         </NTabPane>
 
         <NTabPane name="pipelines" :tab="$t('page.northbound.tabPipelines')">

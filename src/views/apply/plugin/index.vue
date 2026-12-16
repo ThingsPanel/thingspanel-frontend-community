@@ -138,11 +138,11 @@ const columns: any = ref([
   {
     key: 'actions',
     title: () => $t('common.actions'),
-    align: 'left',
-    minWidth: '220px',
+    align: 'right',
+    minWidth: '256px',
     render: row => {
       return (
-        <NSpace justify={'start'}>
+        <NSpace justify={'end'}>
           {
             <NButton size={'small'} type="primary" onClick={() => edit(row)}>
               {$t('common.edit')}
@@ -195,37 +195,32 @@ watch(
 </script>
 
 <template>
-  <div class="resource-hub-page">
+  <div class="resource-hub-page plugin-hub">
     <ResourceHubNav>
       <template #category>
-        <NSpace v-if="capabilities.canRead || canForward">
-          <NButton
-            size="small"
-            :type="!notification && !forwarding ? 'primary' : 'default'"
-            quaternary
-            @click="updateFilters({ category: 'device' })"
-          >
-            {{ tx('设备接入', 'Device access') }}
-          </NButton>
-          <NButton
-            v-if="capabilities.canRead"
-            size="small"
-            :type="notification ? 'primary' : 'default'"
-            quaternary
-            @click="updateFilters({ category: 'notification' })"
-          >
-            {{ tx('消息通知', 'Notifications') }}
-          </NButton>
-          <NButton
-            v-if="canForward"
-            size="small"
-            :type="forwarding ? 'primary' : 'default'"
-            quaternary
-            @click="updateFilters({ category: 'northbound' })"
-          >
-            {{ tx('北向转发', 'Northbound forwarding') }}
-          </NButton>
-        </NSpace>
+        <button
+          type="button"
+          :aria-pressed="!notification && !forwarding"
+          @click="updateFilters({ category: 'device' })"
+        >
+          {{ tx('设备接入', 'Device access') }}
+        </button>
+        <button
+          v-if="capabilities.canRead"
+          type="button"
+          :aria-pressed="notification"
+          @click="updateFilters({ category: 'notification' })"
+        >
+          {{ tx('消息通知', 'Notifications') }}
+        </button>
+        <button
+          v-if="canForward"
+          type="button"
+          :aria-pressed="forwarding"
+          @click="updateFilters({ category: 'northbound' })"
+        >
+          {{ tx('北向转发', 'Northbound forwarding') }}
+        </button>
       </template>
     </ResourceHubNav>
     <div class="p-4">
@@ -292,7 +287,7 @@ watch(
               :single-column="false"
               :single-line="true"
               :striped="false"
-              :scroll-x="1160"
+              :scroll-x="960"
               :row-key="rowKey"
               :remote="true"
               :columns="columns"

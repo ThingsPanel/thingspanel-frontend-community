@@ -2,12 +2,13 @@
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { NTabs, NTab, NRadioGroup, NRadioButton } from 'naive-ui'
+import { NTabs, NTab, useThemeVars } from 'naive-ui'
 import { pluginQuery } from '@/views/apply/plugin/hub-query'
 import HubViewSwitch from './HubViewSwitch.vue'
 import './resource-hub.scss'
 import { hubPages } from '@/router/resource-hub'
 
+const theme = useThemeVars()
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
@@ -43,35 +44,81 @@ function go(name: string, localView = true) {
     <NTabs :value="String(route.name)" type="line" size="large" @update:value="go">
       <NTab v-for="page in pages" :key="page" :name="page">{{ t('route.' + page) }}</NTab>
     </NTabs>
-    <div class="hub-switch">
-      <NRadioGroup :value="local ? 'local' : 'resources'" @update:value="go(String(route.name), $event === 'local')">
-        <NRadioButton v-if="route.name !== 'resource-hub_device' || localDevice" value="local">
+    <div class="hub-filters">
+      <div v-if="$slots.category" class="hub-filter">
+        <span class="hub-label">{{ zh ? '插件分类' : 'Category' }}</span>
+        <slot name="category" />
+      </div>
+      <div class="hub-filter">
+        <span class="hub-label">{{ zh ? '安装状态' : 'Installation' }}</span>
+        <button
+          v-if="route.name !== 'resource-hub_device' || localDevice"
+          type="button"
+          :aria-pressed="local"
+          @click="go(String(route.name), true)"
+        >
           {{ zh ? '本地' : 'Local' }}
-        </NRadioButton>
-        <NRadioButton value="resources">{{ zh ? '可安装' : 'Available' }}</NRadioButton>
-      </NRadioGroup>
-      <HubViewSwitch
-        :grid="route.query.view === 'grid'"
-        @change="router.push({ query: { ...route.query, view: $event ? 'grid' : undefined } })"
-      />
+        </button>
+        <button type="button" :aria-pressed="!local" @click="go(String(route.name), false)">
+          {{ zh ? '可安装' : 'Available' }}
+        </button>
+      </div>
     </div>
-    <div v-if="$slots.category" class="hub-category"><slot name="category" /></div>
+    <HubViewSwitch
+      :grid="route.query.view === 'grid'"
+      @change="router.push({ query: { ...route.query, view: $event ? 'grid' : undefined } })"
+    />
   </div>
 </template>
-
 <style scoped>
 .hub-nav {
-  background: var(--card-color, var(--n-color));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
   padding: 0 16px;
 }
-.hub-category {
-  margin-top: 12px;
+.hub-nav > .n-tabs {
+  flex-basis: 100%;
 }
-.hub-switch {
+.hub-filters {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+  min-width: min(100%, 340px);
+}
+.hub-filter {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  padding-top: 16px;
+  align-items: center;
+  gap: 4px 20px;
+  min-height: 30px;
+}
+.hub-label {
+  width: 5em;
+  color: var(--n-text-color-3, #7c8698);
+}
+.hub-filter :deep(button) {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  min-width: 4em;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.hub-filter :deep(button[aria-pressed='true']),
+.hub-filter :deep(button:hover) {
+  color: v-bind('theme.primaryColor');
+  font-weight: 600;
+}
+@media (max-width: 560px) {
+  .hub-filter {
+    gap: 6px 12px;
+  }
+  .hub-label {
+    width: 4.5em;
+  }
 }
 </style>
