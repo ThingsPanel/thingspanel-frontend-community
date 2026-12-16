@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -77,7 +78,9 @@ const canCreate = computed(
     compatibleBindings.value.every(binding => !binding.required || Boolean(selectedDevices.value[binding.bindingKey]))
 )
 
+let requestId = 0
 async function fetchTemplates() {
+  const current = ++requestId
   loading.value = true
   try {
     const result = await getLocalDashboardTemplates({
@@ -87,6 +90,7 @@ async function fetchTemplates() {
       source: filters.source || undefined,
       status: filters.status || undefined
     })
+    if (current !== requestId) return
     if (result.error) {
       message.error(result.error.message)
       templates.value = []
@@ -96,7 +100,7 @@ async function fetchTemplates() {
     templates.value = result.data?.list ?? []
     total.value = result.data?.total ?? 0
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
@@ -219,41 +223,43 @@ onMounted(() => {
 </script>
 
 <template>
+  <ResourceHubNav
+    v-if="!isLegacyRoute"
+    :keyword="filters.keyword"
+    @search="
+      value => {
+        filters.keyword = value
+        search()
+      }
+    "
+    @reset="clearFilters"
+  >
+    <template #filters>
+      <NSelect
+        v-model:value="filters.source"
+        clearable
+        placeholder="全部来源"
+        :options="sourceOptions"
+        @update:value="search"
+      />
+      <NSelect
+        v-model:value="filters.status"
+        clearable
+        placeholder="全部可用状态"
+        :options="statusOptions"
+        @update:value="search"
+      />
+    </template>
+  </ResourceHubNav>
   <div class="dashboard-template-page">
     <NCard :bordered="false">
-      <div class="filters">
-        <NInput
-          v-model:value="filters.keyword"
-          clearable
-          placeholder="搜索模板名称..."
-          class="filter-control filter-control--search"
-          @keyup.enter="search"
-          @clear="search"
-        >
-          <template #prefix><icon-mdi:magnify /></template>
-        </NInput>
-        <NSelect
-          v-model:value="filters.source"
-          clearable
-          placeholder="全部来源"
-          :options="sourceOptions"
-          class="filter-control"
-          @update:value="search"
-        />
-        <NSelect
-          v-model:value="filters.status"
-          clearable
-          placeholder="全部状态"
-          :options="statusOptions"
-          class="filter-control"
-          @update:value="search"
-        />
-        <NButton quaternary class="filter-button" @click="clearFilters">重置</NButton>
-      </div>
-
       <NSpin :show="loading">
-        <NEmpty v-if="!loading && templates.length === 0" description="暂无本地看板模板" class="empty">
-          <template #extra>
+        <NEmpty
+          v-if="!loading && templates.length === 0"
+          :description="filters.keyword || filters.source || filters.status ? '没有匹配的看板模板' : '暂无本地看板模板'"
+          class="empty"
+        >
+          <template v-if="!filters.keyword && !filters.source && !filters.status" #extra>
             <NButton
               type="primary"
               @click="router.push({ name: 'resource-hub_dashboard', query: { tab: 'resources' } })"
@@ -430,38 +436,11 @@ onMounted(() => {
   padding: 16px;
 }
 
-.filters,
 .progress-title,
 .binding-row,
 .modal-actions {
   display: flex;
   align-items: center;
-}
-
-.filters {
-  display: grid;
-  grid-template-columns: minmax(220px, 320px) repeat(2, minmax(160px, 200px)) auto;
-  gap: 10px;
-  align-items: center;
-  justify-content: end;
-  margin-bottom: 20px;
-}
-
-.filter-control {
-  min-width: 0;
-
-  &--search {
-    min-width: 220px;
-    width: 100%;
-  }
-}
-
-.filters :deep(.n-input),
-.filters :deep(.n-base-selection),
-.filters :deep(.n-button) {
-  height: 36px;
-  min-height: 36px;
-  border-radius: 8px;
 }
 
 .empty {
@@ -538,18 +517,6 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
-  .filters {
-    grid-template-columns: 1fr;
-  }
-
-  .filter-control--search {
-    min-width: 0;
-  }
-
-  .filters :deep(.n-button) {
-    width: 100%;
-  }
-
   .binding-row {
     align-items: stretch;
     flex-direction: column;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesResourceName } from '@/views/apply/plugin/hub-query'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import HubCards from '@/components/HubCards.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -15,12 +16,15 @@ import {
   type NotificationPlugin
 } from '@/service/api/notification-v2'
 
-defineProps<{ grid?: boolean }>()
+const props = defineProps<{ grid?: boolean; keyword?: string }>()
 const auth = useAuthStore()
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 const canRead = computed(() => getNotificationUiCapabilities().canRead)
 const rows = ref<NotificationPlugin[]>([])
+const visibleRows = computed(() =>
+  rows.value.filter(item => matchesResourceName(props.keyword, item.manifest.name, item.manifest.pluginId))
+)
 const loading = ref(false)
 const errorText = ref('')
 let generation = 0
@@ -86,18 +90,22 @@ onMounted(load)
 <template>
   <NCard :bordered="false">
     <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
-    <HubCards v-if="grid && rows.length" kind="notification" :columns="columns" :rows="rows" />
+    <HubCards v-if="grid && visibleRows.length" kind="notification" :columns="columns" :rows="visibleRows" />
     <NDataTable
       v-else
       :theme-overrides="tableThemeOverrides"
       :single-line="false"
       :columns="columns"
-      :data="rows"
+      :data="visibleRows"
       :loading="loading"
       :row-key="row => row.id"
     />
-    <div v-if="!loading && !errorText && rows.length === 0" class="mt-12px text-secondary">
-      {{ tx('当前租户暂无可用通知插件。', 'No notification plugins are currently available to this tenant.') }}
+    <div v-if="!loading && !errorText && visibleRows.length === 0" class="mt-12px text-secondary">
+      {{
+        keyword
+          ? tx('没有匹配的插件', 'No matching plugins')
+          : tx('当前租户暂无可用通知插件。', 'No notification plugins are currently available to this tenant.')
+      }}
     </div>
     <div class="mt-12px flex justify-end">
       <NButton :loading="loading" @click="load">{{ tx('刷新', 'Refresh') }}</NButton>

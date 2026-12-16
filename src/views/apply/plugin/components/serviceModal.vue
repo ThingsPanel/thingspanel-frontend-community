@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { ref } from 'vue'
 import { putRegisterService, registerService } from '@/service/api/plugin'
 import { $t } from '@/locales'
+const { locale } = useI18n()
+const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
 const isEdit = ref<any>(false)
 const emit = defineEmits(['getList'])
 const serviceModal = ref<any>(false)
@@ -73,7 +76,13 @@ defineExpose({ openModal })
 </script>
 
 <template>
-  <n-modal v-model:show="serviceModal" preset="dialog" :title="$t('common.serviceConfi')">
+  <n-modal
+    v-model:show="serviceModal"
+    preset="dialog"
+    :title="
+      isEdit ? tx('编辑设备接入插件', 'Edit device access plugin') : tx('添加设备接入插件', 'Add device access plugin')
+    "
+  >
     <n-space vertical>
       <n-spin :show="loading">
         <n-form
@@ -105,7 +114,9 @@ defineExpose({ openModal })
           </n-form-item>
         </n-form>
         <div class="footer">
-          <NButton type="primary" class="btn" @click="submitSevice">{{ $t('common.confirm') }}</NButton>
+          <NButton type="primary" class="btn" @click="submitSevice">
+            {{ isEdit ? $t('common.confirm') : tx('确认添加', 'Confirm addition') }}
+          </NButton>
           <NButton @click="close">{{ $t('common.cancel') }}</NButton>
         </div>
       </n-spin>

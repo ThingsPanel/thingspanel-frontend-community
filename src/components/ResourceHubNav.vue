@@ -1,13 +1,43 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useThemeVars } from 'naive-ui'
+import { AddOutline, SearchOutline } from '@vicons/ionicons5'
+import { NButton, NInput, NIcon, useThemeVars } from 'naive-ui'
 import { pluginQuery } from '@/views/apply/plugin/hub-query'
 import HubViewSwitch from './HubViewSwitch.vue'
 import './resource-hub.scss'
 import { hubPages } from '@/router/resource-hub'
 
+const props = defineProps<{ keyword: string; addLabel?: string; hideSearch?: boolean }>()
+const emit = defineEmits<{ search: [value: string]; reset: []; add: [] }>()
+const draft = ref(props.keyword)
+let timer: ReturnType<typeof setTimeout> | undefined
+function cancel() {
+  clearTimeout(timer)
+}
+function submit() {
+  cancel()
+  if (draft.value.trim() !== props.keyword) emit('search', draft.value.trim())
+}
+function input(value: string) {
+  draft.value = value
+  cancel()
+  if (!value) submit()
+  else timer = setTimeout(submit, 300)
+}
+function reset() {
+  cancel()
+  draft.value = ''
+  emit('reset')
+}
+watch(
+  () => props.keyword,
+  value => {
+    draft.value = value
+  }
+)
+onBeforeUnmount(cancel)
 const theme = useThemeVars()
 const route = useRoute()
 const router = useRouter()
@@ -43,6 +73,12 @@ function go(name: string, localView = true) {
   <div class="hub-nav">
     <header>
       <h1>{{ t('route.resource-hub') }}</h1>
+      <NButton v-if="addLabel" type="primary" class="ml-auto" @click="emit('add')">
+        <template #icon>
+          <NIcon><AddOutline /></NIcon>
+        </template>
+        {{ addLabel }}
+      </NButton>
       <HubViewSwitch
         :grid="route.query.view === 'grid'"
         @change="router.push({ query: { ...route.query, view: $event ? 'grid' : undefined } })"
@@ -79,6 +115,22 @@ function go(name: string, localView = true) {
           {{ zh ? '可安装' : 'Available' }}
         </button>
       </div>
+      <div v-if="!hideSearch" class="hub-tools">
+        <NInput
+          :value="draft"
+          clearable
+          :placeholder="zh ? '搜索资源名称' : 'Search by name'"
+          :aria-label="zh ? '搜索资源名称' : 'Search by name'"
+          @update:value="input"
+          @keydown.enter="submit"
+        >
+          <template #prefix>
+            <NIcon><SearchOutline /></NIcon>
+          </template>
+        </NInput>
+        <slot name="filters" />
+        <NButton v-if="draft || $slots.filters" quaternary @click="reset">{{ zh ? '重置' : 'Reset' }}</NButton>
+      </div>
     </div>
   </div>
 </template>
@@ -88,6 +140,31 @@ function go(name: string, localView = true) {
   background: v-bind('theme.cardColor');
   border-radius: 10px;
   padding: 0 24px;
+}
+header :deep(.n-button + .n-button-group) {
+  margin-left: 16px;
+}
+.hub-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+}
+.hub-tools :deep(.n-input) {
+  width: min(100%, 320px);
+}
+.hub-tools :deep(.n-select) {
+  width: 160px;
+}
+@media (max-width: 650px) {
+  .hub-tools :deep(.n-input) {
+    width: 100%;
+  }
+  .hub-tools :deep(.n-select) {
+    flex: 1;
+    min-width: 110px;
+  }
 }
 header {
   display: flex;

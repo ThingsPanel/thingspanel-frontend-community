@@ -12,7 +12,10 @@
         <!-- 内容区域 -->
         <div class="list-content">
           <!-- 内容头部 -->
-          <div v-if="inlineHeader && stackedHeader" class="list-content-header list-content-header--stacked">
+          <div
+            v-if="!controlledView && inlineHeader && stackedHeader"
+            class="list-content-header list-content-header--stacked"
+          >
             <div class="list-content-header-title-row">
               <div class="list-content-header-left">
                 <slot name="header-title">
@@ -55,7 +58,7 @@
               </div>
             </div>
           </div>
-          <div v-else-if="inlineHeader" class="list-content-header list-content-header--inline">
+          <div v-else-if="!controlledView && inlineHeader" class="list-content-header list-content-header--inline">
             <div class="list-content-header-left">
               <slot name="header-title">
                 <slot name="header-left">
@@ -94,7 +97,7 @@
               </slot>
             </div>
           </div>
-          <div v-else class="list-content-header">
+          <div v-else-if="!controlledView" class="list-content-header">
             <!-- 左侧操作区域 -->
             <div class="list-content-header-left">
               <slot name="header-left">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { matchesResourceName } from '@/views/apply/plugin/hub-query'
 import PluginTile from '@/components/PluginTile.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { createReusableTemplate } from '@vueuse/core'
@@ -62,9 +63,10 @@ const description = (text: string) => catalogDescription(text, locale.value)
 const health = (value: string | undefined) => healthLabel(value, locale.value)
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 
-defineProps<{ grid?: boolean }>()
+const props = defineProps<{ grid?: boolean; keyword?: string }>()
 const [DefineActions, Actions] = createReusableTemplate<{ item: CatalogItem }>()
 const items = ref<CatalogItem[]>([])
+const visibleItems = computed(() => items.value.filter(item => matchesResourceName(props.keyword, item.display_name)))
 const loading = ref(false)
 const notice = ref('') // page-level problem: agent offline / not configured
 const modal = reactive({
@@ -332,8 +334,12 @@ onBeforeUnmount(() => {
     </NAlert>
     <NSpin :show="loading">
       <NEmpty
-        v-if="!items.length && !loading && !notice"
-        :description="tx('目录中暂无可安装的插件', 'No installable plugins in the catalog')"
+        v-if="!visibleItems.length && !loading && !notice"
+        :description="
+          keyword
+            ? tx('没有匹配的插件', 'No matching plugins')
+            : tx('目录中暂无可安装的插件', 'No installable plugins in the catalog')
+        "
       />
       <DefineActions v-slot="{ item }">
         <NSpace align="center" :size="8">
@@ -385,7 +391,7 @@ onBeforeUnmount(() => {
           </NDropdown>
         </NSpace>
       </DefineActions>
-      <div v-if="!grid && items.length" class="overflow-x-auto">
+      <div v-if="!grid && visibleItems.length" class="overflow-x-auto">
         <NTable size="small">
           <thead>
             <tr>
@@ -397,7 +403,7 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in items" :key="item.id" :data-testid="`plugin-${item.id}`">
+            <tr v-for="item in visibleItems" :key="item.id" :data-testid="`plugin-${item.id}`">
               <td>{{ item.display_name }}</td>
               <td>{{ description(item.description) }}</td>
               <td>{{ item.version }}</td>
@@ -413,7 +419,7 @@ onBeforeUnmount(() => {
         </NTable>
       </div>
       <CardGrid v-else variant="rich">
-        <PluginTile v-for="item in items" :key="item.id" kind="device" :data-testid="`plugin-${item.id}`">
+        <PluginTile v-for="item in visibleItems" :key="item.id" kind="device" :data-testid="`plugin-${item.id}`">
           <template #title>{{ item.display_name }}</template>
           <template #status>
             <NTag :type="stateView(item.installation?.state, tx).type" size="small">

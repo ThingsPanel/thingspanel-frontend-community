@@ -1,13 +1,14 @@
 <script setup lang="ts">
+import { matchesResourceName } from '@/views/apply/plugin/hub-query'
 import CardGrid from '@/components/card-grid/index.vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NSpin, NTable, NTag } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { fetchConnectors } from '@/service/api/northbound'
 import PluginTile from '@/components/PluginTile.vue'
 
-defineProps<{ grid?: boolean }>()
+const props = defineProps<{ grid?: boolean; keyword?: string }>()
 function stateLabel(state: Northbound.Connector['state']) {
   if (state === 'ready') return t('page.northbound.connectorReady')
   return state === 'revoked' ? t('page.northbound.connectorRevoked') : t('page.northbound.connectorUnreachable')
@@ -19,6 +20,9 @@ function configure(id: string) {
   void router.push({ name: 'data-service_northbound', query: { tab: 'connections', connector: id } })
 }
 const connectors = ref<Northbound.Connector[]>([])
+const visibleConnectors = computed(() =>
+  connectors.value.filter(item => matchesResourceName(props.keyword, item.displayName))
+)
 const loading = ref(false)
 const failed = ref(false)
 async function load() {
@@ -47,10 +51,14 @@ onMounted(load)
         <NButton text @click="load">{{ tx('重试', 'Retry') }}</NButton>
       </NAlert>
       <NEmpty
-        v-else-if="!loading && !connectors.length"
-        :description="tx('暂无 HTTP 或 MQTT 北向连接器', 'No HTTP or MQTT connectors available')"
+        v-else-if="!loading && !visibleConnectors.length"
+        :description="
+          keyword
+            ? tx('没有匹配的插件', 'No matching plugins')
+            : tx('暂无 HTTP 或 MQTT 北向连接器', 'No HTTP or MQTT connectors available')
+        "
       />
-      <NCard v-if="connectors.length" :bordered="false">
+      <NCard v-if="visibleConnectors.length" :bordered="false">
         <div v-if="!grid" class="overflow-x-auto">
           <NTable size="small">
             <thead>
@@ -63,7 +71,7 @@ onMounted(load)
               </tr>
             </thead>
             <tbody>
-              <tr v-for="item in connectors" :key="item.id">
+              <tr v-for="item in visibleConnectors" :key="item.id">
                 <td>{{ item.displayName }}</td>
                 <td>{{ item.description }}</td>
                 <td>{{ item.version }}</td>
@@ -87,7 +95,7 @@ onMounted(load)
           </NTable>
         </div>
         <CardGrid v-else variant="rich">
-          <PluginTile v-for="item in connectors" :key="item.id" kind="northbound">
+          <PluginTile v-for="item in visibleConnectors" :key="item.id" kind="northbound">
             <template #title>{{ item.displayName }}</template>
             <template #status>
               <NTag size="small" :type="item.state === 'ready' ? 'success' : 'warning'">

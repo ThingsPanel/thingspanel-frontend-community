@@ -18,3 +18,8 @@ export function pluginQuery(query: LocationQuery, change: Partial<ReturnType<typ
     view: grid ? 'grid' : undefined
   }
 }
+
+export function matchesResourceName(keyword: string | undefined, ...names: (string | undefined)[]) {
+  const term = keyword?.trim().toLowerCase()
+  return !term || names.some(name => name?.toLowerCase().includes(term))
+}

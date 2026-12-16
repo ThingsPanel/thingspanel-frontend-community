@@ -37,12 +37,18 @@ const serviceModalRef = ref<any>(null)
 const serviceConfigModalRef = ref<any>(null)
 const rowKey = (row: { id: string }) => row.id
 
+const keyword = ref('')
+const registration = ref<InstanceType<typeof NotificationPlugins>>()
+const localDevice = computed(() => !available.value && !notification.value && !forwarding.value)
+const canAdd = computed(
+  () => localDevice.value || (!available.value && notification.value && capabilities.value.canManagePlugins)
+)
 const pageData = ref<any>({
   loading: false,
   tableData: [],
   options: [
     {
-      label: $t('generate.all'),
+      label: tx('全部接入类型', 'All access types'),
       value: ''
     },
     {
@@ -77,10 +83,20 @@ const queryInfo = ref<any>({
   }
 })
 
-const getList: () => void = async () => {
-  const { data }: { data: any } = await getServices(queryInfo.value)
-  pageData.value.tableData = data.list
-  queryInfo.value.itemCount = data.total
+let requestId = 0
+const getList = async () => {
+  const current = ++requestId
+  const { page, page_size, service_type } = queryInfo.value
+  pageData.value.loading = true
+  try {
+    const { data } = await getServices({ page, page_size, service_type, search: keyword.value })
+    if (current === requestId && data) {
+      pageData.value.tableData = data.list || []
+      queryInfo.value.itemCount = data.total
+    }
+  } finally {
+    if (current === requestId) pageData.value.loading = false
+  }
 }
 
 const edit: (row: any) => void = row => {
@@ -173,22 +189,21 @@ const columns: any = ref([
   }
 ])
 
-const addData: () => void = () => {
-  serviceModalRef.value.openModal()
+function addPlugin() {
+  if (notification.value) registration.value?.openRegistration()
+  else if (localDevice.value) serviceModalRef.value.openModal()
 }
-
+function resetSearch() {
+  keyword.value = ''
+  queryInfo.value.service_type = ''
+}
+watch(() => [filters.value.category, filters.value.available].join('/'), resetSearch)
 watch(
-  () => queryInfo.value.service_type,
-  () => {
-    getList()
-  },
-  { deep: true }
-)
-
-watch(
-  () => !available.value && !notification.value && !forwarding.value,
-  active => {
-    if (active) getList()
+  [localDevice, keyword, () => queryInfo.value.service_type],
+  ([active]) => {
+    if (!active) return
+    queryInfo.value.page = 1
+    void getList()
   },
   { immediate: true }
 )
@@ -196,7 +211,18 @@ watch(
 
 <template>
   <div class="resource-hub-page plugin-hub">
-    <ResourceHubNav>
+    <ResourceHubNav
+      :key="filters.category + String(available)"
+      :keyword="keyword"
+      :hide-search="available && (forwarding || (notification && !capabilities.canManagePlugins))"
+      :add-label="canAdd ? tx('添加插件', 'Add plugin') : undefined"
+      @add="addPlugin"
+      @search="keyword = $event"
+      @reset="resetSearch"
+    >
+      <template v-if="localDevice" #filters>
+        <NSelect v-model:value="queryInfo.service_type" :options="pageData.options" />
+      </template>
       <template #category>
         <button
           type="button"
@@ -245,28 +271,21 @@ watch(
           </template>
         </NEmpty>
       </NCard>
-      <NorthboundPlugins v-else-if="forwarding" :grid="filters.grid" />
+      <NorthboundPlugins v-else-if="forwarding" :keyword="keyword" :grid="filters.grid" />
       <template v-else-if="notification">
         <NotificationPlugins
           v-if="capabilities.canManagePlugins"
+          ref="registration"
+          :keyword="keyword"
           :hub-mode="available ? 'available' : 'local'"
           :grid="filters.grid"
           @configure-tenant="configureTenant"
         />
-        <NotificationAvailablePlugins v-else :grid="filters.grid" />
+        <NotificationAvailablePlugins v-else :keyword="keyword" :grid="filters.grid" />
       </template>
-      <NCard v-else-if="available" :bordered="false"><InstallPlugins :grid="filters.grid" /></NCard>
+      <NCard v-else-if="available" :bordered="false"><InstallPlugins :keyword="keyword" :grid="filters.grid" /></NCard>
       <div v-else>
         <NCard :bordered="false" class="h-full rounded-8px shadow-sm">
-          <div class="header">
-            <n-select
-              v-model:value="queryInfo.service_type"
-              class="selectType"
-              :placeholder="$t('card.selectSong')"
-              :options="pageData.options"
-            />
-            <NButton type="primary" @click="addData">{{ $t('card.addNewPlugin') }}</NButton>
-          </div>
           <div class="h">
             <template v-if="filters.grid && pageData.tableData.length">
               <HubCards :columns="columns" :rows="pageData.tableData" />
@@ -308,15 +327,6 @@ watch(
   </div>
 </template>
 <style lang="scss" scoped>
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-  .selectType {
-    width: 100px;
-  }
-}
 :deep(.n-data-table__pagination) {
   height: 80px;
 }

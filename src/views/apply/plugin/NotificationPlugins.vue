@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { matchesResourceName } from '@/views/apply/plugin/hub-query'
 import PluginTile from '@/components/PluginTile.vue'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import HubCards from '@/components/HubCards.vue'
@@ -27,7 +28,12 @@ import { useNotificationTenants } from '@/views/management/notification/tenant-d
 
 import ProviderSettings from './ProviderSettings.vue'
 
-const props = defineProps<{ channelOverview?: boolean; grid?: boolean; hubMode?: 'local' | 'available' }>()
+const props = defineProps<{
+  keyword?: string
+  channelOverview?: boolean
+  grid?: boolean
+  hubMode?: 'local' | 'available'
+}>()
 const setupPlugin = ref('')
 const emit = defineEmits<{ configureTenant: [tenantId: string] }>()
 const tenantDirectory = useNotificationTenants()
@@ -42,6 +48,11 @@ function notificationErrorMessage(error: unknown, zhFallback: string, enFallback
 }
 const capabilities = computed(() => getNotificationUiCapabilities())
 const rows = ref<NotificationPlugin[]>([])
+const visibleRows = computed(() =>
+  rows.value.filter(item =>
+    matchesResourceName(props.keyword, pluginName(item.pluginId, item.manifest.name), item.manifest.name, item.pluginId)
+  )
+)
 const directoryLoaded = ref(false)
 const expectedPlugin = ref('')
 const officialPlugins = computed(() => [
@@ -647,12 +658,16 @@ const columns: DataTableColumns<NotificationPlugin> = [
   }
 ]
 
+defineExpose({ openRegistration })
+const visibleMissing = computed(() =>
+  missingPlugins.value.filter(item => matchesResourceName(props.keyword, item.label, item.id))
+)
 onMounted(load)
 </script>
 
 <template>
   <NCard :bordered="false">
-    <div class="mb-12px flex items-center justify-between gap-12px">
+    <div v-if="!hubMode" class="mb-12px flex items-center justify-between gap-12px">
       <div>
         {{ channelOverview ? tx('通知渠道', 'Notification channels') : tx('通知插件', 'Notification plugins') }}
       </div>
@@ -665,8 +680,12 @@ onMounted(load)
     <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
     <template v-if="hubMode === 'available'">
       <NEmpty
-        v-if="directoryLoaded && !missingPlugins.length"
-        :description="tx('暂无待登记的官方通知插件', 'No remaining official plugins to register')"
+        v-if="directoryLoaded && !visibleMissing.length"
+        :description="
+          keyword
+            ? tx('没有匹配的插件', 'No matching plugins')
+            : tx('暂无待登记的官方通知插件', 'No remaining official plugins to register')
+        "
       />
       <NTable v-else-if="directoryLoaded && !grid" size="small">
         <thead>
@@ -677,19 +696,19 @@ onMounted(load)
           </tr>
         </thead>
         <tbody>
-          <tr v-for="plugin in missingPlugins" :key="plugin.id">
+          <tr v-for="plugin in visibleMissing" :key="plugin.id">
             <td>{{ plugin.label }}</td>
             <td>{{ tx('未登记', 'Not registered') }}</td>
             <td>
               <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
-                {{ tx('登记', 'Register') }}
+                {{ hubMode ? tx('添加插件', 'Add plugin') : tx('登记', 'Register') }}
               </NButton>
             </td>
           </tr>
         </tbody>
       </NTable>
       <CardGrid v-else-if="directoryLoaded" variant="rich">
-        <PluginTile v-for="plugin in missingPlugins" :key="plugin.id" kind="notification">
+        <PluginTile v-for="plugin in visibleMissing" :key="plugin.id" kind="notification">
           <template #title>{{ plugin.label }}</template>
           <template #status>
             <NTag size="small">{{ tx('未登记', 'Not registered') }}</NTag>
@@ -704,34 +723,42 @@ onMounted(load)
           <span class="text-gray-500">{{ plugin.id }}</span>
           <template #actions>
             <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
-              {{ tx('登记', 'Register') }}
+              {{ hubMode ? tx('添加插件', 'Add plugin') : tx('登记', 'Register') }}
             </NButton>
           </template>
         </PluginTile>
       </CardGrid>
     </template>
     <div
-      v-if="!hubMode && directoryLoaded && capabilities.canManagePlugins && missingPlugins.length"
+      v-if="!hubMode && directoryLoaded && capabilities.canManagePlugins && visibleMissing.length"
       class="mb-12px flex flex-wrap gap-12px"
     >
-      <div v-for="plugin in missingPlugins" :key="plugin.id" class="flex items-center gap-12px">
+      <div v-for="plugin in visibleMissing" :key="plugin.id" class="flex items-center gap-12px">
         <span>{{ plugin.label }}</span>
         <NTag size="small">{{ tx('未登记', 'Not registered') }}</NTag>
-        <NButton size="small" @click="openRegistration(plugin.id)">{{ tx('登记', 'Register') }}</NButton>
+        <NButton size="small" @click="openRegistration(plugin.id)">
+          {{ hubMode ? tx('添加插件', 'Add plugin') : tx('登记', 'Register') }}
+        </NButton>
       </div>
     </div>
     <NEmpty
-      v-if="hubMode === 'local' && directoryLoaded && !rows.length"
-      :description="tx('暂无已登记的通知插件', 'No registered notification plugins')"
+      v-if="hubMode === 'local' && directoryLoaded && !visibleRows.length"
+      :description="
+        keyword
+          ? tx('没有匹配的插件', 'No matching plugins')
+          : tx('暂无已登记的通知插件', 'No registered notification plugins')
+      "
     />
     <HubCards
-      v-else-if="hubMode === 'local' && grid && rows.length"
+      v-else-if="hubMode === 'local' && grid && visibleRows.length"
       kind="notification"
-      :rows="rows"
+      :rows="visibleRows"
       :columns="columns"
     />
     <NDataTable
-      v-else-if="hubMode === 'local' || (!hubMode && (!directoryLoaded || rows.length || !missingPlugins.length))"
+      v-else-if="
+        hubMode === 'local' || (!hubMode && (!directoryLoaded || visibleRows.length || !visibleMissing.length))
+      "
       :columns="
         channelOverview
           ? columns.filter(
@@ -739,7 +766,7 @@ onMounted(load)
             )
           : columns
       "
-      :data="rows"
+      :data="visibleRows"
       :loading="loading"
       :row-key="row => row.id"
       :theme-overrides="hubMode ? tableThemeOverrides : undefined"
@@ -760,7 +787,9 @@ onMounted(load)
     v-model:show="modal"
     preset="card"
     class="w-640px max-w-95vw"
-    :title="tx('登记通知插件', 'Register notification plugin')"
+    :title="
+      hubMode ? tx('添加消息通知插件', 'Add notification plugin') : tx('登记通知插件', 'Register notification plugin')
+    "
     @after-leave="clearDraft"
   >
     <NForm label-placement="top">
@@ -806,7 +835,11 @@ onMounted(load)
           @click="register"
         >
           {{
-            registrationKey ? tx('使用同一请求重试', 'Retry same registration') : tx('确认登记', 'Confirm registration')
+            registrationKey
+              ? tx('使用同一请求重试', 'Retry same registration')
+              : hubMode
+                ? tx('确认添加', 'Confirm addition')
+                : tx('确认登记', 'Confirm registration')
           }}
         </NButton>
       </NSpace>

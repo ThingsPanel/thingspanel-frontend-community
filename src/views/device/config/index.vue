@@ -1,4 +1,5 @@
 <script lang="tsx" setup>
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { useRoute } from 'vue-router'
 import { onMounted, ref, computed, h, onActivated } from 'vue'
 import { NButton, NInput, NIcon, NPagination, NDataTable, NTag, NSpace, NEmpty, NModal } from 'naive-ui'
@@ -317,7 +318,28 @@ const availableViews = [
 </script>
 
 <template>
+  <ResourceHubNav
+    v-if="hubView"
+    :keyword="queryData.name"
+    :add-label="canWrite ? $t('generate.createDeviceConfig') : undefined"
+    @search="
+      value => {
+        queryData.name = value
+        handleQuery()
+      }
+    "
+    @reset="handleReset"
+    @add="handleAddNew"
+  />
   <div class="p-4">
+    <NButton
+      v-if="route.name === 'resource-hub_device' && !loading && !listError && !queryData.name && !dataTotal"
+      secondary
+      type="primary"
+      @click="routerPushByKey('resource-hub_device', { query: { tab: 'resources' } })"
+    >
+      {{ $t('route.hubBrowse') }}
+    </NButton>
     <AdvancedListLayout
       :loading="loading"
       :inline-header="true"
@@ -329,27 +351,19 @@ const availableViews = [
       @query="handleQuery"
       @reset="handleReset"
     >
-      <template #header-title>
+      <template v-if="!hubView" #header-title>
         <div class="device-template-header">
           <div class="flex items-center gap-3">
             <h2 v-if="!hubView" class="text-xl font-bold">设备模板</h2>
             <span class="text-gray-400">{{ dataTotal }} 个模板</span>
           </div>
-          <NButton
-            v-if="route.name === 'resource-hub_device' && !loading && !listError && !queryData.name && !dataTotal"
-            secondary
-            type="primary"
-            @click="routerPushByKey('resource-hub_device', { query: { tab: 'resources' } })"
-          >
-            {{ $t('route.hubBrowse') }}
-          </NButton>
           <NButton v-if="canWrite" type="primary" @click="handleAddNew">
             {{ $t('generate.createDeviceConfig') }}
           </NButton>
         </div>
       </template>
       <!-- 搜索表单内容 -->
-      <template #search-form-content>
+      <template v-if="!hubView" #search-form-content>
         <div class="device-filter-toolbar">
           <div class="device-filter-field device-filter-field--search">
             <NInput

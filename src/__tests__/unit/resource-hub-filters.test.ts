@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { parseQuery, stringifyQuery } from 'vue-router'
-import { pluginFilters, pluginQuery } from '@/views/apply/plugin/hub-query'
+import { matchesResourceName, pluginFilters, pluginQuery } from '@/views/apply/plugin/hub-query'
 
 it.each(['device', 'notification', 'northbound'])('keeps %s when switching source and layout', category => {
   let query = parseQuery('tab=' + category)
@@ -18,4 +18,11 @@ it('keeps install mode while changing category and defaults to table', () => {
     available: true,
     grid: false
   })
+})
+
+it('matches localised names and identifiers without case or surrounding whitespace', () => {
+  expect(matchesResourceName(' Smtp ', '邮箱通知', 'thingspanel.smtp')).toBe(true)
+  expect(matchesResourceName('邮箱', '邮箱通知')).toBe(true)
+  expect(matchesResourceName('MQTT', 'HTTP 北向转发')).toBe(false)
+  expect(matchesResourceName('', undefined)).toBe(true)
 })

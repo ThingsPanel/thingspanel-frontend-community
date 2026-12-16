@@ -8,10 +8,12 @@
  * - 查看详情
  * - 下载模板到本地模板库
  */
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
 import {
+  NSelect,
   NTag,
   NTable,
   NSpin,
@@ -144,7 +146,9 @@ const hasMore = computed(() => total.value > searchParams.page_size)
 /**
  * 获取 Bundle 列表
  */
+let requestId = 0
 async function fetchBundleList() {
+  const current = ++requestId
   loading.value = true
 
   try {
@@ -164,6 +168,7 @@ async function fetchBundleList() {
 
     const result = await browseMarketBundles(params)
 
+    if (current !== requestId) return
     if (result.data) {
       bundleList.value = result.data.list || []
       total.value = result.data.total || 0
@@ -171,7 +176,7 @@ async function fetchBundleList() {
   } catch (err) {
     console.error('Failed to fetch bundle list:', err)
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
@@ -200,7 +205,7 @@ const debouncedSearch = useDebounceFn(() => {
 watch(
   () => searchParams.keyword,
   () => {
-    debouncedSearch()
+    if (!props.hubView) debouncedSearch()
   }
 )
 
@@ -411,6 +416,28 @@ onMounted(() => {
 </script>
 
 <template>
+  <ResourceHubNav
+    v-if="hubView"
+    :keyword="searchParams.keyword"
+    @search="
+      value => {
+        searchParams.keyword = value
+        handleSearch()
+      }
+    "
+    @reset="clearFilters"
+  >
+    <template #filters>
+      <NSelect
+        clearable
+        :value="searchParams.category"
+        :options="categoryOptions"
+        :placeholder="$t('market.allCategories')"
+        @update:value="updateCategory"
+      />
+      <NSelect :value="searchParams.sort_by" :options="sortOptions" @update:value="updateSort" />
+    </template>
+  </ResourceHubNav>
   <div :class="props.embedded ? 'h-full' : 'h-full p-4'">
     <AdvancedListLayout
       class="resource-market-layout"
@@ -424,14 +451,14 @@ onMounted(() => {
       memory-key="resource-hub-dashboard-view"
       :use-view-memory="!hubView"
     >
-      <template #header-title>
+      <template v-if="!hubView" #header-title>
         <div class="resource-market-title">
           <h2 v-if="!hubView" class="text-xl font-bold">看板模板</h2>
           <span class="text-gray-400">{{ total }} 个模板</span>
         </div>
       </template>
 
-      <template #search-form-content>
+      <template v-if="!hubView" #search-form-content>
         <MarketFilterBar
           :keyword="searchParams.keyword"
           :category="searchParams.category"
