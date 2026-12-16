@@ -8,9 +8,12 @@ const router = useRouter()
 </script>
 
 <template>
-  <div>
+  <div class="resource-hub-page">
     <ResourceHubNav />
-    <LocalTemplates v-if="route.query.tab === 'local' && router.hasRoute('device_config')" />
-    <MarketTemplateList v-else />
+    <LocalTemplates
+      v-if="route.query.tab === 'local' && router.hasRoute('device_config')"
+      :hub-view="route.query.view === 'grid' ? 'card' : 'list'"
+    />
+    <MarketTemplateList v-else :hub-view="route.query.view === 'grid' ? 'card' : 'list'" />
   </div>
 </template>

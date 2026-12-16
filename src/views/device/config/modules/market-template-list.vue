@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
-import { NSpin, NEmpty, NPagination, useMessage } from 'naive-ui'
+import { NTable, NButton, NSpin, NEmpty, NPagination, useMessage } from 'naive-ui'
 import { GridOutline, ListOutline } from '@vicons/ionicons5'
 import { $t } from '@/locales'
 import AdvancedListLayout from '@/components/list-page/index.vue'
@@ -14,6 +14,7 @@ import MarketTemplateCard from './market-template-card.vue'
 import MarketTemplateDrawer from './market-template-drawer.vue'
 import MarketLoginModal from './market-login-modal.vue'
 
+defineProps<{ hubView?: string }>()
 const emit = defineEmits(['installed'])
 const message = useMessage()
 
@@ -240,13 +241,14 @@ onMounted(() => {
     <AdvancedListLayout
       class="resource-market-layout"
       initial-view="card"
+      :controlled-view="hubView"
       :available-views="availableViews"
       :inline-header="true"
       :show-add-button="false"
       :show-query-button="false"
       :show-reset-button="false"
       memory-key="resource-hub-device-view"
-      use-view-memory
+      :use-view-memory="!hubView"
     >
       <template #header-title>
         <div class="resource-market-title">
@@ -293,15 +295,37 @@ onMounted(() => {
       <template #list-view>
         <NSpin :show="loading || Boolean(installingId)">
           <NEmpty v-if="!loading && !templateList.length" :description="$t('market.noTemplates')" class="py-20" />
-          <div v-else class="flex flex-col gap-3">
-            <MarketTemplateCard
-              v-for="item in templateList"
-              :key="item.id"
-              :template="item"
-              mode="list"
-              @install="handleInstall"
-              @view-detail="handleViewDetail"
-            />
+          <div v-else class="overflow-x-auto">
+            <NTable size="small">
+              <thead>
+                <tr>
+                  <th>{{ $t('route.resource-hub_device') }}</th>
+                  <th>{{ $t('card.type') }}</th>
+                  <th>{{ $t('card.version') }}</th>
+                  <th>{{ $t('market.installCount') }}</th>
+                  <th>{{ $t('common.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in templateList" :key="item.id">
+                  <td>
+                    <NButton text @click="handleViewDetail(item.id)">{{ item.name }}</NButton>
+                    <div class="text-gray-500">{{ item.brand }} {{ item.model }}</div>
+                  </td>
+                  <td>{{ item.category || '—' }}</td>
+                  <td>{{ item.latest_version || '—' }}</td>
+                  <td>{{ item.install_count || 0 }}</td>
+                  <td>
+                    <div class="flex gap-8px">
+                      <NButton size="small" @click="handleViewDetail(item.id)">{{ $t('market.viewDetail') }}</NButton>
+                      <NButton size="small" type="primary" @click="handleInstall(item.id)">
+                        {{ $t('market.install') }}
+                      </NButton>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </NTable>
           </div>
         </NSpin>
       </template>

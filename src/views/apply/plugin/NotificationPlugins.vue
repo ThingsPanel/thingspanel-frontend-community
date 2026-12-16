@@ -1,4 +1,7 @@
 <script setup lang="tsx">
+import HubCards from '@/components/HubCards.vue'
+import CardGrid from '@/components/card-grid/index.vue'
+import { NTable, NEmpty } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -22,7 +25,7 @@ import { useNotificationTenants } from '@/views/management/notification/tenant-d
 
 import ProviderSettings from './ProviderSettings.vue'
 
-const props = defineProps<{ channelOverview?: boolean }>()
+const props = defineProps<{ channelOverview?: boolean; grid?: boolean; hubMode?: 'local' | 'available' }>()
 const setupPlugin = ref('')
 const emit = defineEmits<{ configureTenant: [tenantId: string] }>()
 const tenantDirectory = useNotificationTenants()
@@ -633,8 +636,41 @@ onMounted(load)
     </div>
     <NAlert v-if="pageSuccessText" type="success" class="mb-12px">{{ pageSuccessText }}</NAlert>
     <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
+    <template v-if="hubMode === 'available'">
+      <NEmpty
+        v-if="directoryLoaded && !missingPlugins.length"
+        :description="tx('暂无待登记的官方通知插件', 'No remaining official plugins to register')"
+      />
+      <NTable v-else-if="directoryLoaded && !grid" size="small">
+        <thead>
+          <tr>
+            <th>{{ tx('插件名称', 'Plugin') }}</th>
+            <th>{{ tx('状态', 'Status') }}</th>
+            <th>{{ tx('操作', 'Actions') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="plugin in missingPlugins" :key="plugin.id">
+            <td>{{ plugin.label }}</td>
+            <td>{{ tx('未登记', 'Not registered') }}</td>
+            <td>
+              <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
+                {{ tx('登记', 'Register') }}
+              </NButton>
+            </td>
+          </tr>
+        </tbody>
+      </NTable>
+      <CardGrid v-else-if="directoryLoaded" variant="rich">
+        <NCard v-for="plugin in missingPlugins" :key="plugin.id" :title="plugin.label" size="small">
+          <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
+            {{ tx('登记', 'Register') }}
+          </NButton>
+        </NCard>
+      </CardGrid>
+    </template>
     <div
-      v-if="directoryLoaded && capabilities.canManagePlugins && missingPlugins.length"
+      v-if="!hubMode && directoryLoaded && capabilities.canManagePlugins && missingPlugins.length"
       class="mb-12px flex flex-wrap gap-12px"
     >
       <div v-for="plugin in missingPlugins" :key="plugin.id" class="flex items-center gap-12px">
@@ -643,8 +679,13 @@ onMounted(load)
         <NButton size="small" @click="openRegistration(plugin.id)">{{ tx('登记', 'Register') }}</NButton>
       </div>
     </div>
+    <NEmpty
+      v-if="hubMode === 'local' && directoryLoaded && !rows.length"
+      :description="tx('暂无已登记的通知插件', 'No registered notification plugins')"
+    />
+    <HubCards v-else-if="hubMode === 'local' && grid && rows.length" :rows="rows" :columns="columns" />
     <NDataTable
-      v-if="!directoryLoaded || rows.length || !missingPlugins.length"
+      v-else-if="hubMode === 'local' || (!hubMode && (!directoryLoaded || rows.length || !missingPlugins.length))"
       :columns="
         channelOverview
           ? columns.filter(

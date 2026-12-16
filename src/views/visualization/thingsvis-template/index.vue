@@ -28,9 +28,11 @@ import {
   type LocalDashboardTemplate,
   type LocalDashboardTemplateStatus
 } from '@/service/api/dashboard-template'
+import { NTable } from 'naive-ui'
 import CardGrid from '@/components/card-grid/index.vue'
 import { $t } from '@/locales'
 
+defineProps<{ grid?: boolean }>()
 const router = useRouter()
 const route = useRoute()
 const message = useMessage()
@@ -263,6 +265,47 @@ onMounted(() => {
           </template>
         </NEmpty>
 
+        <div v-else-if="!grid && !isLegacyRoute" class="overflow-x-auto">
+          <NTable size="small">
+            <thead>
+              <tr>
+                <th>看板模板</th>
+                <th>来源</th>
+                <th>版本</th>
+                <th>状态</th>
+                <th>设备模板</th>
+                <th>已创建看板</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in templates" :key="item.id">
+                <td>
+                  {{ item.name }}
+                  <div class="text-gray-500">{{ item.description }}</div>
+                </td>
+                <td>{{ item.source === 'MARKET' ? '资源中心下载' : '本地新建' }}</td>
+                <td>{{ item.version }}</td>
+                <td>
+                  <NTag size="small" :type="statusType(item.status)">{{ statusLabel(item.status) }}</NTag>
+                </td>
+                <td>
+                  {{
+                    item.bindings
+                      .map(binding => binding.displayName + (binding.required ? '（必需）' : ''))
+                      .join('、') || '—'
+                  }}
+                </td>
+                <td>{{ item.instanceCount }}</td>
+                <td>
+                  <NButton type="primary" size="small" :disabled="item.status === 'DISABLED'" @click="openCreate(item)">
+                    {{ $t('generate.create-dashboard') }}
+                  </NButton>
+                </td>
+              </tr>
+            </tbody>
+          </NTable>
+        </div>
         <CardGrid v-else variant="rich">
           <NCard v-for="template in templates" :key="template.id" hoverable class="template-card">
             <div class="template-heading">

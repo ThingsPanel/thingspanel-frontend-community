@@ -191,6 +191,7 @@ interface ViewItem {
 interface Props {
   addButtonText?: string | (() => string)
   addButtonI18nKey?: string
+  controlledView?: string
   initialView?: string
   availableViews?: ViewItem[]
   showQueryButton?: boolean
@@ -235,7 +236,13 @@ const slots = useSlots()
 
 // 响应式数据
 const storageView = props.useViewMemory ? useStorage(props.memoryKey, '') : ref('')
-const currentView = ref('')
+const selectedView = ref('')
+const currentView = computed({
+  get: () => props.controlledView ?? selectedView.value,
+  set: (value: string) => {
+    selectedView.value = value
+  }
+})
 const windowWidth = ref<number>(window.innerWidth)
 
 // 监听窗口大小变化
@@ -250,7 +257,7 @@ const shouldShowSearchArea = computed(() => {
 
 const shouldShowViewSwitcher = computed(() => {
   const availableSlots = getAvailableViewsWithSlots()
-  return availableSlots.length > 1
+  return !props.controlledView && availableSlots.length > 1
 })
 
 const getAvailableViewsWithSlots = () => {

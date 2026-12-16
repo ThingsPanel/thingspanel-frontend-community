@@ -34,7 +34,7 @@ export function configureHub(records: RouteRecordRaw[]) {
   if (!pages.length) return records
   for (const record of all) {
     if (!pages.some(key => key === record.name)) continue
-    record.meta = { ...record.meta, activeMenu: 'resource-hub', hideInMenu: true }
+    record.meta = { title: String(record.name), ...record.meta, activeMenu: 'resource-hub', hideInMenu: true }
     if (record.name === 'apply_plugin') {
       record.path = '/resource-hub/plugins'
       records.push({ path: '/plugin-management', redirect: '/resource-hub/plugins' })

@@ -1,6 +1,8 @@
 <!-- eslint-disable require-atomic-updates -->
 <script setup lang="tsx">
 import { computed, ref, watch } from 'vue'
+import HubCards from '@/components/HubCards.vue'
+import { pluginFilters, pluginQuery } from './hub-query'
 import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import NorthboundPlugins from './NorthboundPlugins.vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -17,10 +19,14 @@ import NotificationPlugins from './NotificationPlugins.vue'
 import InstallPlugins from './InstallPlugins.vue'
 const router = useRouter()
 const route = useRoute()
+const filters = computed(() => pluginFilters(route.query))
+function updateFilters(change: Partial<ReturnType<typeof pluginFilters>>) {
+  void router.push({ name: 'apply_plugin', query: pluginQuery(route.query, change) })
+}
 const canForward = router.hasRoute('data-service_northbound')
-const forwarding = computed(() => canForward && route.query.tab === 'northbound')
-const available = computed(() => ['install', 'resources'].includes(String(route.query.tab)))
-const notification = computed(() => capabilities.value.canRead && route.query.tab === 'notification')
+const forwarding = computed(() => canForward && filters.value.category === 'northbound')
+const available = computed(() => filters.value.available)
+const notification = computed(() => capabilities.value.canRead && filters.value.category === 'notification')
 const capabilities = computed(() => getNotificationUiCapabilities())
 function configureTenant(tenant: string) {
   return router.push({ path: '/management/notification', query: { tenant } })
@@ -189,44 +195,72 @@ watch(
 </script>
 
 <template>
-  <div>
+  <div class="resource-hub-page">
     <ResourceHubNav>
-      <NSpace v-if="!available && (capabilities.canRead || canForward)">
-        <NButton
-          size="small"
-          :type="!notification && !forwarding ? 'primary' : 'default'"
-          quaternary
-          @click="router.push({ path: '/resource-hub/plugins' })"
-        >
-          {{ tx('设备接入', 'Device access') }}
-        </NButton>
-        <NButton
-          v-if="capabilities.canRead"
-          size="small"
-          :type="notification ? 'primary' : 'default'"
-          quaternary
-          @click="router.push({ path: '/resource-hub/plugins', query: { tab: 'notification' } })"
-        >
-          {{ tx('消息通知', 'Notifications') }}
-        </NButton>
-        <NButton
-          v-if="canForward"
-          size="small"
-          :type="forwarding ? 'primary' : 'default'"
-          quaternary
-          @click="router.push({ path: '/resource-hub/plugins', query: { tab: 'northbound' } })"
-        >
-          {{ tx('北向转发', 'Northbound forwarding') }}
-        </NButton>
-      </NSpace>
+      <template #category>
+        <NSpace v-if="capabilities.canRead || canForward">
+          <NButton
+            size="small"
+            :type="!notification && !forwarding ? 'primary' : 'default'"
+            quaternary
+            @click="updateFilters({ category: 'device' })"
+          >
+            {{ tx('设备接入', 'Device access') }}
+          </NButton>
+          <NButton
+            v-if="capabilities.canRead"
+            size="small"
+            :type="notification ? 'primary' : 'default'"
+            quaternary
+            @click="updateFilters({ category: 'notification' })"
+          >
+            {{ tx('消息通知', 'Notifications') }}
+          </NButton>
+          <NButton
+            v-if="canForward"
+            size="small"
+            :type="forwarding ? 'primary' : 'default'"
+            quaternary
+            @click="updateFilters({ category: 'northbound' })"
+          >
+            {{ tx('北向转发', 'Northbound forwarding') }}
+          </NButton>
+        </NSpace>
+      </template>
     </ResourceHubNav>
     <div class="p-4">
-      <InstallPlugins v-if="available" />
-      <NorthboundPlugins v-else-if="forwarding" />
+      <NCard v-if="available && (forwarding || (notification && !capabilities.canManagePlugins))">
+        <NEmpty
+          :description="
+            forwarding
+              ? tx(
+                  'MQTT 和 HTTP 由北向服务提供，无需单独安装。',
+                  'MQTT and HTTP are provided by the northbound service.'
+                )
+              : tx(
+                  '通知插件由平台管理员登记并授权。',
+                  'Notification plugins are registered and granted by a platform administrator.'
+                )
+          "
+        >
+          <template #extra>
+            <NButton type="primary" @click="updateFilters({ available: false })">
+              {{ tx('查看本地', 'View local') }}
+            </NButton>
+          </template>
+        </NEmpty>
+      </NCard>
+      <NorthboundPlugins v-else-if="forwarding" :grid="filters.grid" />
       <template v-else-if="notification">
-        <NotificationPlugins v-if="capabilities.canManagePlugins" @configure-tenant="configureTenant" />
-        <NotificationAvailablePlugins v-else />
+        <NotificationPlugins
+          v-if="capabilities.canManagePlugins"
+          :hub-mode="available ? 'available' : 'local'"
+          :grid="filters.grid"
+          @configure-tenant="configureTenant"
+        />
+        <NotificationAvailablePlugins v-else :grid="filters.grid" />
       </template>
+      <NCard v-else-if="available" :bordered="false"><InstallPlugins :grid="filters.grid" /></NCard>
       <div v-else>
         <NCard :bordered="false" class="h-full rounded-8px shadow-sm">
           <div class="header">
@@ -239,7 +273,17 @@ watch(
             <NButton type="primary" @click="addData">{{ $t('card.addNewPlugin') }}</NButton>
           </div>
           <div class="h">
+            <template v-if="filters.grid && pageData.tableData.length">
+              <HubCards :columns="columns" :rows="pageData.tableData" />
+              <NPagination
+                :page="queryInfo.page"
+                :page-size="queryInfo.page_size"
+                :item-count="queryInfo.itemCount"
+                @update:page="queryInfo.onChange"
+              />
+            </template>
             <NDataTable
+              v-else
               class="table-standard flex-1-hidden"
               size="medium"
               :theme-overrides="tableThemeOverrides"
@@ -283,50 +327,5 @@ watch(
 }
 .h {
   height: max-content;
-}
-
-.table-standard {
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
-
-  :deep(.n-data-table-th),
-  :deep(.n-data-table-td) {
-    padding-left: 12px;
-    padding-right: 12px;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-  }
-
-  :deep(.n-data-table-th) {
-    height: 44px;
-    color: var(--text-color);
-    background: var(--body-color) !important;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-  }
-
-  :deep(.n-data-table-td) {
-    color: var(--text-color);
-    background: var(--card-color) !important;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-    transition:
-      background-color 180ms ease,
-      box-shadow 180ms ease;
-  }
-
-  :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
-    box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
-  }
-
-  :deep(.n-data-table-td--last-col),
-  :deep(.n-data-table-th--last-col) {
-    padding-right: 20px;
-  }
 }
 </style>

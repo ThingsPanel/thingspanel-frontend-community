@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HubCards from '@/components/HubCards.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -13,6 +14,7 @@ import {
   type NotificationPlugin
 } from '@/service/api/notification-v2'
 
+defineProps<{ grid?: boolean }>()
 const auth = useAuthStore()
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
@@ -83,7 +85,8 @@ onMounted(load)
 <template>
   <NCard :bordered="false">
     <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
-    <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="row => row.id" />
+    <HubCards v-if="grid && rows.length" :columns="columns" :rows="rows" />
+    <NDataTable v-else :columns="columns" :data="rows" :loading="loading" :row-key="row => row.id" />
     <div v-if="!loading && !errorText && rows.length === 0" class="mt-12px text-secondary">
       {{ tx('当前租户暂无可用通知插件。', 'No notification plugins are currently available to this tenant.') }}
     </div>

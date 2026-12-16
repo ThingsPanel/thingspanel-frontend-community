@@ -11,7 +11,7 @@
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
-import { NSpin, NEmpty, NPagination, NIcon, NButton, NCard, NEllipsis, useDialog, useMessage } from 'naive-ui'
+import { NTable, NSpin, NEmpty, NPagination, NIcon, NButton, NCard, NEllipsis, useDialog, useMessage } from 'naive-ui'
 import { CloudDownloadOutline, GridOutline, ListOutline } from '@vicons/ionicons5'
 import { $t } from '@/locales'
 import {
@@ -33,6 +33,7 @@ import MarketFilterBar from './MarketFilterBar.vue'
 
 const props = withDefaults(
   defineProps<{
+    hubView?: string
     embedded?: boolean
   }>(),
   {
@@ -399,13 +400,14 @@ onMounted(() => {
     <AdvancedListLayout
       class="resource-market-layout"
       initial-view="card"
+      :controlled-view="hubView"
       :available-views="availableViews"
       :inline-header="true"
       :show-add-button="false"
       :show-query-button="false"
       :show-reset-button="false"
       memory-key="resource-hub-dashboard-view"
-      use-view-memory
+      :use-view-memory="!hubView"
     >
       <template #header-title>
         <div class="resource-market-title">
@@ -507,50 +509,41 @@ onMounted(() => {
           <div v-if="!loading && bundleList.length === 0" class="empty-state">
             <NEmpty :description="$t('market.browse.noBundles')" />
           </div>
-          <div v-else class="bundle-list">
-            <div
-              v-for="item in bundleList"
-              :key="item.bundleKey"
-              class="bundle-list-row"
-              @click="handleViewDetail(item)"
-            >
-              <div
-                class="list-cover"
-                role="img"
-                :aria-label="item.name"
-                :style="{ backgroundImage: `url(${getCoverSrc(item)})` }"
-              />
-
-              <div class="list-main">
-                <div class="card-name">
-                  <NEllipsis :line-clamp="1">{{ item.name }}</NEllipsis>
-                </div>
-                <div class="list-sub">
-                  <span v-if="item.category" class="list-category" :style="{ color: getCategoryColor(item.category) }">
-                    {{ getCategoryLabel(item.category) }}
-                  </span>
-                  <span v-if="item.latestVersion" class="version-badge">v{{ item.latestVersion }}</span>
-                </div>
-              </div>
-
-              <div class="list-right">
-                <span class="install-stat">
-                  <NIcon size="14" class="install-icon"><CloudDownloadOutline /></NIcon>
-                  {{ formatInstallCount(item.installCount) }}
-                </span>
-                <div class="list-actions" @click.stop>
-                  <NButton size="small" @click="handleViewDetail(item)">{{ $t('market.viewDetail') }}</NButton>
-                  <NButton
-                    size="small"
-                    type="primary"
-                    :loading="downloadingBundleKey === item.bundleKey"
-                    @click="handleDownload(item)"
-                  >
-                    {{ $t('market.browse.downloadTemplate') }}
-                  </NButton>
-                </div>
-              </div>
-            </div>
+          <div v-else class="overflow-x-auto">
+            <NTable size="small">
+              <thead>
+                <tr>
+                  <th>{{ $t('route.resource-hub_dashboard') }}</th>
+                  <th>{{ $t('card.type') }}</th>
+                  <th>{{ $t('card.version') }}</th>
+                  <th>{{ $t('market.installCount') }}</th>
+                  <th>{{ $t('common.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in bundleList" :key="item.bundleKey">
+                  <td>
+                    <NButton text @click="handleViewDetail(item)">{{ item.name }}</NButton>
+                  </td>
+                  <td>{{ (item.category && getCategoryLabel(item.category)) || '—' }}</td>
+                  <td>{{ item.latestVersion || '—' }}</td>
+                  <td>{{ formatInstallCount(item.installCount) }}</td>
+                  <td>
+                    <div class="flex gap-8px">
+                      <NButton size="small" @click="handleViewDetail(item)">{{ $t('market.viewDetail') }}</NButton>
+                      <NButton
+                        size="small"
+                        type="primary"
+                        :loading="downloadingBundleKey === item.bundleKey"
+                        @click="handleDownload(item)"
+                      >
+                        {{ $t('market.browse.downloadTemplate') }}
+                      </NButton>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </NTable>
           </div>
         </NSpin>
       </template>

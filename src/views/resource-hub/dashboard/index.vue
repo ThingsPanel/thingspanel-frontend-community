@@ -7,9 +7,9 @@ const route = useRoute()
 </script>
 
 <template>
-  <div>
+  <div class="resource-hub-page">
     <ResourceHubNav />
-    <LocalDashboardTemplates v-if="route.query.tab === 'local'" />
-    <MarketBrowse v-else />
+    <LocalDashboardTemplates v-if="route.query.tab === 'local'" :grid="route.query.view === 'grid'" />
+    <MarketBrowse v-else :hub-view="route.query.view === 'grid' ? 'card' : 'list'" />
   </div>
 </template>

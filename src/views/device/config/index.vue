@@ -21,6 +21,7 @@ import ItemCard from '@/components/dev-card-item/index.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { tableThemeOverrides } from '@/utils/table-theme'
 
+defineProps<{ hubView?: string }>()
 const route = useRoute()
 const { routerPushByKey } = useRouterPush()
 const authStore = useAuthStore()
@@ -322,6 +323,7 @@ const availableViews = [
       :inline-header="true"
       :show-query-button="false"
       :show-reset-button="false"
+      :controlled-view="hubView"
       :available-views="availableViews"
       @add-new="handleAddNew"
       @query="handleQuery"

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import CardGrid from '@/components/card-grid/index.vue'
+import { createReusableTemplate } from '@vueuse/core'
+import { NTable } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { buildHomeAssistantMarketUrl } from '@/views/resource-hub/dashboard/external-market'
@@ -59,6 +62,8 @@ const description = (text: string) => catalogDescription(text, locale.value)
 const health = (value: string | undefined) => healthLabel(value, locale.value)
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 
+defineProps<{ grid?: boolean }>()
+const [DefineActions, Actions] = createReusableTemplate<{ item: CatalogItem }>()
 const items = ref<CatalogItem[]>([])
 const loading = ref(false)
 const notice = ref('') // page-level problem: agent offline / not configured
@@ -330,7 +335,84 @@ onBeforeUnmount(() => {
         v-if="!items.length && !loading && !notice"
         :description="tx('目录中暂无可安装的插件', 'No installable plugins in the catalog')"
       />
-      <div class="grid">
+      <DefineActions v-slot="{ item }">
+        <NSpace align="center" :size="8">
+          <NButton
+            v-if="item.id === 'homeassistant' && marketUrl"
+            tag="a"
+            :href="marketUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            text
+            type="primary"
+            size="small"
+          >
+            {{ tx('查看详情', 'Details') }} ↗
+          </NButton>
+          <NButton
+            v-if="
+              item.installation?.state === 'enabled' &&
+              item.service_identifier === 'http' &&
+              router.hasRoute('device_config')
+            "
+            type="primary"
+            size="small"
+            @click="goToTemplates"
+          >
+            {{ tx('设备模板', 'Device templates') }}
+          </NButton>
+          <NButton
+            :type="!item.installation || item.installation.state === 'uninstalled' ? 'primary' : 'default'"
+            size="small"
+            :disabled="locked"
+            @click="openInstall(item)"
+          >
+            {{
+              !item.installation || item.installation.state === 'uninstalled'
+                ? tx('安装', 'Install')
+                : isBusy(item.installation)
+                  ? tx('查看进度', 'View progress')
+                  : tx('管理', 'Manage')
+            }}
+          </NButton>
+          <NDropdown
+            v-if="actionOptions(item).length"
+            trigger="click"
+            :options="actionOptions(item)"
+            @select="key => selectAction(key, item)"
+          >
+            <NButton size="small" quaternary :disabled="locked">{{ tx('更多', 'More') }}</NButton>
+          </NDropdown>
+        </NSpace>
+      </DefineActions>
+      <div v-if="!grid && items.length" class="overflow-x-auto">
+        <NTable size="small">
+          <thead>
+            <tr>
+              <th>{{ tx('插件名称', 'Plugin') }}</th>
+              <th>{{ tx('描述', 'Description') }}</th>
+              <th>{{ tx('版本', 'Version') }}</th>
+              <th>{{ tx('状态', 'Status') }}</th>
+              <th>{{ tx('操作', 'Actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in items" :key="item.id" :data-testid="`plugin-${item.id}`">
+              <td>{{ item.display_name }}</td>
+              <td>{{ description(item.description) }}</td>
+              <td>{{ item.version }}</td>
+              <td>
+                <NTag :type="stateView(item.installation?.state, tx).type" size="small">
+                  {{ stateView(item.installation?.state, tx).label }}
+                </NTag>
+                <span v-if="item.installation?.state === 'enabled'">· {{ health(item.installation.health) }}</span>
+              </td>
+              <td><Actions :item="item" /></td>
+            </tr>
+          </tbody>
+        </NTable>
+      </div>
+      <CardGrid v-else variant="rich">
         <NCard
           v-for="item in items"
           :key="item.id"
@@ -351,57 +433,10 @@ onBeforeUnmount(() => {
               {{ tx('健康', 'Health') }}: {{ health(item.installation.health) }}
             </span>
             <span v-else />
-            <NSpace align="center" :size="8">
-              <NButton
-                v-if="item.id === 'homeassistant' && marketUrl"
-                tag="a"
-                :href="marketUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                text
-                type="primary"
-                size="small"
-              >
-                {{ tx('查看详情', 'Details') }} ↗
-              </NButton>
-              <NButton
-                v-if="
-                  item.installation?.state === 'enabled' &&
-                  item.service_identifier === 'http' &&
-                  router.hasRoute('device_config')
-                "
-                type="primary"
-                size="small"
-                @click="goToTemplates"
-              >
-                {{ tx('设备模板', 'Device templates') }}
-              </NButton>
-              <NButton
-                :type="!item.installation || item.installation.state === 'uninstalled' ? 'primary' : 'default'"
-                size="small"
-                :disabled="locked"
-                @click="openInstall(item)"
-              >
-                {{
-                  !item.installation || item.installation.state === 'uninstalled'
-                    ? tx('安装', 'Install')
-                    : isBusy(item.installation)
-                      ? tx('查看进度', 'View progress')
-                      : tx('管理', 'Manage')
-                }}
-              </NButton>
-              <NDropdown
-                v-if="actionOptions(item).length"
-                trigger="click"
-                :options="actionOptions(item)"
-                @select="key => selectAction(key, item)"
-              >
-                <NButton size="small" quaternary :disabled="locked">{{ tx('更多', 'More') }}</NButton>
-              </NDropdown>
-            </NSpace>
+            <Actions :item="item" />
           </div>
         </NCard>
-      </div>
+      </CardGrid>
     </NSpin>
 
     <NModal
@@ -675,11 +710,6 @@ h3 {
   margin-top: 20px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 16px;
-}
 .plugin-card {
   min-width: 0;
 }
