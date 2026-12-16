@@ -47,9 +47,7 @@ const form = reactive({
 })
 
 const readyConnectors = computed(() =>
-  props.connectors
-    .filter(c => c.state === 'ready')
-    .map(c => ({ label: c.displayName, value: c.id }))
+  props.connectors.filter(c => c.state === 'ready').map(c => ({ label: c.displayName, value: c.id }))
 )
 
 const activeConnector = computed(() => props.connectors.find(c => c.id === form.connectorId) ?? null)
@@ -105,20 +103,25 @@ const columns: DataTableColumns<Northbound.Connection> = [
     key: 'actions',
     width: 240,
     render(row) {
-      return h(NSpace, { size: 4 }, {
-        default: () => [
-          h(NButton, { size: 'tiny', onClick: () => runTest(row) }, { default: () => $t('page.northbound.test') }),
-          h(NButton, { size: 'tiny', onClick: () => openEdit(row) }, { default: () => $t('common.edit') }),
-          h(
-            NPopconfirm,
-            { onPositiveClick: () => remove(row) },
-            {
-              trigger: () => h(NButton, { size: 'tiny', type: 'error', ghost: true }, { default: () => $t('common.delete') }),
-              default: () => $t('page.northbound.deleteConnectionConfirm')
-            }
-          )
-        ]
-      })
+      return h(
+        NSpace,
+        { size: 4 },
+        {
+          default: () => [
+            h(NButton, { size: 'tiny', onClick: () => runTest(row) }, { default: () => $t('page.northbound.test') }),
+            h(NButton, { size: 'tiny', onClick: () => openEdit(row) }, { default: () => $t('common.edit') }),
+            h(
+              NPopconfirm,
+              { onPositiveClick: () => remove(row) },
+              {
+                trigger: () =>
+                  h(NButton, { size: 'tiny', type: 'error', ghost: true }, { default: () => $t('common.delete') }),
+                default: () => $t('page.northbound.deleteConnectionConfirm')
+              }
+            )
+          ]
+        }
+      )
     }
   }
 ]
@@ -142,6 +145,15 @@ function openCreate() {
   checks.value = []
   visible.value = true
 }
+
+function createForConnector(id: string) {
+  if (!readyConnectors.value.some(option => option.value === id)) return
+  openCreate()
+  form.connectorId = id
+  ensureDefaults()
+}
+
+defineExpose({ createForConnector })
 
 function openEdit(row: Northbound.Connection) {
   editing.value = row
@@ -238,15 +250,35 @@ onMounted(load)
       </div>
     </template>
 
-    <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="(r: Northbound.Connection) => r.id" size="small" />
+    <NDataTable
+      :columns="columns"
+      :data="rows"
+      :loading="loading"
+      :row-key="(r: Northbound.Connection) => r.id"
+      size="small"
+    />
 
-    <NModal v-model:show="visible" preset="card" style="width: 640px" :title="editing ? $t('page.northbound.editConnection') : $t('page.northbound.newConnection')">
+    <NModal
+      v-model:show="visible"
+      preset="card"
+      style="width: 640px"
+      :title="editing ? $t('page.northbound.editConnection') : $t('page.northbound.newConnection')"
+    >
       <NForm ref="formRef" :model="form" label-placement="top">
-        <NFormItem :label="$t('page.northbound.name')" path="name" :rule="{ required: true, message: $t('page.northbound.nameRequired') }">
+        <NFormItem
+          :label="$t('page.northbound.name')"
+          path="name"
+          :rule="{ required: true, message: $t('page.northbound.nameRequired') }"
+        >
           <NInput v-model:value="form.name" />
         </NFormItem>
         <NFormItem :label="$t('page.northbound.connector')" path="connectorId">
-          <NSelect v-model:value="form.connectorId" :options="readyConnectors" :disabled="!!editing" @update:value="ensureDefaults" />
+          <NSelect
+            v-model:value="form.connectorId"
+            :options="readyConnectors"
+            :disabled="!!editing"
+            @update:value="ensureDefaults"
+          />
         </NFormItem>
 
         <template v-for="f in schemaFields" :key="f.key">
@@ -277,7 +309,12 @@ onMounted(load)
 
         <template v-for="s in activeConnector?.secretFields ?? []" :key="s">
           <NFormItem :label="`${s}（${$t('page.northbound.secretHint')}）`">
-            <NInput v-model:value="form.secrets[s]" type="password" show-password-on="click" :placeholder="editing ? $t('page.northbound.secretKeep') : ''" />
+            <NInput
+              v-model:value="form.secrets[s]"
+              type="password"
+              show-password-on="click"
+              :placeholder="editing ? $t('page.northbound.secretKeep') : ''"
+            />
           </NFormItem>
         </template>
       </NForm>

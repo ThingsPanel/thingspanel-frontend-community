@@ -2,7 +2,7 @@
 <script setup lang="tsx">
 import { computed, ref, watch } from 'vue'
 import ResourceHubNav from '@/components/ResourceHubNav.vue'
-import { buildHomeAssistantMarketUrl } from '@/views/resource-hub/dashboard/external-market'
+import NorthboundPlugins from './NorthboundPlugins.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getNotificationUiCapabilities } from '@/service/api/notification-v2'
 import { NButton, NEmpty, NPopconfirm, NSpace, NTag } from 'naive-ui'
@@ -17,11 +17,8 @@ import NotificationPlugins from './NotificationPlugins.vue'
 import InstallPlugins from './InstallPlugins.vue'
 const router = useRouter()
 const route = useRoute()
-const marketUrl = buildHomeAssistantMarketUrl(
-  import.meta.env.VITE_MARKET_URL,
-  window.location.origin,
-  import.meta.env.VITE_BASE_URL
-)
+const canForward = router.hasRoute('data-service_northbound')
+const forwarding = computed(() => canForward && route.query.tab === 'northbound')
 const available = computed(() => ['install', 'resources'].includes(String(route.query.tab)))
 const notification = computed(() => capabilities.value.canRead && route.query.tab === 'notification')
 const capabilities = computed(() => getNotificationUiCapabilities())
@@ -183,7 +180,7 @@ watch(
 )
 
 watch(
-  () => !available.value && !notification.value,
+  () => !available.value && !notification.value && !forwarding.value,
   active => {
     if (active) getList()
   },
@@ -194,27 +191,17 @@ watch(
 <template>
   <div>
     <ResourceHubNav>
-      <NButton
-        v-if="available && marketUrl"
-        tag="a"
-        :href="marketUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        text
-        type="primary"
-      >
-        {{ tx('查看 Home Assistant 详情', 'Home Assistant details') }} ↗
-      </NButton>
-      <NSpace v-else-if="!available && capabilities.canRead">
+      <NSpace v-if="!available && (capabilities.canRead || canForward)">
         <NButton
           size="small"
-          :type="!notification ? 'primary' : 'default'"
+          :type="!notification && !forwarding ? 'primary' : 'default'"
           quaternary
           @click="router.push({ path: '/resource-hub/plugins' })"
         >
           {{ tx('设备接入', 'Device access') }}
         </NButton>
         <NButton
+          v-if="capabilities.canRead"
           size="small"
           :type="notification ? 'primary' : 'default'"
           quaternary
@@ -222,10 +209,20 @@ watch(
         >
           {{ tx('消息通知', 'Notifications') }}
         </NButton>
+        <NButton
+          v-if="canForward"
+          size="small"
+          :type="forwarding ? 'primary' : 'default'"
+          quaternary
+          @click="router.push({ path: '/resource-hub/plugins', query: { tab: 'northbound' } })"
+        >
+          {{ tx('北向转发', 'Northbound forwarding') }}
+        </NButton>
       </NSpace>
     </ResourceHubNav>
     <div class="p-4">
       <InstallPlugins v-if="available" />
+      <NorthboundPlugins v-else-if="forwarding" />
       <template v-else-if="notification">
         <NotificationPlugins v-if="capabilities.canManagePlugins" @configure-tenant="configureTenant" />
         <NotificationAvailablePlugins v-else />
