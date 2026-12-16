@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { putRegisterService, registerService } from '@/service/api/plugin'
 import { $t } from '@/locales'
 const { locale } = useI18n()
@@ -36,13 +36,13 @@ const rules = ref<any>({
     message: $t('card.selectServiceType')
   }
 })
-const options = ref<any>([
+const options = computed(() => [
   {
-    label: $t('card.accessProtocol'),
+    label: tx('协议接入', 'Protocol access'),
     value: 1
   },
   {
-    label: $t('card.accessService'),
+    label: tx('三方接入', 'Third-party access'),
     value: 2
   }
 ])

@@ -43,8 +43,6 @@ const templates = ref<LocalDashboardTemplate[]>([])
 const total = ref(0)
 const filters = reactive({
   keyword: '',
-  source: null as LocalDashboardTemplate['source'] | null,
-  status: null as LocalDashboardTemplateStatus | null,
   page: 1,
   pageSize: 12
 })
@@ -56,11 +54,6 @@ const selectedTemplate = ref<LocalDashboardTemplate | null>(null)
 const compatibleBindings = ref<CompatibleDeviceBinding[]>([])
 const instanceName = ref('')
 const selectedDevices = ref<Record<string, string | null>>({})
-
-const sourceOptions = [
-  { label: '资源中心下载', value: 'MARKET' },
-  { label: '本地新建', value: 'LOCAL' }
-]
 
 const statusOptions = [
   { label: '可新建看板', value: 'READY' },
@@ -86,9 +79,7 @@ async function fetchTemplates() {
     const result = await getLocalDashboardTemplates({
       page: filters.page,
       pageSize: filters.pageSize,
-      keyword: filters.keyword.trim() || undefined,
-      source: filters.source || undefined,
-      status: filters.status || undefined
+      keyword: filters.keyword.trim() || undefined
     })
     if (current !== requestId) return
     if (result.error) {
@@ -111,8 +102,6 @@ function search() {
 
 function clearFilters() {
   filters.keyword = ''
-  filters.source = null
-  filters.status = null
   search()
 }
 
@@ -233,33 +222,16 @@ onMounted(() => {
       }
     "
     @reset="clearFilters"
-  >
-    <template #filters>
-      <NSelect
-        v-model:value="filters.source"
-        clearable
-        placeholder="全部来源"
-        :options="sourceOptions"
-        @update:value="search"
-      />
-      <NSelect
-        v-model:value="filters.status"
-        clearable
-        placeholder="全部可用状态"
-        :options="statusOptions"
-        @update:value="search"
-      />
-    </template>
-  </ResourceHubNav>
+  />
   <div class="dashboard-template-page">
     <NCard :bordered="false">
       <NSpin :show="loading">
         <NEmpty
           v-if="!loading && templates.length === 0"
-          :description="filters.keyword || filters.source || filters.status ? '没有匹配的看板模板' : '暂无本地看板模板'"
+          :description="filters.keyword ? '没有匹配的看板模板' : '暂无本地看板模板'"
           class="empty"
         >
-          <template v-if="!filters.keyword && !filters.source && !filters.status" #extra>
+          <template v-if="!filters.keyword" #extra>
             <NButton
               type="primary"
               @click="router.push({ name: 'resource-hub_dashboard', query: { tab: 'resources' } })"

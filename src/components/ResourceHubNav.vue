@@ -115,6 +115,10 @@ function go(name: string, localView = true) {
           {{ zh ? '可安装' : 'Available' }}
         </button>
       </div>
+      <div v-if="$slots.access" class="hub-filter">
+        <span class="hub-label">{{ zh ? '接入类型' : 'Access type' }}</span>
+        <slot name="access" />
+      </div>
       <div v-if="!hideSearch" class="hub-tools">
         <NInput
           :value="draft"

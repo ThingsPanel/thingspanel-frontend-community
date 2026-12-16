@@ -43,24 +43,12 @@ const localDevice = computed(() => !available.value && !notification.value && !f
 const canAdd = computed(
   () => localDevice.value || (!available.value && notification.value && capabilities.value.canManagePlugins)
 )
-const pageData = ref<any>({
-  loading: false,
-  tableData: [],
-  options: [
-    {
-      label: tx('全部接入类型', 'All access types'),
-      value: ''
-    },
-    {
-      label: $t('card.accessProtocol'),
-      value: 1
-    },
-    {
-      label: $t('card.accessService'),
-      value: 2
-    }
-  ]
-})
+const pageData = ref<any>({ loading: false, tableData: [] })
+const accessOptions = computed(() => [
+  { label: tx('全部', 'All'), value: '' },
+  { label: tx('协议接入', 'Protocol access'), value: 1 },
+  { label: tx('三方接入', 'Third-party access'), value: 2 }
+])
 
 const queryInfo = ref<any>({
   page: 1,
@@ -122,7 +110,7 @@ const columns: any = ref([
     align: 'center',
     render: row => {
       if (row.service_type) {
-        return <span>{row.service_type === 1 ? $t('card.accessProtocol') : $t('card.accessService')}</span>
+        return <span>{accessOptions.value.find(option => option.value === row.service_type)?.label}</span>
       }
       return <span></span>
     }
@@ -220,8 +208,16 @@ watch(
       @search="keyword = $event"
       @reset="resetSearch"
     >
-      <template v-if="localDevice" #filters>
-        <NSelect v-model:value="queryInfo.service_type" :options="pageData.options" />
+      <template v-if="localDevice" #access>
+        <button
+          v-for="option in accessOptions"
+          :key="option.value"
+          type="button"
+          :aria-pressed="queryInfo.service_type === option.value"
+          @click="queryInfo.service_type = option.value"
+        >
+          {{ option.label }}
+        </button>
       </template>
       <template #category>
         <button
