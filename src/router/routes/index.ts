@@ -284,5 +284,14 @@ export function createRoutes() {
  * @param routes Elegant routes
  */
 export function getAuthVueRoutes(routes: ElegantConstRoute[]) {
-  return transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews)
+  const records = transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews)
+  // 仅为已授权的插件页提供新地址，沿用原路由名和父级权限。
+  function addPluginAlias(record: RouteRecordRaw) {
+    if (record.name === 'apply_plugin' && record.path === '/plugin-management') {
+      record.alias = '/resource-hub/plugins'
+    }
+    record.children?.forEach(addPluginAlias)
+  }
+  records.forEach(addPluginAlias)
+  return records
 }
