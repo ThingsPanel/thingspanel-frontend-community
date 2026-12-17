@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
   NButton,
@@ -38,6 +39,9 @@ const editing = ref<Northbound.Connection | null>(null)
 const formRef = ref<FormInst | null>(null)
 const checks = ref<Northbound.Check[]>([])
 const testing = ref(false)
+const saving = ref(false)
+const { locale } = useI18n()
+const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
 
 const form = reactive({
   name: '',
@@ -87,7 +91,7 @@ const columns: DataTableColumns<Northbound.Connection> = [
     key: 'secretFieldsSet',
     width: 150,
     render: row =>
-      row.secretFieldsSet.length
+      row.secretFieldsSet?.length
         ? row.secretFieldsSet.map(s => h(NTag, { size: 'small', class: 'mr-4px' }, { default: () => s }))
         : h('span', { class: 'text-gray-400' }, $t('page.northbound.none'))
   },
@@ -140,8 +144,7 @@ function openCreate() {
   editing.value = null
   form.name = ''
   form.connectorId = readyConnectors.value[0]?.value ?? ''
-  form.config = {}
-  form.secrets = {}
+  ensureDefaults()
   checks.value = []
   visible.value = true
 }
@@ -160,62 +163,99 @@ function openEdit(row: Northbound.Connection) {
   form.name = row.name
   form.connectorId = row.connectorId
   form.config = { ...row.config }
+  for (const { key, def } of schemaFields.value) {
+    if (def.type === 'object') form.config[key] = JSON.stringify(row.config[key] ?? {}, null, 2)
+  }
   form.secrets = {}
   checks.value = []
   visible.value = true
 }
 
-function defaultFor(def: any) {
-  if (def.default !== undefined) return def.default
-  if (def.type === 'boolean') return false
-  if (def.type === 'integer' || def.type === 'number') return null
-  return ''
-}
-
 function ensureDefaults() {
-  // 切换连接器类型时把新 schema 的默认值填上，避免提交空对象。
+  form.secrets = {}
+  checks.value = []
   const next: Record<string, any> = {}
-  for (const f of schemaFields.value) {
-    next[f.key] = form.config[f.key] !== undefined ? form.config[f.key] : defaultFor(f.def)
+  for (const { key, def } of schemaFields.value) {
+    if (def.type === 'object') next[key] = JSON.stringify(def.default ?? {})
+    else if (def.default !== undefined) next[key] = def.default
   }
   form.config = next
 }
 
-async function save() {
-  await formRef.value?.validate()
-  const body: any = {
-    name: form.name,
-    connectorId: form.connectorId,
-    config: form.config
+function connectionInput() {
+  const config = { ...form.config }
+  for (const { key, def, required } of schemaFields.value) {
+    const value = config[key]
+    if (value == null || (typeof value === 'string' && !value.trim())) {
+      if (required) {
+        message.error(tx('请填写', 'Please enter ') + (def.title || key))
+        return null
+      }
+      delete config[key]
+    } else if (def.type === 'object') {
+      try {
+        const parsed = JSON.parse(value)
+        if (
+          !parsed ||
+          typeof parsed !== 'object' ||
+          Array.isArray(parsed) ||
+          Object.values(parsed).some(v => typeof v !== 'string')
+        )
+          throw new Error()
+        config[key] = parsed
+      } catch {
+        message.error(
+          tx('附加请求头须为 JSON 对象，值须为字符串。', 'Headers must be a JSON object with string values.')
+        )
+        return null
+      }
+    }
   }
-  // 秘密字段留空表示"不修改"，空对象表示"没有秘密"，两者语义不同。
-  if (Object.keys(form.secrets).length) body.secrets = form.secrets
-
-  if (editing.value) {
-    body.expectedRevision = editing.value.revision
-    const { error } = await updateConnection(editing.value.id, body)
-    if (error) return
-    message.success($t('page.northbound.saved'))
-  } else {
-    const { error } = await createConnection(body)
-    if (error) return
-    message.success($t('page.northbound.created'))
-  }
-  visible.value = false
-  await load()
-  emit('changed')
+  const secrets = Object.fromEntries(Object.entries(form.secrets).filter(([, value]) => value !== ''))
+  return { config, ...(Object.keys(secrets).length ? { secrets } : {}) }
 }
 
-async function runTest(row: Northbound.Connection) {
+async function save() {
+  if (saving.value || testing.value) return
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return
+  }
+  const input = connectionInput()
+  if (!input) return
+  const body = { name: form.name.trim(), connectorId: form.connectorId, ...input }
+  saving.value = true
+  try {
+    if (editing.value) {
+      const { error } = await updateConnection(editing.value.id, { ...body, expectedRevision: editing.value.revision })
+      if (error) return
+      message.success($t('page.northbound.saved'))
+    } else {
+      const { error } = await createConnection(body)
+      if (error) return
+      message.success($t('page.northbound.created'))
+    }
+    visible.value = false
+    await load()
+    emit('changed')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function runTest(row: Northbound.Connection, draft = false) {
+  const input = draft ? connectionInput() : {}
+  if (!input || testing.value || saving.value) return
   testing.value = true
   checks.value = []
   try {
-    const { data, error } = await testConnection(row.id)
+    const { data, error } = await testConnection(row.id, input)
     if (error || !data) {
       message.error($t('page.northbound.testFailed'))
       return
     }
-    checks.value = data.checks
+    checks.value = data.checks ?? []
     if (data.ok) {
       message.success($t('page.northbound.testOk'))
     } else {
@@ -261,7 +301,9 @@ onMounted(load)
     <NModal
       v-model:show="visible"
       preset="card"
-      style="width: 640px"
+      style="width: min(640px, 95vw)"
+      :segmented="{ footer: true }"
+      content-style="max-height: 65vh; overflow-y:auto"
       :title="editing ? $t('page.northbound.editConnection') : $t('page.northbound.newConnection')"
     >
       <NForm ref="formRef" :model="form" label-placement="top">
@@ -276,15 +318,20 @@ onMounted(load)
           <NSelect
             v-model:value="form.connectorId"
             :options="readyConnectors"
-            :disabled="!!editing"
+            :disabled="!!editing || !!connectorId"
             @update:value="ensureDefaults"
           />
         </NFormItem>
 
         <template v-for="f in schemaFields" :key="f.key">
-          <NFormItem :label="f.def.title || f.key" :path="`config.${f.key}`">
+          <NFormItem :required="f.required" :label="f.def.title || f.key" :path="`config.${f.key}`">
+            <NSelect
+              v-if="f.def.enum"
+              v-model:value="form.config[f.key]"
+              :options="f.def.enum.map((v: any) => ({ label: String(v), value: v }))"
+            />
             <NInputNumber
-              v-if="f.def.type === 'integer' || f.def.type === 'number'"
+              v-else-if="f.def.type === 'integer' || f.def.type === 'number'"
               v-model:value="form.config[f.key]"
               class="w-full"
               :min="f.def.minimum"
@@ -292,10 +339,12 @@ onMounted(load)
               :placeholder="f.def.description"
             />
             <NSwitch v-else-if="f.def.type === 'boolean'" v-model:value="form.config[f.key]" />
-            <NSelect
-              v-else-if="f.def.enum"
+            <NInput
+              v-else-if="f.def.type === 'object'"
               v-model:value="form.config[f.key]"
-              :options="f.def.enum.map((v: any) => ({ label: String(v), value: v }))"
+              type="textarea"
+              :rows="2"
+              placeholder='{"X-Source":"ThingsPanel"}'
             />
             <NInput
               v-else
@@ -327,10 +376,15 @@ onMounted(load)
       </div>
 
       <template #footer>
+        <div v-if="!editing" class="mb-2 text-secondary">
+          {{ tx('保存后可在连接列表中测试连接。', 'Save first, then test the connection in the list.') }}
+        </div>
         <NSpace justify="end">
-          <NButton :loading="testing" @click="editing && runTest(editing)">{{ $t('page.northbound.test') }}</NButton>
+          <NButton v-if="editing" :loading="testing" @click="runTest(editing, true)">
+            {{ $t('page.northbound.test') }}
+          </NButton>
           <NButton @click="visible = false">{{ $t('common.cancel') }}</NButton>
-          <NButton type="primary" @click="save">{{ $t('common.confirm') }}</NButton>
+          <NButton type="primary" :loading="saving" :disabled="testing" @click="save">{{ $t('common.save') }}</NButton>
         </NSpace>
       </template>
     </NModal>

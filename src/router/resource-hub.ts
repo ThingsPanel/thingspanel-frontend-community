@@ -3,7 +3,7 @@ import type { RouteRecordRaw } from 'vue-router'
 export const hubPages = ['resource-hub_device', 'resource-hub_dashboard', 'apply_plugin'] as const
 
 // Keep the original route tree and its role checks. Only project it differently in the sidebar.
-export function hubMenus(menus: App.Global.Menu[]) {
+export function hubMenus(menus: App.Global.Menu[], platformAdmin = false) {
   const hub = menus.find(m => m.key === 'resource-hub')
   const apply = menus.find(m => m.key === 'apply')
   const plugin = apply?.children?.find(m => m.key === 'apply_plugin')
@@ -18,6 +18,15 @@ export function hubMenus(menus: App.Global.Menu[]) {
     children: undefined
   }
   return menus.flatMap(menu => {
+    if (platformAdmin && plugin) {
+      const forwarding = ['data-service_northbound', 'data-forwarding_northbound']
+      if (forwarding.includes(menu.key)) return []
+      if (menu.key === 'data-forwarding' || menu.key === 'data-service') {
+        const children = menu.children?.filter(child => !forwarding.includes(child.key))
+        if (children?.length) return [{ ...menu, children }]
+        if (menu.key === 'data-forwarding' || menu.children?.length) return []
+      }
+    }
     if (menu === hub)
       return [merged, ...(menu.children || []).filter(child => !hubPages.some(key => key === child.key))]
     if (menu === apply && menu.children) {

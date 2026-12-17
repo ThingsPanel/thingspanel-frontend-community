@@ -55,7 +55,9 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
 
   /** Get global menus */
   function getGlobalMenus(routes: ElegantConstRoute[]) {
-    menus.value = updateLocaleOfGlobalMenus(hubMenus(getGlobalMenusByAuthRoutes(routes)))
+    menus.value = updateLocaleOfGlobalMenus(
+      hubMenus(getGlobalMenusByAuthRoutes(routes), authStore.userInfo.authority === 'SYS_ADMIN')
+    )
   }
 
   /** Update global menus by locale */

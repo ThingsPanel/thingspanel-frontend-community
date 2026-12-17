@@ -56,7 +56,13 @@ onMounted(load)
     <NCard
       v-if="configId"
       :bordered="false"
-      :title="selected ? selected.displayName + ' · ' + tx('插件配置', 'Plugin settings') : ''"
+      :title="
+        selected
+          ? selected.displayName +
+            ' · ' +
+            (hasTenant ? tx('插件配置', 'Plugin settings') : tx('连接参数', 'Connection parameters'))
+          : ''
+      "
     >
       <div v-if="selected && !hasTenant">
         <NAlert type="info" class="mb-4">
@@ -131,7 +137,7 @@ onMounted(load)
                     :disabled="failed || item.state !== 'ready'"
                     @click="emit('configure', item.id)"
                   >
-                    {{ tx('配置', 'Configure') }}
+                    {{ hasTenant ? tx('配置', 'Configure') : tx('查看参数', 'View parameters') }}
                   </NButton>
                 </td>
               </tr>
@@ -155,7 +161,7 @@ onMounted(load)
                 :disabled="failed || item.state !== 'ready'"
                 @click="emit('configure', item.id)"
               >
-                {{ tx('配置', 'Configure') }}
+                {{ hasTenant ? tx('配置', 'Configure') : tx('查看参数', 'View parameters') }}
               </NButton>
             </template>
           </PluginTile>

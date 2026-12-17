@@ -46,3 +46,15 @@ it('prefers the authorized local device page regardless of menu order', async ()
   await router.push('/resource-hub')
   expect(router.currentRoute.value.fullPath).toBe('/resource-hub/device-template?tab=local')
 })
+
+it('removes only the redundant forwarding entry for platform admins with plugin access', () => {
+  const forwarding = menu('data-forwarding', [menu('data-service_northbound')])
+  const menus = [
+    menu('apply', [menu('apply_plugin')]),
+    forwarding,
+    menu('data-service', [menu('data-service_rule-engine')])
+  ]
+  expect(hubMenus(menus, true).map(m => m.key)).toEqual(['resource-hub', 'data-service'])
+  expect(hubMenus(menus, false)).toContain(forwarding)
+  expect(hubMenus([forwarding], true)).toContain(forwarding)
+})
