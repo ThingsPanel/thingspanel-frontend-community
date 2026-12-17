@@ -12,7 +12,7 @@ import { delRegisterService, getServices } from '@/service/api/plugin'
 import { $t } from '@/locales'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import { useI18n } from 'vue-i18n'
-import serviceConfigModal from './components/serviceConfigModal.vue'
+import DeviceSettings from './components/DeviceSettings.vue'
 import serviceModal from './components/serviceModal.vue'
 import NotificationAvailablePlugins from '@/views/alarm/notification-group/NotificationAvailablePlugins.vue'
 import NotificationPlugins from './NotificationPlugins.vue'
@@ -34,10 +34,11 @@ function configureTenant(tenant: string) {
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 const serviceModalRef = ref<any>(null)
-const serviceConfigModalRef = ref<any>(null)
+
 const rowKey = (row: { id: string }) => row.id
 
-const keyword = ref('')
+const snapshot = route.query.configure ? window.history.state?.pluginList : undefined
+const keyword = ref<string>(snapshot?.keyword ?? '')
 const registration = ref<InstanceType<typeof NotificationPlugins>>()
 const localDevice = computed(() => !available.value && !notification.value && !forwarding.value)
 const canAdd = computed(
@@ -51,9 +52,9 @@ const accessOptions = computed(() => [
 ])
 
 const queryInfo = ref<any>({
-  page: 1,
-  page_size: 10,
-  service_type: '',
+  page: snapshot?.page ?? 1,
+  page_size: snapshot?.page_size ?? 10,
+  service_type: snapshot?.service_type ?? '',
   total: 0,
   showSizePicker: true,
   pageSizes: [10, 15, 20, 25, 30],
@@ -87,15 +88,28 @@ const getList = async () => {
   }
 }
 
-const edit: (row: any) => void = row => {
+function edit(row: any) {
   serviceModalRef.value.openModal(row)
 }
-const del: (row: any) => void = async row => {
-  await delRegisterService(row)
+async function del(id: string) {
+  await delRegisterService(id)
   getList()
 }
-const config: (row: any) => void = async row => {
-  serviceConfigModalRef.value.openModal(row)
+const configId = computed(() => {
+  if (available.value || (notification.value && !capabilities.value.canManagePlugins)) return ''
+  return typeof route.query.configure === 'string' ? route.query.configure : ''
+})
+const device = computed(() => pageData.value.tableData.find(row => String(row.id) === configId.value))
+function configure(id: string) {
+  const { page, page_size, service_type } = queryInfo.value
+  void router.push({
+    query: { ...route.query, configure: id },
+    state: { pluginList: { page, page_size, service_type, keyword: keyword.value } }
+  })
+}
+function backToHub() {
+  if (window.history.state?.pluginList) router.back()
+  else void router.replace({ query: { ...route.query, configure: undefined } })
 }
 const columns: any = ref([
   {
@@ -147,16 +161,9 @@ const columns: any = ref([
     render: row => {
       return (
         <NSpace justify={'end'}>
-          {
-            <NButton size={'small'} type="primary" onClick={() => edit(row)}>
-              {$t('common.edit')}
-            </NButton>
-          }
-          {
-            <NButton size={'small'} type="primary" onClick={() => config(row)}>
-              {$t('common.pluginConfig')}
-            </NButton>
-          }
+          <NButton size="small" type="primary" onClick={() => configure(String(row.id))}>
+            {tx('配置', 'Configure')}
+          </NButton>
           <NPopconfirm
             negative-text={$t('common.cancel')}
             positive-text={$t('common.confirm')}
@@ -166,7 +173,7 @@ const columns: any = ref([
               default: () => $t('common.confirmDelete'),
               trigger: () => (
                 <NButton type="error" size={'small'}>
-                  {$t('common.delete')}
+                  {tx('移除登记', 'Unregister')}
                 </NButton>
               )
             }}
@@ -188,9 +195,9 @@ function resetSearch() {
 watch(() => [filters.value.category, filters.value.available].join('/'), resetSearch)
 watch(
   [localDevice, keyword, () => queryInfo.value.service_type],
-  ([active]) => {
+  ([active], previous) => {
     if (!active) return
-    queryInfo.value.page = 1
+    if (previous?.length) queryInfo.value.page = 1
     void getList()
   },
   { immediate: true }
@@ -199,7 +206,11 @@ watch(
 
 <template>
   <div class="resource-hub-page plugin-hub">
+    <div v-if="configId" class="px-4 pt-4">
+      <NButton text type="primary" @click="backToHub">← {{ tx('返回资源中心', 'Back to resource center') }}</NButton>
+    </div>
     <ResourceHubNav
+      v-else
       :key="filters.category + String(available)"
       :keyword="keyword"
       :hide-search="available && (forwarding || (notification && !capabilities.canManagePlugins))"
@@ -267,21 +278,40 @@ watch(
           </template>
         </NEmpty>
       </NCard>
-      <NorthboundPlugins v-else-if="forwarding" :keyword="keyword" :grid="filters.grid" />
+      <NorthboundPlugins
+        v-else-if="forwarding"
+        :config-id="configId"
+        :keyword="keyword"
+        :grid="filters.grid"
+        @configure="configure"
+      />
       <template v-else-if="notification">
         <NotificationPlugins
           v-if="capabilities.canManagePlugins"
           ref="registration"
+          :config-id="configId"
           :keyword="keyword"
           :hub-mode="available ? 'available' : 'local'"
           :grid="filters.grid"
+          @configure="configure"
           @configure-tenant="configureTenant"
         />
         <NotificationAvailablePlugins v-else :keyword="keyword" :grid="filters.grid" />
       </template>
       <NCard v-else-if="available" :bordered="false"><InstallPlugins :keyword="keyword" :grid="filters.grid" /></NCard>
       <div v-else>
-        <NCard :bordered="false" class="h-full rounded-8px shadow-sm">
+        <NCard
+          v-if="configId"
+          :bordered="false"
+          :title="device ? device.name + ' · ' + tx('插件配置', 'Plugin settings') : ''"
+        >
+          <template v-if="device" #header-extra>
+            <NButton size="small" @click="edit(device)">{{ tx('编辑登记信息', 'Edit registration') }}</NButton>
+          </template>
+          <DeviceSettings v-if="device" :key="configId" :row="device" @get-list="getList" @close="backToHub" />
+          <NEmpty v-else-if="!pageData.loading" :description="tx('未找到插件', 'Plugin not found')" />
+        </NCard>
+        <NCard v-else :bordered="false" class="h-full rounded-8px shadow-sm">
           <div class="h">
             <template v-if="filters.grid && pageData.tableData.length">
               <HubCards :columns="columns" :rows="pageData.tableData" />
@@ -317,7 +347,6 @@ watch(
           </div>
         </NCard>
         <serviceModal ref="serviceModalRef" @get-list="getList"></serviceModal>
-        <serviceConfigModal ref="serviceConfigModalRef" @get-list="getList"></serviceConfigModal>
       </div>
     </div>
   </div>

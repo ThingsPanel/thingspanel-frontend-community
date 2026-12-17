@@ -4,22 +4,22 @@ import CardGrid from '@/components/card-grid/index.vue'
 import { computed, onMounted, ref } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NSpin, NTable, NTag } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import ConnectionPanel from '@/views/data-service/northbound/modules/connection-panel.vue'
+import PipelinePanel from '@/views/data-service/northbound/modules/pipeline-panel.vue'
+import DeliveryPanel from '@/views/data-service/northbound/modules/delivery-panel.vue'
 import { fetchConnectors } from '@/service/api/northbound'
 import PluginTile from '@/components/PluginTile.vue'
 
-const props = defineProps<{ grid?: boolean; keyword?: string }>()
+const props = defineProps<{ configId?: string; grid?: boolean; keyword?: string }>()
 function stateLabel(state: Northbound.Connector['state']) {
   if (state === 'ready') return t('page.northbound.connectorReady')
   return state === 'revoked' ? t('page.northbound.connectorRevoked') : t('page.northbound.connectorUnreachable')
 }
-const router = useRouter()
+const emit = defineEmits<{ configure: [id: string] }>()
 const { locale, t } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
-function configure(id: string) {
-  void router.push({ name: 'data-service_northbound', query: { tab: 'connections', connector: id } })
-}
 const connectors = ref<Northbound.Connector[]>([])
+const selected = computed(() => connectors.value.find(c => c.id === props.configId && c.state === 'ready'))
 const visibleConnectors = computed(() =>
   connectors.value.filter(item => matchesResourceName(props.keyword, item.displayName))
 )
@@ -45,7 +45,25 @@ onMounted(load)
 
 <template>
   <NSpin :show="loading">
-    <div class="flex-col gap-16px">
+    <NCard
+      v-if="configId"
+      :bordered="false"
+      :title="selected ? selected.displayName + ' · ' + tx('插件配置', 'Plugin settings') : ''"
+    >
+      <NTabs v-if="selected" :key="selected.id" type="line">
+        <NTabPane name="connections" :tab="t('page.northbound.tabConnections')">
+          <ConnectionPanel :connectors="[selected]" :connector-id="selected.id" />
+        </NTabPane>
+        <NTabPane name="tasks" :tab="t('page.northbound.tabPipelines')">
+          <PipelinePanel :connector-id="selected.id" />
+        </NTabPane>
+        <NTabPane name="deliveries" :tab="t('page.northbound.tabDeliveries')">
+          <DeliveryPanel :connector-id="selected.id" />
+        </NTabPane>
+      </NTabs>
+      <NEmpty v-else-if="!loading" :description="tx('连接器不可用', 'Connector unavailable')" />
+    </NCard>
+    <div v-else class="flex-col gap-16px">
       <NAlert v-if="failed" type="warning">
         {{ tx('无法读取北向连接器。', 'Unable to load northbound connectors.') }}
         <NButton text @click="load">{{ tx('重试', 'Retry') }}</NButton>
@@ -85,9 +103,9 @@ onMounted(load)
                     type="primary"
                     size="small"
                     :disabled="failed || item.state !== 'ready'"
-                    @click="configure(item.id)"
+                    @click="emit('configure', item.id)"
                   >
-                    {{ tx('配置连接', 'Configure connection') }}
+                    {{ tx('配置', 'Configure') }}
                   </NButton>
                 </td>
               </tr>
@@ -109,9 +127,9 @@ onMounted(load)
                 type="primary"
                 size="small"
                 :disabled="failed || item.state !== 'ready'"
-                @click="configure(item.id)"
+                @click="emit('configure', item.id)"
               >
-                {{ tx('配置连接', 'Configure connection') }}
+                {{ tx('配置', 'Configure') }}
               </NButton>
             </template>
           </PluginTile>

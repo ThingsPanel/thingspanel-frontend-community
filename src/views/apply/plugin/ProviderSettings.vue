@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { NCard, NModal } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { notificationV2, NotificationClientError } from '@/service/api/notification-v2'
 
-const props = defineProps<{ plugin: string }>()
+const props = defineProps<{ plugin: string; inline?: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
@@ -47,7 +48,8 @@ async function save() {
     })
     secret.value = ''
     emit('saved')
-    emit('close')
+    if (props.inline) await read()
+    else emit('close')
   } catch (e) {
     if (e instanceof NotificationClientError && e.httpStatus === 409) {
       version.value = null
@@ -62,10 +64,12 @@ async function save() {
 onMounted(read)
 </script>
 <template>
-  <NModal
+  <component
+    :is="inline ? NCard : NModal"
+    :bordered="!inline"
     show
     preset="card"
-    class="w-560px max-w-95vw"
+    :class="inline ? 'max-w-640px' : 'w-560px max-w-95vw'"
     :title="smtp ? tx('邮箱服务配置', 'Email service settings') : tx('App 推送配置', 'App push settings')"
     :mask-closable="!busy"
     @update:show="emit('close')"
@@ -96,7 +100,7 @@ onMounted(read)
     <NAlert v-if="error" type="error">{{ error }}</NAlert>
     <template #footer>
       <NSpace justify="end">
-        <NButton @click="emit('close')">{{ tx('关闭', 'Close') }}</NButton>
+        <NButton v-if="!inline" @click="emit('close')">{{ tx('关闭', 'Close') }}</NButton>
         <NButton v-if="version === null && error" @click="read">{{ tx('重新读取', 'Reload') }}</NButton>
         <NButton
           type="primary"
@@ -108,5 +112,5 @@ onMounted(read)
         </NButton>
       </NSpace>
     </template>
-  </NModal>
+  </component>
 </template>

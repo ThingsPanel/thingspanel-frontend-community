@@ -27,7 +27,7 @@ import {
 } from '@/service/api/northbound'
 import { formatDateTime } from '@/utils/common/datetime'
 
-const props = defineProps<{ connectors: Northbound.Connector[] }>()
+const props = defineProps<{ connectorId?: string; connectors: Northbound.Connector[] }>()
 const emit = defineEmits<{ (e: 'changed'): void }>()
 
 const message = useMessage()
@@ -130,7 +130,7 @@ async function load() {
   loading.value = true
   try {
     const { data } = await fetchConnections()
-    rows.value = data?.connections ?? []
+    rows.value = (data?.connections ?? []).filter(c => !props.connectorId || c.connectorId === props.connectorId)
   } finally {
     loading.value = false
   }

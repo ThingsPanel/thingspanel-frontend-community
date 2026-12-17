@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { createReusableTemplate } from '@vueuse/core'
 import { matchesResourceName } from '@/views/apply/plugin/hub-query'
 import PluginTile from '@/components/PluginTile.vue'
 import { tableThemeOverrides } from '@/utils/table-theme'
@@ -29,13 +30,14 @@ import { useNotificationTenants } from '@/views/management/notification/tenant-d
 import ProviderSettings from './ProviderSettings.vue'
 
 const props = defineProps<{
+  configId?: string
   keyword?: string
   channelOverview?: boolean
   grid?: boolean
   hubMode?: 'local' | 'available'
 }>()
 const setupPlugin = ref('')
-const emit = defineEmits<{ configureTenant: [tenantId: string] }>()
+const emit = defineEmits<{ configure: [id: string]; configureTenant: [tenantId: string] }>()
 const tenantDirectory = useNotificationTenants()
 const { tenants: tenantOptions, byId: tenantsById, loading: tenantsLoading, failed: tenantsFailed } = tenantDirectory
 const auth = useAuthStore()
@@ -249,7 +251,7 @@ function openGrantDrawer(plugin: NotificationPlugin) {
   targetTenantId.value = ''
   pendingGrant.value = null
   grantSuccess.value = ''
-  grantDrawer.value = true
+  grantDrawer.value = !props.configId
   void tenantDirectory.load()
   void loadGrantPage()
 }
@@ -631,6 +633,16 @@ const columns: DataTableColumns<NotificationPlugin> = [
     width: props.hubMode ? 190 : 240,
     render: row => (
       <NSpace justify={props.hubMode ? 'end' : 'start'}>
+        {props.hubMode === 'local' && (
+          <NButton
+            type="primary"
+            size="small"
+            disabled={!capabilities.value.canManagePlugins}
+            onClick={() => emit('configure', row.pluginId)}
+          >
+            {tx('配置', 'Configure')}
+          </NButton>
+        )}
         {props.channelOverview && officialPlugins.value.some(plugin => plugin.id === row.pluginId) && (
           <NButton
             size="small"
@@ -642,7 +654,7 @@ const columns: DataTableColumns<NotificationPlugin> = [
           </NButton>
         )}
         <NButton
-          type={props.hubMode ? 'primary' : 'default'}
+          type="default"
           v-show={!props.channelOverview}
           size="small"
           disabled={!capabilities.value.canManagePlugins}
@@ -650,14 +662,26 @@ const columns: DataTableColumns<NotificationPlugin> = [
         >
           {row.enabled ? tx('停用', 'Disable') : tx('启用', 'Enable')}
         </NButton>
-        <NButton size="small" disabled={!capabilities.value.canManagePlugins} onClick={() => openGrantDrawer(row)}>
-          {tx('租户授权', 'Tenant grants')}
-        </NButton>
+        {props.hubMode !== 'local' && (
+          <NButton size="small" disabled={!capabilities.value.canManagePlugins} onClick={() => openGrantDrawer(row)}>
+            {tx('租户授权', 'Tenant grants')}
+          </NButton>
+        )}
       </NSpace>
     )
   }
 ]
 
+const [DefineGrant, GrantContent] = createReusableTemplate()
+const selected = computed(() => rows.value.find(item => item.pluginId === props.configId))
+const hasProvider = computed(() => officialPlugins.value.some(item => item.id === props.configId))
+watch(
+  () => selected.value?.id,
+  id => {
+    clearGrantState()
+    if (id && selected.value) openGrantDrawer(selected.value)
+  }
+)
 defineExpose({ openRegistration })
 const visibleMissing = computed(() =>
   missingPlugins.value.filter(item => matchesResourceName(props.keyword, item.label, item.id))
@@ -666,7 +690,92 @@ onMounted(load)
 </script>
 
 <template>
-  <NCard :bordered="false">
+  <DefineGrant>
+    <p class="mb-20px text-secondary">
+      {{ tx('为租户开通插件后，继续配置通知渠道。', 'Grant plugin access, then configure the tenant’s channels.') }}
+    </p>
+    <NAlert v-if="tenantsFailed" type="error" class="mb-12px">
+      {{ tx('租户列表加载失败。', 'Could not load tenants.') }}
+      <NButton text @click="tenantDirectory.load()">{{ tx('重试', 'Retry') }}</NButton>
+    </NAlert>
+    <NAlert v-if="grantError" type="error" class="mb-12px">{{ grantError }}</NAlert>
+    <NAlert v-if="grantSuccess" type="success" class="mb-12px">{{ grantSuccess }}</NAlert>
+    <div class="mb-16px flex flex-wrap items-end gap-12px">
+      <NFormItem class="min-w-220px flex-1" :label="tx('选择租户', 'Select tenant')">
+        <NSelect
+          v-model:value="targetTenantId"
+          filterable
+          clearable
+          :loading="tenantsLoading"
+          :options="tenantOptions"
+          :disabled="Boolean(pendingGrant) || grantSaving || grantLookupLoading"
+          :input-props="{ 'aria-label': tx('选择租户', 'Select tenant') }"
+          :placeholder="tx('搜索租户名称或账号', 'Search tenant name or account')"
+        />
+      </NFormItem>
+      <NButton
+        type="primary"
+        class="mb-24px"
+        :disabled="
+          !targetTenantId ||
+          tenantsLoading ||
+          tenantsFailed ||
+          Boolean(pendingGrant) ||
+          grantSaving ||
+          grantLookupLoading ||
+          !capabilities.canManagePlugins
+        "
+        :loading="grantSaving || grantLookupLoading"
+        @click="authorizeTenant"
+      >
+        {{ tx('授权使用', 'Grant access') }}
+      </NButton>
+    </div>
+    <NDataTable
+      :columns="grantColumns"
+      :data="grantRows"
+      :loading="grantLoading"
+      :row-key="row => `${row.tenantId}:${row.version}`"
+      :scroll-x="680"
+    />
+    <div v-if="grantTotal > grantPageSize" class="mt-12px flex justify-end">
+      <NPagination
+        :page="grantPage"
+        :page-size="grantPageSize"
+        :item-count="grantTotal"
+        :disabled="Boolean(pendingGrant) || grantSaving || grantLookupLoading"
+        @update:page="changeGrantPage"
+      />
+    </div>
+    <div v-if="pendingGrant" class="mt-16px flex justify-end">
+      <NButton type="warning" :loading="grantSaving" @click="saveGrant()">
+        {{ tx('重试', 'Retry') }}
+      </NButton>
+    </div>
+  </DefineGrant>
+  <NCard
+    v-if="configId"
+    :bordered="false"
+    :title="
+      selected ? pluginName(selected.pluginId, selected.manifest.name) + ' · ' + tx('插件配置', 'Plugin settings') : ''
+    "
+  >
+    <NTabs v-if="selected" :key="selected.id" type="line">
+      <NTabPane
+        v-if="hasProvider"
+        name="provider"
+        display-directive="show:lazy"
+        :tab="tx('服务配置', 'Service settings')"
+      >
+        <ProviderSettings inline :plugin="selected.pluginId" @saved="load" />
+      </NTabPane>
+      <NTabPane name="grants" :tab="tx('租户授权与通知渠道', 'Tenant access and channels')">
+        <GrantContent />
+      </NTabPane>
+    </NTabs>
+    <NEmpty v-else-if="!loading" :description="tx('未找到插件', 'Plugin not found')" />
+  </NCard>
+  <NCard v-else :bordered="false">
     <div v-if="!hubMode" class="mb-12px flex items-center justify-between gap-12px">
       <div>
         {{ channelOverview ? tx('通知渠道', 'Notification channels') : tx('通知插件', 'Notification plugins') }}
@@ -862,67 +971,7 @@ onMounted(load)
       "
       :closable="!pendingGrant && !grantLookupLoading"
     >
-      <p class="mb-20px text-secondary">
-        {{ tx('为租户开通插件后，继续配置通知渠道。', 'Grant plugin access, then configure the tenant’s channels.') }}
-      </p>
-      <NAlert v-if="tenantsFailed" type="error" class="mb-12px">
-        {{ tx('租户列表加载失败。', 'Could not load tenants.') }}
-        <NButton text @click="tenantDirectory.load()">{{ tx('重试', 'Retry') }}</NButton>
-      </NAlert>
-      <NAlert v-if="grantError" type="error" class="mb-12px">{{ grantError }}</NAlert>
-      <NAlert v-if="grantSuccess" type="success" class="mb-12px">{{ grantSuccess }}</NAlert>
-      <div class="mb-16px flex flex-wrap items-end gap-12px">
-        <NFormItem class="min-w-220px flex-1" :label="tx('选择租户', 'Select tenant')">
-          <NSelect
-            v-model:value="targetTenantId"
-            filterable
-            clearable
-            :loading="tenantsLoading"
-            :options="tenantOptions"
-            :disabled="Boolean(pendingGrant) || grantSaving || grantLookupLoading"
-            :input-props="{ 'aria-label': tx('选择租户', 'Select tenant') }"
-            :placeholder="tx('搜索租户名称或账号', 'Search tenant name or account')"
-          />
-        </NFormItem>
-        <NButton
-          type="primary"
-          class="mb-24px"
-          :disabled="
-            !targetTenantId ||
-            tenantsLoading ||
-            tenantsFailed ||
-            Boolean(pendingGrant) ||
-            grantSaving ||
-            grantLookupLoading ||
-            !capabilities.canManagePlugins
-          "
-          :loading="grantSaving || grantLookupLoading"
-          @click="authorizeTenant"
-        >
-          {{ tx('授权使用', 'Grant access') }}
-        </NButton>
-      </div>
-      <NDataTable
-        :columns="grantColumns"
-        :data="grantRows"
-        :loading="grantLoading"
-        :row-key="row => `${row.tenantId}:${row.version}`"
-        :scroll-x="680"
-      />
-      <div v-if="grantTotal > grantPageSize" class="mt-12px flex justify-end">
-        <NPagination
-          :page="grantPage"
-          :page-size="grantPageSize"
-          :item-count="grantTotal"
-          :disabled="Boolean(pendingGrant) || grantSaving || grantLookupLoading"
-          @update:page="changeGrantPage"
-        />
-      </div>
-      <div v-if="pendingGrant" class="mt-16px flex justify-end">
-        <NButton type="warning" :loading="grantSaving" @click="saveGrant()">
-          {{ tx('重试', 'Retry') }}
-        </NButton>
-      </div>
+      <GrantContent />
     </NDrawerContent>
   </NDrawer>
 </template>
