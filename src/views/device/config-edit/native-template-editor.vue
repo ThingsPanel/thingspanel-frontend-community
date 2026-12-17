@@ -26,6 +26,7 @@ import {
   NTag,
   useMessage,
   type DataTableColumns,
+  type DataTableInst,
   type FormInst,
   type FormRules
 } from 'naive-ui'
@@ -39,6 +40,7 @@ import { TemplateNativeError, templateNative } from '@/service/api/template-nati
 import { useAuthStore } from '@/store/modules/auth'
 import { canManageDeviceGroups } from '@/service/api/device-group-editor-state'
 import type {
+  ConnectionProviderPage,
   CreateDeviceAccessTemplate,
   DeviceAccessTemplate,
   UpdateDeviceAccessTemplate
@@ -115,6 +117,18 @@ function changeOnlineMode(mode: OnlineMode) {
   onlineMode.value = mode
   if (builtinMqtt.value && mode === 'transport') timeoutSeconds.value = 60
 }
+
+const pickerModalProps = {
+  preset: 'card',
+  style: { width: 'min(720px, calc(100vw - 32px))', maxHeight: '80vh' },
+  contentStyle: { display: 'flex', flexDirection: 'column', overflow: 'auto', overscrollBehavior: 'contain' }
+} as const
+const catalogVisible = ref(false)
+const catalogLoading = ref(false)
+const catalogError = ref('')
+const catalog = ref<ConnectionProviderPage>()
+const catalogPage = ref(1)
+const catalogPageSize = 10
 const modelPickerVisible = ref(false)
 const versionPickerVisible = ref(false)
 const modelLoading = ref(false)
@@ -124,6 +138,7 @@ const modelPage = ref(1)
 const modelPageSize = 20
 const modelTotal = ref(0)
 const modelRows = ref<ModelSummary[]>([])
+const modelTable = ref<DataTableInst>()
 const activePickerModel = ref<ModelSummary | null>(null)
 const versionPage = ref(1)
 const versionPageSize = 20
@@ -143,6 +158,7 @@ const rules: FormRules = {
 
 let routeEpoch = 0
 let loadSequence = 0
+let catalogSequence = 0
 let modelSequence = 0
 let versionSequence = 0
 let writeSequence = 0
@@ -179,6 +195,7 @@ const modelColumns: DataTableColumns<ModelSummary> = [
     title: '操作',
     key: 'action',
     width: 110,
+    fixed: 'right',
     render: row =>
       h(
         NButton,
@@ -335,6 +352,7 @@ watch(
   rawID => {
     const epoch = ++routeEpoch
     ++writeSequence
+    catalogVisible.value = false
     ++modelSequence
     ++versionSequence
     modelPickerVisible.value = false
@@ -354,6 +372,27 @@ watch(
   { immediate: true }
 )
 
+async function showCatalog(page = 1) {
+  const sequence = ++catalogSequence
+  if (!catalogVisible.value) catalog.value = undefined
+  catalogVisible.value = true
+  catalogLoading.value = true
+  catalogError.value = ''
+  catalogPage.value = page
+  try {
+    const result = await templateNative.listConnectionProviders({ page, pageSize: catalogPageSize })
+    if (sequence === catalogSequence && catalogVisible.value) catalog.value = result
+  } catch (error) {
+    if (sequence !== catalogSequence || !catalogVisible.value) return
+    catalogError.value =
+      error instanceof TemplateNativeError && error.status === 403
+        ? t('device_template.providerCatalogDenied')
+        : t('device_template.providerCatalogFailed')
+  } finally {
+    if (sequence === catalogSequence) catalogLoading.value = false
+  }
+}
+
 async function loadModels() {
   const sequence = ++modelSequence
   modelLoading.value = true
@@ -366,6 +405,7 @@ async function loadModels() {
     if (sequence !== modelSequence || !modelPickerVisible.value) return
     modelRows.value = result.items
     modelTotal.value = result.total
+    modelTable.value?.scrollTo({ top: 0, left: 0 })
   } catch {
     if (sequence === modelSequence) message.error('已发布物模型加载失败，请稍后重试。')
   } finally {
@@ -673,6 +713,9 @@ function goBack() {
               disabled
             />
           </NFormItem>
+          <NFormItem :label="t('device_template.connectionProvider')" class="editor-width">
+            <NButton secondary size="small" @click="showCatalog()">{{ t('device_template.viewProviders') }}</NButton>
+          </NFormItem>
           <NFormItem label="物模型版本" class="editor-width">
             <NSpace align="center">
               <span>{{ modelLabel || '未选择物模型' }}</span>
@@ -752,29 +795,82 @@ function goBack() {
       </NSpin>
     </NCard>
 
-    <NModal v-model:show="modelPickerVisible" preset="card" title="选择物模型" class="picker-modal">
-      <NSpace class="mb-3" justify="space-between">
-        <NInput v-model:value="modelSearch" clearable placeholder="搜索物模型名称" @keydown.enter="searchModels" />
-        <NButton type="primary" @click="searchModels">搜索</NButton>
-      </NSpace>
-      <NSpin :show="modelLoading">
-        <NDataTable :columns="modelColumns" :data="modelRows" :row-key="row => row.modelID" :pagination="false" />
-        <NEmpty v-if="!modelRows.length && !modelLoading" class="py-6" description="没有可选择的已发布物模型" />
-        <NPagination
-          v-if="modelTotal > modelPageSize"
-          v-model:page="modelPage"
-          :page-size="modelPageSize"
-          :item-count="modelTotal"
-          class="mt-4 justify-end"
-          @update:page="loadModels"
-        />
+    <NModal v-model:show="catalogVisible" v-bind="pickerModalProps" :title="t('device_template.providerCatalog')">
+      <NSpin :key="catalog?.page" class="provider-list" :show="catalogLoading">
+        <NAlert v-if="catalogError" type="error">
+          {{ catalogError }}
+          <NButton text @click="showCatalog(catalogPage)">{{ t('device_template.retry') }}</NButton>
+        </NAlert>
+        <NEmpty v-else-if="!catalogLoading && !catalog?.items.length" :description="t('device_template.noProviders')" />
+        <NSpace v-else-if="catalog" vertical>
+          <NCard
+            v-for="provider in catalog.items"
+            :key="`${provider.id}@${provider.version}`"
+            size="small"
+            :title="provider.name"
+          >
+            <p>
+              {{ t('device_template.version') }} {{ provider.version }} · {{ t('common.protocol') }}
+              {{ provider.protocols.join(', ') }}
+            </p>
+            <p>{{ t('device_template.providerDeviceKinds') }} {{ provider.deviceKinds.join(', ') }}</p>
+            <p>
+              {{ t('device_template.providerInstances') }}
+              {{ provider.instances.map(instance => instance.name).join(', ') || '—' }}
+            </p>
+          </NCard>
+        </NSpace>
       </NSpin>
+      <template v-if="catalog && !catalogError && catalog.total > catalog.pageSize" #footer>
+        <NPagination
+          class="picker-pagination"
+          :page="catalog.page"
+          :page-slot="5"
+          :page-size="catalog.pageSize"
+          :item-count="catalog.total"
+          :disabled="catalogLoading"
+          @update:page="showCatalog"
+        />
+      </template>
     </NModal>
 
-    <NModal v-model:show="versionPickerVisible" preset="card" title="选择已发布版本" class="picker-modal">
+    <NModal v-model:show="modelPickerVisible" v-bind="pickerModalProps" title="选择物模型">
+      <div class="model-search">
+        <NInput v-model:value="modelSearch" clearable placeholder="搜索物模型名称" @keydown.enter="searchModels" />
+        <NButton type="primary" @click="searchModels">搜索</NButton>
+      </div>
+      <NDataTable
+        ref="modelTable"
+        class="model-table"
+        flex-height
+        :scroll-x="420"
+        :loading="modelLoading"
+        :columns="modelColumns"
+        :data="modelRows"
+        :row-key="row => row.modelID"
+        :pagination="false"
+      >
+        <template #empty>
+          <NEmpty description="没有可选择的已发布物模型" />
+        </template>
+      </NDataTable>
+      <template v-if="modelTotal > modelPageSize" #footer>
+        <NPagination
+          v-model:page="modelPage"
+          class="picker-pagination"
+          :page-slot="5"
+          :page-size="modelPageSize"
+          :item-count="modelTotal"
+          :disabled="modelLoading"
+          @update:page="loadModels"
+        />
+      </template>
+    </NModal>
+
+    <NModal v-model:show="versionPickerVisible" v-bind="pickerModalProps" title="选择已发布版本">
       <p v-if="activePickerModel" class="mb-3">{{ activePickerModel.name }}</p>
-      <NSpin :show="versionLoading">
-        <NRadioGroup v-model:value="pickerRevision" class="version-list">
+      <NSpin :key="versionPage" class="version-list" :show="versionLoading">
+        <NRadioGroup v-model:value="pickerRevision">
           <NSpace vertical>
             <NRadio v-for="version in versionRows" :key="version.publishedRevision" :value="version.publishedRevision">
               v{{ version.publishedRevision }} · {{ new Date(version.createdAt).toLocaleString() }}
@@ -782,12 +878,17 @@ function goBack() {
           </NSpace>
         </NRadioGroup>
         <NEmpty v-if="!versionRows.length && !versionLoading" class="py-6" description="没有已发布版本" />
-        <NSpace class="mt-4" justify="space-between">
+      </NSpin>
+      <template #footer>
+        <NSpace :justify="versionTotal > versionPageSize ? 'space-between' : 'end'">
           <NPagination
             v-if="versionTotal > versionPageSize"
             v-model:page="versionPage"
+            class="picker-pagination"
+            :page-slot="5"
             :page-size="versionPageSize"
             :item-count="versionTotal"
+            :disabled="versionLoading"
             @update:page="loadVersions"
           />
           <NSpace>
@@ -806,7 +907,7 @@ function goBack() {
             </NButton>
           </NSpace>
         </NSpace>
-      </NSpin>
+      </template>
     </NModal>
   </div>
 </template>
@@ -826,8 +927,21 @@ function goBack() {
   font-weight: 600;
 }
 
-.picker-modal {
-  width: min(720px, calc(100vw - 32px));
+.model-search {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.model-table {
+  height: min(60vh, 560px);
+  min-height: 144px;
+}
+
+.picker-pagination {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
 }
 
 .online-mode {
@@ -839,9 +953,12 @@ function goBack() {
   color: var(--n-text-color-3);
 }
 
+.provider-list,
 .version-list {
-  display: block;
-  max-height: 360px;
   overflow: auto;
+}
+
+.version-list {
+  max-height: 360px;
 }
 </style>

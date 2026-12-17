@@ -109,6 +109,25 @@ test('template list serializes generated OAS filters and returns the data page',
   assert.equal(headers.get('Accept'), 'application/json, application/problem+json')
 })
 
+test('provider catalog reads the requested page using the current session and reports denied access', async () => {
+  const providers = { items: [], page: 2, pageSize: 10, total: 10 }
+  const { client, seen } = makeClient(
+    async () => new Response(JSON.stringify({ data: providers, meta: envelope.meta }))
+  )
+  assert.deepEqual(await client.listConnectionProviders({ page: 2, pageSize: 10 }), providers)
+  assert.equal(seen[0].path, '/api/v2/connection-providers?page=2&pageSize=10')
+  assert.equal(seen[0].init?.method, 'GET')
+  const headers = new Headers(seen[0].init?.headers)
+  assert.equal(headers.get('Authorization'), 'Bearer template-test-token')
+  assert.equal(headers.get('Accept-Language'), 'zh-CN')
+
+  const denied = makeClient(async () => new Response(null, { status: 403 }))
+  await assert.rejects(
+    denied.client.listConnectionProviders(),
+    err => err instanceof TemplateNativeError && err.status === 403
+  )
+})
+
 test('template get encodes the path and returns the strong ETag', async () => {
   const { client, seen } = makeClient(
     async () => new Response(JSON.stringify(envelope), { headers: { ETag: '"template-v3"' } })
