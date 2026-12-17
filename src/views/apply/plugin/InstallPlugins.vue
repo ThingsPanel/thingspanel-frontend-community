@@ -77,7 +77,8 @@ const modal = reactive({
 const form = reactive<Record<string, string>>({})
 const submitting = ref(false)
 const pendingAction = ref('')
-const locked = computed(() => submitting.value || !!pendingAction.value)
+const catalogOnly = import.meta.env.DEV && import.meta.env.VITE_PLUGIN_CATALOG_ONLY === 'true'
+const locked = computed(() => catalogOnly || submitting.value || !!pendingAction.value)
 let revision = 0
 const formError = ref('')
 const detail = ref<Installation | null>(null)
@@ -328,6 +329,9 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="install-plugins">
+    <NAlert v-if="catalogOnly" type="info" class="mb-3">
+      {{ tx('当前环境仅开放插件目录浏览，未启用安装。', 'This environment provides read-only catalog access.') }}
+    </NAlert>
     <NAlert v-if="notice" type="warning" :bordered="false" class="mb-12px">
       {{ notice }}
       <NButton text class="ml-8px" :disabled="loading || locked" @click="load">{{ tx('重试', 'Retry') }}</NButton>

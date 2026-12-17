@@ -89,6 +89,27 @@ export function createViteProxy(env: Env.ImportMeta) {
 
   // Explicit development-only, same-origin route to a split Encore service.
   // Credentials stay in the Authorization header; the target has no fallback.
+  const northboundTarget = env.VITE_NORTHBOUND_DEV_PROXY_TARGET?.trim()
+  if (northboundTarget) {
+    const target = new URL(northboundTarget)
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
+      !['http:', 'https:'].includes(target.protocol) ||
+      target.username ||
+      target.password ||
+      target.search ||
+      target.hash ||
+      target.pathname !== '/'
+    ) {
+      throw new Error('Northbound development proxy requires a loopback origin.')
+    }
+    proxy['/api/v1/northbound/'] = {
+      target: target.origin,
+      changeOrigin: true,
+      rewrite: path => path.replace(/^\/api\/v1\/northbound\//, '/v1/')
+    }
+  }
+
   const notificationTarget = env.VITE_NOTIFICATION_DEV_PROXY_TARGET?.trim()
   if (notificationTarget) {
     // A unified deployment exposes the notification API at the business gateway.

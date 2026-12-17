@@ -44,6 +44,7 @@ const ROUTE_DISPLAY_PATH_MAP: Record<string, string> = {
 /** 已有数据库中的旧命名，升级期间统一映射到新的集成路由。 */
 const LEGACY_ROUTE_KEY_MAP: Record<string, string> = {
   plug_in: 'apply_plugin',
+  'data-forwarding_northbound': 'data-service_northbound',
   'device_service-access': 'device_integration'
 }
 
@@ -111,7 +112,7 @@ function isKnownView(viewName?: string | null) {
 function resolveViewName(rawViewName?: string | null) {
   if (!rawViewName) return null
 
-  const normalizedViewName = rawViewName.trim()
+  const normalizedViewName = LEGACY_ROUTE_KEY_MAP[rawViewName.trim()] ?? rawViewName.trim()
 
   if (!normalizedViewName) return null
 

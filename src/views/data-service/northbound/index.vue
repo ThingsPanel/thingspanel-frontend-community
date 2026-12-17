@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useAuthStore } from '@/store/modules/auth'
+import NorthboundPlugins from '@/views/apply/plugin/NorthboundPlugins.vue'
 import {
   NAlert,
   NCard,
@@ -25,6 +27,13 @@ const loading = ref(false)
 const overview = ref<Northbound.Overview | null>(null)
 const source = ref<Northbound.SourceStatus | null>(null)
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
+const pluginView = computed(() => !auth.userInfo.tenant_id || route.query.tab === 'plugins')
+const configId = computed(() => (typeof route.query.configure === 'string' ? route.query.configure : ''))
+function openPlugin(id?: string) {
+  void router.push({ query: { ...route.query, configure: id } })
+}
 const activeTab = ref(route.query.tab === 'connections' ? 'connections' : 'overview')
 const panel = ref<InstanceType<typeof ConnectionPanel>>()
 
@@ -50,9 +59,9 @@ function connectorStateText(state: string) {
 async function load() {
   loading.value = true
   try {
-    const [ov, src] = await Promise.all([fetchOverview(), fetchSourceStatus()])
-    if (ov.data) overview.value = ov.data
-    if (src.data) source.value = src.data
+    const [ov, src] = await Promise.allSettled([fetchOverview(), fetchSourceStatus()])
+    if (ov.status === 'fulfilled' && ov.value.data) overview.value = ov.value.data
+    source.value = src.status === 'fulfilled' ? (src.value.data ?? null) : null
   } finally {
     loading.value = false
   }
@@ -74,14 +83,29 @@ const stopPrefill = watch(
   },
   { flush: 'post' }
 )
-onMounted(load)
+onMounted(() => {
+  if (!pluginView.value) void load()
+})
+watch(pluginView, active => {
+  if (!active) void load()
+})
 </script>
 
 <template>
-  <NSpin :show="loading">
+  <div v-if="pluginView" class="flex-col gap-4 p-4">
+    <div v-if="configId">
+      <NButton text type="primary" @click="openPlugin()">← {{ $t('route.data-service_northbound') }}</NButton>
+    </div>
+    <NorthboundPlugins :config-id="configId" @configure="openPlugin" />
+  </div>
+  <NSpin v-else :show="loading">
     <div class="flex-col gap-16px">
-      <NAlert v-if="source && !hasDurableBoundary" type="warning" :bordered="false">
-        {{ $t('page.northbound.noDurableBoundary', { profile: source.sourceProfile }) }}
+      <NAlert v-if="!hasDurableBoundary" type="warning" :bordered="false">
+        {{
+          $t('page.northbound.noDurableBoundary', {
+            profile: source?.sourceProfile ?? overview?.capabilities.sourceProfile ?? $t('page.northbound.unknown')
+          })
+        }}
       </NAlert>
 
       <NAlert v-else type="info" :bordered="false">

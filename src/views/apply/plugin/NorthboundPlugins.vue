@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useAuthStore } from '@/store/modules/auth'
 import { matchesResourceName } from '@/views/apply/plugin/hub-query'
 import CardGrid from '@/components/card-grid/index.vue'
 import { computed, onMounted, ref } from 'vue'
@@ -18,8 +19,15 @@ function stateLabel(state: Northbound.Connector['state']) {
 const emit = defineEmits<{ configure: [id: string] }>()
 const { locale, t } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
+const auth = useAuthStore()
+const hasTenant = computed(() => Boolean(auth.userInfo.tenant_id))
 const connectors = ref<Northbound.Connector[]>([])
 const selected = computed(() => connectors.value.find(c => c.id === props.configId && c.state === 'ready'))
+const parameterNames = computed(() =>
+  Object.entries(selected.value?.configSchema?.properties ?? {})
+    .map(([key, value]) => (value as { title?: string } | null)?.title || key)
+    .join('、')
+)
 const visibleConnectors = computed(() =>
   connectors.value.filter(item => matchesResourceName(props.keyword, item.displayName))
 )
@@ -50,7 +58,25 @@ onMounted(load)
       :bordered="false"
       :title="selected ? selected.displayName + ' · ' + tx('插件配置', 'Plugin settings') : ''"
     >
-      <NTabs v-if="selected" :key="selected.id" type="line">
+      <div v-if="selected && !hasTenant">
+        <NAlert type="info" class="mb-4">
+          {{
+            tx(
+              '请使用租户管理员账号进入「数据转发」配置目标连接和转发任务。',
+              'Sign in as a tenant administrator to configure connections and tasks under Data forwarding.'
+            )
+          }}
+        </NAlert>
+        <NDescriptions :column="1" bordered>
+          <NDescriptionsItem :label="tx('插件名称', 'Plugin')">{{ selected.displayName }}</NDescriptionsItem>
+          <NDescriptionsItem :label="tx('版本', 'Version')">{{ selected.version }}</NDescriptionsItem>
+          <NDescriptionsItem :label="tx('状态', 'Status')">{{ stateLabel(selected.state) }}</NDescriptionsItem>
+          <NDescriptionsItem :label="tx('连接参数', 'Connection parameters')">
+            {{ parameterNames }}
+          </NDescriptionsItem>
+        </NDescriptions>
+      </div>
+      <NTabs v-else-if="selected" :key="selected.id" type="line">
         <NTabPane name="connections" :tab="t('page.northbound.tabConnections')">
           <ConnectionPanel :connectors="[selected]" :connector-id="selected.id" />
         </NTabPane>
