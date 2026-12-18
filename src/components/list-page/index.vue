@@ -12,7 +12,10 @@
         <!-- 内容区域 -->
         <div class="list-content">
           <!-- 内容头部 -->
-          <div v-if="inlineHeader && stackedHeader" class="list-content-header list-content-header--stacked">
+          <div
+            v-if="!controlledView && inlineHeader && stackedHeader"
+            class="list-content-header list-content-header--stacked"
+          >
             <div class="list-content-header-title-row">
               <div class="list-content-header-left">
                 <slot name="header-title">
@@ -55,7 +58,7 @@
               </div>
             </div>
           </div>
-          <div v-else-if="inlineHeader" class="list-content-header list-content-header--inline">
+          <div v-else-if="!controlledView && inlineHeader" class="list-content-header list-content-header--inline">
             <div class="list-content-header-left">
               <slot name="header-title">
                 <slot name="header-left">
@@ -94,7 +97,7 @@
               </slot>
             </div>
           </div>
-          <div v-else class="list-content-header">
+          <div v-else-if="!controlledView" class="list-content-header">
             <!-- 左侧操作区域 -->
             <div class="list-content-header-left">
               <slot name="header-left">
@@ -191,6 +194,7 @@ interface ViewItem {
 interface Props {
   addButtonText?: string | (() => string)
   addButtonI18nKey?: string
+  controlledView?: string
   initialView?: string
   availableViews?: ViewItem[]
   showQueryButton?: boolean
@@ -235,7 +239,13 @@ const slots = useSlots()
 
 // 响应式数据
 const storageView = props.useViewMemory ? useStorage(props.memoryKey, '') : ref('')
-const currentView = ref('')
+const selectedView = ref('')
+const currentView = computed({
+  get: () => props.controlledView ?? selectedView.value,
+  set: (value: string) => {
+    selectedView.value = value
+  }
+})
 const windowWidth = ref<number>(window.innerWidth)
 
 // 监听窗口大小变化
@@ -250,7 +260,7 @@ const shouldShowSearchArea = computed(() => {
 
 const shouldShowViewSwitcher = computed(() => {
   const availableSlots = getAvailableViewsWithSlots()
-  return availableSlots.length > 1
+  return !props.controlledView && availableSlots.length > 1
 })
 
 const getAvailableViewsWithSlots = () => {

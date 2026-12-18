@@ -102,7 +102,11 @@ export async function fetchDeliveries(params: {
   cursor?: string
   limit?: number
 }) {
-  return northboundRequest.get<{ deliveries: Northbound.Delivery[]; nextCursor?: string }>('/deliveries', { params })
+  // Encore GET filters use snake_case, unlike the JSON response fields.
+  const { pipelineId, deviceId, ...rest } = params
+  return northboundRequest.get<{ deliveries: Northbound.Delivery[]; nextCursor?: string }>('/deliveries', {
+    params: { ...rest, pipeline_id: pipelineId, device_id: deviceId }
+  })
 }
 
 /** 重放：未知结果必须显式确认风险 */

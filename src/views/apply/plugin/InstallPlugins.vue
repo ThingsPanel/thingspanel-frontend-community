@@ -1,6 +1,12 @@
 <script setup lang="ts">
+import { matchesResourceName } from '@/views/apply/plugin/hub-query'
+import PluginTile from '@/components/PluginTile.vue'
+import CardGrid from '@/components/card-grid/index.vue'
+import { createReusableTemplate } from '@vueuse/core'
+import { NTable } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { buildHomeAssistantMarketUrl } from '@/views/resource-hub/dashboard/external-market'
 import { useRouter } from 'vue-router'
 import { catalogDescription, healthLabel } from './install-presentation'
 import { nanoid } from '@sa/utils'
@@ -8,7 +14,6 @@ import {
   useThemeVars,
   NAlert,
   NButton,
-  NCard,
   NModal,
   NCollapse,
   NCollapseItem,
@@ -47,13 +52,21 @@ import {
 } from './install-state'
 
 const { locale } = useI18n()
+const marketUrl = buildHomeAssistantMarketUrl(
+  import.meta.env.VITE_MARKET_URL,
+  window.location.origin,
+  import.meta.env.VITE_BASE_URL
+)
 const router = useRouter()
 const themeVars = useThemeVars()
 const description = (text: string) => catalogDescription(text, locale.value)
 const health = (value: string | undefined) => healthLabel(value, locale.value)
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 
+const props = defineProps<{ grid?: boolean; keyword?: string }>()
+const [DefineActions, Actions] = createReusableTemplate<{ item: CatalogItem }>()
 const items = ref<CatalogItem[]>([])
+const visibleItems = computed(() => items.value.filter(item => matchesResourceName(props.keyword, item.display_name)))
 const loading = ref(false)
 const notice = ref('') // page-level problem: agent offline / not configured
 const modal = reactive({
@@ -64,7 +77,8 @@ const modal = reactive({
 const form = reactive<Record<string, string>>({})
 const submitting = ref(false)
 const pendingAction = ref('')
-const locked = computed(() => submitting.value || !!pendingAction.value)
+const catalogOnly = import.meta.env.DEV && import.meta.env.VITE_PLUGIN_CATALOG_ONLY === 'true'
+const locked = computed(() => catalogOnly || submitting.value || !!pendingAction.value)
 let revision = 0
 const formError = ref('')
 const detail = ref<Installation | null>(null)
@@ -315,75 +329,115 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="install-plugins">
+    <NAlert v-if="catalogOnly" type="info" class="mb-3">
+      {{ tx('当前环境仅开放插件目录浏览，未启用安装。', 'This environment provides read-only catalog access.') }}
+    </NAlert>
     <NAlert v-if="notice" type="warning" :bordered="false" class="mb-12px">
       {{ notice }}
       <NButton text class="ml-8px" :disabled="loading || locked" @click="load">{{ tx('重试', 'Retry') }}</NButton>
     </NAlert>
     <NSpin :show="loading">
       <NEmpty
-        v-if="!items.length && !loading && !notice"
-        :description="tx('目录中暂无可安装的插件', 'No installable plugins in the catalog')"
+        v-if="!visibleItems.length && !loading && !notice"
+        :description="
+          keyword
+            ? tx('没有匹配的插件', 'No matching plugins')
+            : tx('目录中暂无可安装的插件', 'No installable plugins in the catalog')
+        "
       />
-      <div class="grid">
-        <NCard
-          v-for="item in items"
-          :key="item.id"
-          :title="item.display_name"
-          size="small"
-          class="plugin-card"
-          :data-testid="`plugin-${item.id}`"
-        >
-          <template #header-extra>
+      <DefineActions v-slot="{ item }">
+        <NSpace align="center" :size="8">
+          <NButton
+            v-if="item.id === 'homeassistant' && marketUrl"
+            tag="a"
+            :href="marketUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            text
+            type="primary"
+            size="small"
+          >
+            {{ tx('查看详情', 'Details') }} ↗
+          </NButton>
+          <NButton
+            v-if="
+              item.installation?.state === 'enabled' &&
+              item.service_identifier === 'http' &&
+              router.hasRoute('device_config')
+            "
+            type="primary"
+            size="small"
+            @click="goToTemplates"
+          >
+            {{ tx('设备模板', 'Device templates') }}
+          </NButton>
+          <NButton
+            :type="!item.installation || item.installation.state === 'uninstalled' ? 'primary' : 'default'"
+            size="small"
+            :disabled="locked"
+            @click="openInstall(item)"
+          >
+            {{
+              !item.installation || item.installation.state === 'uninstalled'
+                ? tx('安装', 'Install')
+                : isBusy(item.installation)
+                  ? tx('查看进度', 'View progress')
+                  : tx('管理', 'Manage')
+            }}
+          </NButton>
+          <NDropdown
+            v-if="actionOptions(item).length"
+            trigger="click"
+            :options="actionOptions(item)"
+            @select="key => selectAction(key, item)"
+          >
+            <NButton size="small" quaternary :disabled="locked">{{ tx('更多', 'More') }}</NButton>
+          </NDropdown>
+        </NSpace>
+      </DefineActions>
+      <div v-if="!grid && visibleItems.length" class="overflow-x-auto">
+        <NTable size="small">
+          <thead>
+            <tr>
+              <th>{{ tx('插件名称', 'Plugin') }}</th>
+              <th>{{ tx('描述', 'Description') }}</th>
+              <th>{{ tx('版本', 'Version') }}</th>
+              <th>{{ tx('状态', 'Status') }}</th>
+              <th>{{ tx('操作', 'Actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="item in visibleItems" :key="item.id" :data-testid="`plugin-${item.id}`">
+              <td>{{ item.display_name }}</td>
+              <td>{{ description(item.description) }}</td>
+              <td>{{ item.version }}</td>
+              <td>
+                <NTag :type="stateView(item.installation?.state, tx).type" size="small">
+                  {{ stateView(item.installation?.state, tx).label }}
+                </NTag>
+                <span v-if="item.installation?.state === 'enabled'">· {{ health(item.installation.health) }}</span>
+              </td>
+              <td><Actions :item="item" /></td>
+            </tr>
+          </tbody>
+        </NTable>
+      </div>
+      <CardGrid v-else variant="rich">
+        <PluginTile v-for="item in visibleItems" :key="item.id" kind="device" :data-testid="`plugin-${item.id}`">
+          <template #title>{{ item.display_name }}</template>
+          <template #status>
             <NTag :type="stateView(item.installation?.state, tx).type" size="small">
               {{ stateView(item.installation?.state, tx).label }}
             </NTag>
           </template>
-          <p class="desc">{{ description(item.description) }}</p>
-          <p class="meta">{{ tx('版本', 'Version') }} {{ item.version }}</p>
-          <div class="card-footer">
-            <span v-if="item.installation?.state === 'enabled'" class="meta">
-              {{ tx('健康', 'Health') }}: {{ health(item.installation.health) }}
-            </span>
-            <span v-else />
-            <NSpace align="center" :size="8">
-              <NButton
-                v-if="
-                  item.installation?.state === 'enabled' &&
-                  item.service_identifier === 'http' &&
-                  router.hasRoute('device_config')
-                "
-                type="primary"
-                size="small"
-                @click="goToTemplates"
-              >
-                {{ tx('设备模板', 'Device templates') }}
-              </NButton>
-              <NButton
-                :type="!item.installation || item.installation.state === 'uninstalled' ? 'primary' : 'default'"
-                size="small"
-                :disabled="locked"
-                @click="openInstall(item)"
-              >
-                {{
-                  !item.installation || item.installation.state === 'uninstalled'
-                    ? tx('安装', 'Install')
-                    : isBusy(item.installation)
-                      ? tx('查看进度', 'View progress')
-                      : tx('管理', 'Manage')
-                }}
-              </NButton>
-              <NDropdown
-                v-if="actionOptions(item).length"
-                trigger="click"
-                :options="actionOptions(item)"
-                @select="key => selectAction(key, item)"
-              >
-                <NButton size="small" quaternary :disabled="locked">{{ tx('更多', 'More') }}</NButton>
-              </NDropdown>
-            </NSpace>
-          </div>
-        </NCard>
-      </div>
+          <p>{{ description(item.description) }}</p>
+          <span>{{ tx('版本', 'Version') }} {{ item.version }}</span>
+          <span v-if="item.installation?.state === 'enabled'">
+            {{ tx('健康', 'Health') }}: {{ health(item.installation.health) }}
+          </span>
+          <template #actions><Actions :item="item" /></template>
+        </PluginTile>
+      </CardGrid>
     </NSpin>
 
     <NModal
@@ -657,36 +711,6 @@ h3 {
   margin-top: 20px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 16px;
-}
-.plugin-card {
-  min-width: 0;
-}
-.plugin-card :deep(.n-card__content) {
-  display: flex;
-  flex-direction: column;
-}
-.card-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: auto;
-  padding-top: 12px;
-}
-.card-footer .meta {
-  margin-bottom: 0;
-}
-.desc {
-  flex: 1;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-  margin: 0 0 8px;
-  color: v-bind('themeVars.textColor2');
-}
 .meta {
   margin: 0 0 8px;
   font-size: 12px;

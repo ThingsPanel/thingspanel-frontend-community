@@ -33,6 +33,7 @@ const message = useMessage()
 
 const loading = ref(false)
 const rows = ref<Northbound.Pipeline[]>([])
+const props = defineProps<{ connectorId?: string }>()
 const connections = ref<Northbound.Connection[]>([])
 const visible = ref(false)
 const editing = ref<Northbound.Pipeline | null>(null)
@@ -63,9 +64,7 @@ const form = reactive({
 })
 
 const connectionOptions = computed(() =>
-  connections.value
-    .filter(c => c.state === 'active')
-    .map(c => ({ label: c.name, value: c.id }))
+  connections.value.filter(c => c.state === 'active').map(c => ({ label: c.name, value: c.id }))
 )
 
 const columns: DataTableColumns<Northbound.Pipeline> = [
@@ -94,14 +93,31 @@ const columns: DataTableColumns<Northbound.Pipeline> = [
       const b = row.backlog
       return h('span', { class: 'text-12px' }, [
         h(NTag, { size: 'tiny', class: 'mr-4px' }, { default: () => `${$t('page.northbound.pending')} ${b.pending}` }),
-        h(NTag, { size: 'tiny', type: b.retryWait ? 'warning' : 'default', class: 'mr-4px' }, { default: () => `${$t('page.northbound.retryWait')} ${b.retryWait}` }),
-        h(NTag, { size: 'tiny', type: b.unknown ? 'warning' : 'default', class: 'mr-4px' }, { default: () => `${$t('page.northbound.unknown')} ${b.unknown}` }),
-        h(NTag, { size: 'tiny', type: b.dead ? 'error' : 'default' }, { default: () => `${$t('page.northbound.dead')} ${b.dead}` })
+        h(
+          NTag,
+          { size: 'tiny', type: b.retryWait ? 'warning' : 'default', class: 'mr-4px' },
+          { default: () => `${$t('page.northbound.retryWait')} ${b.retryWait}` }
+        ),
+        h(
+          NTag,
+          { size: 'tiny', type: b.unknown ? 'warning' : 'default', class: 'mr-4px' },
+          { default: () => `${$t('page.northbound.unknown')} ${b.unknown}` }
+        ),
+        h(
+          NTag,
+          { size: 'tiny', type: b.dead ? 'error' : 'default' },
+          { default: () => `${$t('page.northbound.dead')} ${b.dead}` }
+        )
       ])
     }
   },
   { title: $t('page.northbound.version'), key: 'activeVersion', width: 90, render: row => row.activeVersion ?? '-' },
-  { title: $t('page.northbound.updatedAt'), key: 'updatedAt', width: 170, render: row => formatDateTime(row.updatedAt) },
+  {
+    title: $t('page.northbound.updatedAt'),
+    key: 'updatedAt',
+    width: 170,
+    render: row => formatDateTime(row.updatedAt)
+  },
   {
     title: $t('page.northbound.actions'),
     key: 'actions',
@@ -113,15 +129,27 @@ const columns: DataTableColumns<Northbound.Pipeline> = [
       ]
       if (row.state === 'active') {
         buttons.push(
-          h(NButton, { size: 'tiny', type: 'warning', ghost: true, onClick: () => changeState(row, 'pause') }, { default: () => $t('page.northbound.pause') })
+          h(
+            NButton,
+            { size: 'tiny', type: 'warning', ghost: true, onClick: () => changeState(row, 'pause') },
+            { default: () => $t('page.northbound.pause') }
+          )
         )
       } else {
         buttons.push(
-          h(NButton, { size: 'tiny', type: 'primary', ghost: true, onClick: () => changeState(row, 'activate') }, { default: () => $t('page.northbound.activate') })
+          h(
+            NButton,
+            { size: 'tiny', type: 'primary', ghost: true, onClick: () => changeState(row, 'activate') },
+            { default: () => $t('page.northbound.activate') }
+          )
         )
       }
       buttons.push(
-        h(NButton, { size: 'tiny', ghost: true, onClick: () => changeState(row, 'disable') }, { default: () => $t('page.northbound.disable') })
+        h(
+          NButton,
+          { size: 'tiny', ghost: true, onClick: () => changeState(row, 'disable') },
+          { default: () => $t('page.northbound.disable') }
+        )
       )
       // Only a draft can be deleted: once a task has run it owns delivery
       // records that must survive, so the backend refuses with 409. Hiding the
@@ -132,7 +160,8 @@ const columns: DataTableColumns<Northbound.Pipeline> = [
             NPopconfirm,
             { onPositiveClick: () => remove(row) },
             {
-              trigger: () => h(NButton, { size: 'tiny', type: 'error', ghost: true }, { default: () => $t('common.delete') }),
+              trigger: () =>
+                h(NButton, { size: 'tiny', type: 'error', ghost: true }, { default: () => $t('common.delete') }),
               default: () => $t('page.northbound.deletePipelineConfirm')
             }
           )
@@ -147,8 +176,11 @@ async function load() {
   loading.value = true
   try {
     const [p, c] = await Promise.all([fetchPipelines(), fetchConnections()])
-    rows.value = p.data?.pipelines ?? []
-    connections.value = c.data?.connections ?? []
+    connections.value = (c.data?.connections ?? []).filter(
+      item => !props.connectorId || item.connectorId === props.connectorId
+    )
+    const ids = new Set(connections.value.map(item => item.id))
+    rows.value = (p.data?.pipelines ?? []).filter(item => !props.connectorId || ids.has(item.connectionId))
   } finally {
     loading.value = false
   }
@@ -338,14 +370,33 @@ onMounted(load)
       </div>
     </template>
 
-    <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="(r: Northbound.Pipeline) => r.id" size="small" />
+    <NDataTable
+      :columns="columns"
+      :data="rows"
+      :loading="loading"
+      :row-key="(r: Northbound.Pipeline) => r.id"
+      size="small"
+    />
 
-    <NModal v-model:show="visible" preset="card" style="width: 720px" :title="editing ? $t('page.northbound.editPipeline') : $t('page.northbound.newPipeline')">
+    <NModal
+      v-model:show="visible"
+      preset="card"
+      style="width: 720px"
+      :title="editing ? $t('page.northbound.editPipeline') : $t('page.northbound.newPipeline')"
+    >
       <NForm ref="formRef" :model="form" label-placement="top">
-        <NFormItem :label="$t('page.northbound.name')" path="name" :rule="{ required: true, message: $t('page.northbound.nameRequired') }">
+        <NFormItem
+          :label="$t('page.northbound.name')"
+          path="name"
+          :rule="{ required: true, message: $t('page.northbound.nameRequired') }"
+        >
           <NInput v-model:value="form.name" />
         </NFormItem>
-        <NFormItem :label="$t('page.northbound.target')" path="connectionId" :rule="{ required: true, message: $t('page.northbound.targetRequired') }">
+        <NFormItem
+          :label="$t('page.northbound.target')"
+          path="connectionId"
+          :rule="{ required: true, message: $t('page.northbound.targetRequired') }"
+        >
           <NSelect v-model:value="form.connectionId" :options="connectionOptions" :disabled="!!editing" />
         </NFormItem>
         <NFormItem :label="$t('page.northbound.eventTypes')">
@@ -393,7 +444,9 @@ onMounted(load)
             {{ previewResult.matched ? $t('page.northbound.matched') : $t('page.northbound.notMatched') }}
           </NTag>
           <span class="text-gray-500">{{ previewResult.matchReason }}</span>
-          <pre v-if="previewResult.output" class="mt-8px overflow-auto rounded bg-gray-50 p-8px text-12px">{{ JSON.stringify(previewResult.output, null, 2) }}</pre>
+          <pre v-if="previewResult.output" class="mt-8px overflow-auto rounded bg-gray-50 p-8px text-12px">{{
+            JSON.stringify(previewResult.output, null, 2)
+          }}</pre>
           <div v-if="previewResult.warnings?.length" class="mt-4px text-orange-500">
             {{ previewResult.warnings.join('; ') }}
           </div>

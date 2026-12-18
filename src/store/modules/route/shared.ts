@@ -1,4 +1,4 @@
-import type { RouteLocationNormalizedLoaded, RouteRecordRaw, _RouteRecordBase } from 'vue-router'
+import type { RouteLocationNormalizedLoaded, RouteRecordRaw } from 'vue-router'
 import type { ElegantConstRoute, LastLevelRouteKey, RouteKey, RouteMap } from '@elegant-router/types'
 import { useSvgIconRender } from '@sa/hooks'
 import SvgIcon from '@/components/custom/svg-icon.vue'
@@ -294,6 +294,9 @@ export function getBreadcrumbsByRoute(
 
   for (const menu of menus) {
     if (menu.key === menuKey) {
+      if (activeKey === 'resource-hub') {
+        return [transformMenuToBreadcrumb(menu), transformMenuToBreadcrumb(getGlobalMenuByBaseRoute(route))]
+      }
       const breadcrumbMenu = menuKey !== activeKey ? menu : getGlobalMenuByBaseRoute(route)
 
       return [transformMenuToBreadcrumb(breadcrumbMenu)]

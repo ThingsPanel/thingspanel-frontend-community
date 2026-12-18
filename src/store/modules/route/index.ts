@@ -1,3 +1,4 @@
+import { hubMenus } from '@/router/resource-hub'
 import { computed, ref } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
 import { defineStore } from 'pinia'
@@ -37,8 +38,6 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
    * "@elegant-router/vue"
    */
   const authRouteMode = ref(import.meta.env.VITE_AUTH_ROUTE_MODE)
-  if (process.env.NODE_ENV === 'development') {
-  }
   /** Home route key */
   const routeHome = ref(import.meta.env.VITE_ROUTE_HOME)
 
@@ -56,7 +55,9 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
 
   /** Get global menus */
   function getGlobalMenus(routes: ElegantConstRoute[]) {
-    menus.value = getGlobalMenusByAuthRoutes(routes)
+    menus.value = updateLocaleOfGlobalMenus(
+      hubMenus(getGlobalMenusByAuthRoutes(routes), authStore.userInfo.authority === 'SYS_ADMIN')
+    )
   }
 
   /** Update global menus by locale */

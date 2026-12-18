@@ -1,3 +1,4 @@
+import { configureHub } from '../resource-hub'
 import type { CustomRoute, ElegantConstRoute, ElegantRoute } from '@elegant-router/types'
 import type { RouteComponent, RouteRecordRaw } from 'vue-router'
 import type { ElegantConstRoute as RuntimeRoute } from '@elegant-router/vue'
@@ -284,5 +285,5 @@ export function createRoutes() {
  * @param routes Elegant routes
  */
 export function getAuthVueRoutes(routes: ElegantConstRoute[]) {
-  return transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews)
+  return configureHub(transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews))
 }

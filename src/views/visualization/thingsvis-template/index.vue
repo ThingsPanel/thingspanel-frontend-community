@@ -1,9 +1,9 @@
 <script setup lang="ts">
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
-  NAvatar,
   NButton,
   NCard,
   NEmpty,
@@ -14,10 +14,8 @@ import {
   NPagination,
   NProgress,
   NSelect,
-  NSpace,
   NSpin,
   NTag,
-  NTooltip,
   useMessage
 } from 'naive-ui'
 import {
@@ -28,9 +26,12 @@ import {
   type LocalDashboardTemplate,
   type LocalDashboardTemplateStatus
 } from '@/service/api/dashboard-template'
+import { NTable } from 'naive-ui'
+import ResourceTile from '@/components/PluginTile.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { $t } from '@/locales'
 
+defineProps<{ grid?: boolean }>()
 const router = useRouter()
 const route = useRoute()
 const message = useMessage()
@@ -42,8 +43,6 @@ const templates = ref<LocalDashboardTemplate[]>([])
 const total = ref(0)
 const filters = reactive({
   keyword: '',
-  source: null as LocalDashboardTemplate['source'] | null,
-  status: null as LocalDashboardTemplateStatus | null,
   page: 1,
   pageSize: 12
 })
@@ -55,11 +54,6 @@ const selectedTemplate = ref<LocalDashboardTemplate | null>(null)
 const compatibleBindings = ref<CompatibleDeviceBinding[]>([])
 const instanceName = ref('')
 const selectedDevices = ref<Record<string, string | null>>({})
-
-const sourceOptions = [
-  { label: '资源中心下载', value: 'MARKET' },
-  { label: '本地新建', value: 'LOCAL' }
-]
 
 const statusOptions = [
   { label: '可新建看板', value: 'READY' },
@@ -77,16 +71,17 @@ const canCreate = computed(
     compatibleBindings.value.every(binding => !binding.required || Boolean(selectedDevices.value[binding.bindingKey]))
 )
 
+let requestId = 0
 async function fetchTemplates() {
+  const current = ++requestId
   loading.value = true
   try {
     const result = await getLocalDashboardTemplates({
       page: filters.page,
       pageSize: filters.pageSize,
-      keyword: filters.keyword.trim() || undefined,
-      source: filters.source || undefined,
-      status: filters.status || undefined
+      keyword: filters.keyword.trim() || undefined
     })
+    if (current !== requestId) return
     if (result.error) {
       message.error(result.error.message)
       templates.value = []
@@ -96,7 +91,7 @@ async function fetchTemplates() {
     templates.value = result.data?.list ?? []
     total.value = result.data?.total ?? 0
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
@@ -107,8 +102,6 @@ function search() {
 
 function clearFilters() {
   filters.keyword = ''
-  filters.source = null
-  filters.status = null
   search()
 }
 
@@ -219,101 +212,105 @@ onMounted(() => {
 </script>
 
 <template>
+  <ResourceHubNav
+    v-if="!isLegacyRoute"
+    :keyword="filters.keyword"
+    @search="
+      value => {
+        filters.keyword = value
+        search()
+      }
+    "
+    @reset="clearFilters"
+  />
   <div class="dashboard-template-page">
     <NCard :bordered="false">
-      <div class="filters">
-        <NInput
-          v-model:value="filters.keyword"
-          clearable
-          placeholder="搜索模板名称..."
-          class="filter-control filter-control--search"
-          @keyup.enter="search"
-          @clear="search"
-        >
-          <template #prefix><icon-mdi:magnify /></template>
-        </NInput>
-        <NSelect
-          v-model:value="filters.source"
-          clearable
-          placeholder="全部来源"
-          :options="sourceOptions"
-          class="filter-control"
-          @update:value="search"
-        />
-        <NSelect
-          v-model:value="filters.status"
-          clearable
-          placeholder="全部状态"
-          :options="statusOptions"
-          class="filter-control"
-          @update:value="search"
-        />
-        <NButton quaternary class="filter-button" @click="clearFilters">重置</NButton>
-      </div>
-
       <NSpin :show="loading">
         <NEmpty
           v-if="!loading && templates.length === 0"
-          description="暂无本地看板模板，请先到资源中心获取"
+          :description="filters.keyword ? '没有匹配的看板模板' : '暂无本地看板模板'"
           class="empty"
         >
-          <template #extra>
+          <template v-if="!filters.keyword" #extra>
             <NButton
               type="primary"
               @click="router.push({ name: 'resource-hub_dashboard', query: { tab: 'resources' } })"
             >
-              前往资源中心
+              {{ $t('route.hubBrowse') }}
             </NButton>
           </template>
         </NEmpty>
 
+        <div v-else-if="!grid && !isLegacyRoute" class="overflow-x-auto">
+          <NTable size="small">
+            <thead>
+              <tr>
+                <th>看板模板</th>
+                <th>来源</th>
+                <th>版本</th>
+                <th>状态</th>
+                <th>设备模板</th>
+                <th>已创建看板</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in templates" :key="item.id">
+                <td>
+                  {{ item.name }}
+                  <div class="text-gray-500">{{ item.description }}</div>
+                </td>
+                <td>{{ item.source === 'MARKET' ? '资源中心下载' : '本地新建' }}</td>
+                <td>{{ item.version }}</td>
+                <td>
+                  <NTag size="small" :type="statusType(item.status)">{{ statusLabel(item.status) }}</NTag>
+                </td>
+                <td>
+                  {{
+                    item.bindings
+                      .map(binding => binding.displayName + (binding.required ? '（必需）' : ''))
+                      .join('、') || '—'
+                  }}
+                </td>
+                <td>{{ item.instanceCount }}</td>
+                <td>
+                  <NButton type="primary" size="small" :disabled="item.status === 'DISABLED'" @click="openCreate(item)">
+                    {{ $t('generate.create-dashboard') }}
+                  </NButton>
+                </td>
+              </tr>
+            </tbody>
+          </NTable>
+        </div>
         <CardGrid v-else variant="rich">
-          <NCard v-for="template in templates" :key="template.id" hoverable class="template-card">
-            <div class="template-heading">
-              <NAvatar :src="template.thumbnail" :size="48" round>
-                {{ template.name.charAt(0) }}
-              </NAvatar>
-              <div class="template-title">
-                <NTooltip>
-                  <template #trigger>
-                    <h3>{{ template.name }}</h3>
-                  </template>
-                  {{ template.name }}
-                </NTooltip>
-                <NSpace size="small">
-                  <NTag size="small" :type="template.source === 'MARKET' ? 'info' : 'default'">
-                    {{ template.source === 'MARKET' ? '资源中心下载' : '本地新建' }}
-                  </NTag>
-                  <NTag size="small" :type="statusType(template.status)">
-                    {{ statusLabel(template.status) }}
-                  </NTag>
-                </NSpace>
-              </div>
+          <ResourceTile v-for="item in templates" :key="item.id" kind="dashboard" :thumbnail="item.thumbnail">
+            <template #title>{{ item.name }}</template>
+            <template #status>
+              <NTag size="small" :type="statusType(item.status)">{{ statusLabel(item.status) }}</NTag>
+            </template>
+            <p>{{ item.description || '暂无描述' }}</p>
+            <div class="flex justify-between gap-8px text-gray-500">
+              <span>{{ item.source === 'MARKET' ? '资源中心下载' : '本地新建' }}</span>
+              <span>版本 {{ item.version }}</span>
             </div>
-
-            <p class="description">{{ template.description || '暂无描述' }}</p>
-
-            <div class="template-meta">
-              <span>版本 {{ template.version }}</span>
-              <span>{{ template.bindings.length }} 个设备模板</span>
-              <span>已创建 {{ template.instanceCount }} 个看板</span>
+            <div class="flex justify-between gap-8px">
+              <span>{{ item.bindings.length }} 个设备模板</span>
+              <span>已创建 {{ item.instanceCount }} 个看板</span>
             </div>
-
-            <div class="binding-summary">
-              <div v-for="binding in template.bindings" :key="binding.bindingKey" class="binding-item">
+            <div v-if="item.bindings.length">
+              <div v-for="binding in item.bindings" :key="binding.bindingKey" class="binding-item">
                 <span>{{ binding.displayName }}</span>
                 <NTag size="tiny" :type="binding.required ? 'error' : 'default'">
                   {{ binding.required ? '必需' : '可选' }}
                 </NTag>
               </div>
             </div>
-
-            <div class="card-actions">
-              <NButton type="primary" :disabled="template.status === 'DISABLED'" @click="openCreate(template)">
+            <template #actions>
+              <NButton size="small" type="primary" :disabled="item.status === 'DISABLED'" @click="openCreate(item)">
                 {{ $t('generate.create-dashboard') }}
               </NButton>
-            </div>
-          </NCard>
+            </template>
+          </ResourceTile>
         </CardGrid>
       </NSpin>
 
@@ -411,9 +408,6 @@ onMounted(() => {
   padding: 16px;
 }
 
-.filters,
-.template-heading,
-.card-actions,
 .progress-title,
 .binding-row,
 .modal-actions {
@@ -421,82 +415,8 @@ onMounted(() => {
   align-items: center;
 }
 
-.filters {
-  display: grid;
-  grid-template-columns: minmax(220px, 320px) repeat(2, minmax(160px, 200px)) auto;
-  gap: 10px;
-  align-items: center;
-  justify-content: end;
-  margin-bottom: 20px;
-}
-
-.filter-control {
-  min-width: 0;
-
-  &--search {
-    min-width: 220px;
-    width: 100%;
-  }
-}
-
-.filters :deep(.n-input),
-.filters :deep(.n-base-selection),
-.filters :deep(.n-button) {
-  height: 36px;
-  min-height: 36px;
-  border-radius: 8px;
-}
-
 .empty {
   padding: 80px 0;
-}
-
-.template-card {
-  height: 100%;
-}
-
-.template-heading {
-  gap: 12px;
-}
-
-.template-title {
-  min-width: 0;
-
-  h3 {
-    max-width: 220px;
-    margin: 0 0 8px;
-    overflow: hidden;
-    font-size: 16px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.description {
-  min-height: 42px;
-  margin: 16px 0;
-  overflow: hidden;
-  color: #606266;
-  line-height: 21px;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.template-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 12px 0;
-  border-top: 1px solid #f0f0f0;
-  border-bottom: 1px solid #f0f0f0;
-  color: #909399;
-  font-size: 12px;
-}
-
-.binding-summary {
-  min-height: 48px;
-  padding: 12px 0;
 }
 
 .binding-item {
@@ -506,7 +426,6 @@ onMounted(() => {
   margin: 0 8px 8px 0;
 }
 
-.card-actions,
 .modal-actions {
   justify-content: flex-end;
   gap: 12px;
@@ -570,18 +489,6 @@ onMounted(() => {
 }
 
 @media (max-width: 640px) {
-  .filters {
-    grid-template-columns: 1fr;
-  }
-
-  .filter-control--search {
-    min-width: 0;
-  }
-
-  .filters :deep(.n-button) {
-    width: 100%;
-  }
-
   .binding-row {
     align-items: stretch;
     flex-direction: column;

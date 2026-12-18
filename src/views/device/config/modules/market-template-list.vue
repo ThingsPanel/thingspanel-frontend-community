@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { ref, reactive, onMounted, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
-import { NSpin, NEmpty, NPagination, useMessage } from 'naive-ui'
+import { NSelect, NTable, NButton, NSpin, NEmpty, NPagination, useMessage } from 'naive-ui'
 import { GridOutline, ListOutline } from '@vicons/ionicons5'
 import { $t } from '@/locales'
 import AdvancedListLayout from '@/components/list-page/index.vue'
@@ -14,6 +15,7 @@ import MarketTemplateCard from './market-template-card.vue'
 import MarketTemplateDrawer from './market-template-drawer.vue'
 import MarketLoginModal from './market-login-modal.vue'
 
+const props = defineProps<{ hubView?: string }>()
 const emit = defineEmits(['installed'])
 const message = useMessage()
 
@@ -58,7 +60,9 @@ const marketLoginRef = ref<InstanceType<typeof MarketLoginModal>>()
 const pendingInstallId = ref('')
 const pendingInstallVersion = ref('')
 
+let requestId = 0
 const fetchMarketTemplates = async () => {
+  const current = ++requestId
   loading.value = true
   try {
     const params: any = {
@@ -70,6 +74,7 @@ const fetchMarketTemplates = async () => {
     if (searchParams.category) params.category = searchParams.category
 
     const res: any = await getMarketTemplates(params)
+    if (current !== requestId) return
     if (!res.error) {
       templateList.value = res.data?.list || (Array.isArray(res.data) ? res.data : [])
       total.value = res.data?.total ?? 0
@@ -77,7 +82,7 @@ const fetchMarketTemplates = async () => {
   } catch (e) {
     console.error(e)
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
@@ -110,7 +115,7 @@ const debouncedSearch = useDebounceFn(() => {
 watch(
   () => searchParams.keyword,
   () => {
-    debouncedSearch()
+    if (!props.hubView) debouncedSearch()
   }
 )
 
@@ -236,26 +241,49 @@ onMounted(() => {
 </script>
 
 <template>
+  <ResourceHubNav
+    v-if="hubView"
+    :keyword="searchParams.keyword"
+    @search="
+      value => {
+        searchParams.keyword = value
+        handleSearch()
+      }
+    "
+    @reset="clearFilters"
+  >
+    <template #filters>
+      <NSelect
+        clearable
+        :value="searchParams.category"
+        :options="categoryOptions"
+        :placeholder="$t('market.allCategories')"
+        @update:value="updateCategory"
+      />
+      <NSelect :value="searchParams.sort_by" :options="sortOptions" @update:value="updateSort" />
+    </template>
+  </ResourceHubNav>
   <div class="h-full p-4">
     <AdvancedListLayout
       class="resource-market-layout"
       initial-view="card"
+      :controlled-view="hubView"
       :available-views="availableViews"
       :inline-header="true"
       :show-add-button="false"
       :show-query-button="false"
       :show-reset-button="false"
       memory-key="resource-hub-device-view"
-      use-view-memory
+      :use-view-memory="!hubView"
     >
-      <template #header-title>
+      <template v-if="!hubView" #header-title>
         <div class="resource-market-title">
-          <h2 class="text-xl font-bold">设备模板</h2>
+          <h2 v-if="!hubView" class="text-xl font-bold">设备模板</h2>
           <span class="text-gray-400">{{ total }} 个模板</span>
         </div>
       </template>
 
-      <template #search-form-content>
+      <template v-if="!hubView" #search-form-content>
         <MarketFilterBar
           :keyword="searchParams.keyword"
           :category="searchParams.category"
@@ -293,15 +321,37 @@ onMounted(() => {
       <template #list-view>
         <NSpin :show="loading || Boolean(installingId)">
           <NEmpty v-if="!loading && !templateList.length" :description="$t('market.noTemplates')" class="py-20" />
-          <div v-else class="flex flex-col gap-3">
-            <MarketTemplateCard
-              v-for="item in templateList"
-              :key="item.id"
-              :template="item"
-              mode="list"
-              @install="handleInstall"
-              @view-detail="handleViewDetail"
-            />
+          <div v-else class="overflow-x-auto">
+            <NTable size="small">
+              <thead>
+                <tr>
+                  <th>{{ $t('route.resource-hub_device') }}</th>
+                  <th>{{ $t('card.type') }}</th>
+                  <th>{{ $t('card.version') }}</th>
+                  <th>{{ $t('market.installCount') }}</th>
+                  <th>{{ $t('common.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in templateList" :key="item.id">
+                  <td>
+                    <NButton text @click="handleViewDetail(item.id)">{{ item.name }}</NButton>
+                    <div class="text-gray-500">{{ item.brand }} {{ item.model }}</div>
+                  </td>
+                  <td>{{ item.category || '—' }}</td>
+                  <td>{{ item.latest_version || '—' }}</td>
+                  <td>{{ item.install_count || 0 }}</td>
+                  <td>
+                    <div class="flex gap-8px">
+                      <NButton size="small" @click="handleViewDetail(item.id)">{{ $t('market.viewDetail') }}</NButton>
+                      <NButton size="small" type="primary" @click="handleInstall(item.id)">
+                        {{ $t('market.install') }}
+                      </NButton>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </NTable>
           </div>
         </NSpin>
       </template>

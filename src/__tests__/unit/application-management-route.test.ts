@@ -6,7 +6,7 @@ import { adapterOfFetchUserRouterList } from '@/service/api/management.adapter'
 
 vi.mock('@/router/elegant/imports', () => ({
   layouts: { base: { render: () => null } },
-  views: { apply_plugin: { render: () => null } }
+  views: { 'data-service_northbound': { render: () => null }, apply_plugin: { render: () => null } }
 }))
 
 it('opens plugin management from the legacy application management menu', async () => {
@@ -39,4 +39,19 @@ it('opens plugin management from the legacy application management menu', async 
   expect(router.currentRoute.value.name).toBe('apply_plugin')
   expect(router.currentRoute.value.path).toBe('/plugin-management')
   expect(router.currentRoute.value.matched.at(-1)?.components?.default).toBe(views.apply_plugin)
+})
+
+it('resolves the community forwarding menu to the northbound view', () => {
+  const menu = [
+    {
+      element_code: 'data-forwarding_northbound',
+      parent_id: 'forwarding',
+      element_type: 3,
+      param1: '/data-forwarding/northbound',
+      route_path: 'view.data-forwarding_northbound'
+    }
+  ]
+  const [route] = adapterOfFetchUserRouterList(menu as unknown as Parameters<typeof adapterOfFetchUserRouterList>[0])
+  expect(route.name).toBe('data-service_northbound')
+  expect(route.component).toBe('view.data-service_northbound')
 })

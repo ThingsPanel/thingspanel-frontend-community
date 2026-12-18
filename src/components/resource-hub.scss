@@ -1,0 +1,123 @@
+// Match the community plugin-management table for both Naive UI table implementations.
+.resource-hub-page {
+  .n-table,
+  .n-data-table-wrapper {
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: var(--card-color);
+    box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  }
+
+  .n-table,
+  .n-data-table {
+    th,
+    td {
+      padding: 13px 12px !important;
+      font-size: 14px;
+      font-weight: 400 !important;
+      line-height: 1.5;
+      color: var(--text-color);
+      border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+
+      &:last-child {
+        padding-right: 20px !important;
+      }
+    }
+
+    th {
+      height: 44px;
+      padding-block: 0 !important;
+      background: var(--body-color) !important;
+    }
+
+    td {
+      background: var(--card-color) !important;
+      transition:
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+    }
+
+    tbody tr:hover > td {
+      background: rgb(239 246 255) !important;
+      box-shadow:
+        inset 0 1px 0 rgb(191 219 254 / 60%),
+        inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
+    }
+  }
+
+  .thingspanel-card-grid {
+    gap: 16px;
+    > .n-card {
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+    }
+  }
+}
+
+.resource-hub-page {
+  .n-table,
+  .n-data-table {
+    th:first-child,
+    td:first-child {
+      text-align: left !important;
+      padding-left: 16px !important;
+    }
+    th:last-child,
+    td:last-child {
+      text-align: right !important;
+      padding-right: 16px !important;
+    }
+    td:last-child > :is(.n-space, .flex),
+    td:last-child .n-data-table-td__content > .n-space {
+      justify-content: flex-end !important;
+    }
+  }
+}
+.plugin-hub {
+  .n-table,
+  .n-data-table {
+    th,
+    td {
+      border-right: 0 !important;
+    }
+    th {
+      background: var(--n-th-color, #f6f8fb) !important;
+    }
+    td {
+      background: var(--n-td-color, #fff) !important;
+    }
+  }
+  .n-table,
+  .n-data-table-wrapper {
+    border: 1px solid var(--n-border-color, #e1e6ef);
+  }
+}
+.resource-hub-page.dashboard-hub,
+.resource-hub-page.plugin-hub {
+  .thingspanel-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  }
+  .thingspanel-card-grid > .plugin-tile {
+    max-width: 480px;
+  }
+  .thingspanel-card-grid + .n-pagination {
+    margin-top: 16px;
+    justify-content: flex-end;
+  }
+}
+
+.resource-hub-page .market-filter-toolbar .market-filter-field--search {
+  grid-column: auto;
+}
+@media (min-width: 769px) and (max-width: 1120px) {
+  .resource-hub-page .market-filter-toolbar,
+  .resource-hub-page.dashboard-hub .filters {
+    grid-template-columns: minmax(135px, 1.5fr) repeat(2, minmax(100px, 1fr)) auto;
+  }
+  .resource-hub-page .market-filter-field--search,
+  .resource-hub-page.dashboard-hub .filter-control--search {
+    min-width: 0;
+  }
+}
