@@ -814,6 +814,29 @@ async function refreshTestStatus() {
   }
 }
 
+const disabling = ref(false)
+function unavailable(row: NotificationInstance) {
+  return !plugins.value.some(item => item.id === row.pluginRegistrationId && item.enabled)
+}
+async function disableUnavailable(row: NotificationInstance) {
+  const tenant = accountTarget.value
+  if (!tenant || !canEditAccounts.value || !row.enabled || !unavailable(row) || disabling.value) return
+  if (!window.confirm(tx('停用渠道账号“' + row.name + '”？停用后将无法发送通知。', 'Disable channel account “' + row.name + '”? It will stop sending notifications.'))) return
+  const generation = viewGeneration.value
+  disabling.value = true
+  errorText.value = successText.value = ''
+  try {
+    await notificationV2.updateInstance(row.id, { expectedVersion: row.version, enabled: false }, notificationV2.createIdempotencyKey(), tenant)
+    if (generation !== viewGeneration.value) return
+    successText.value = tx('渠道账号已停用。', 'Channel account disabled.')
+    await loadInstances()
+  } catch (error) {
+    if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
+      errorText.value = tx('未能确认停用结果，请刷新后检查渠道状态。', 'Refresh the list to check whether the account was disabled.')
+  } finally {
+    disabling.value = false
+  }
+}
 const columns: DataTableColumns<NotificationInstance> = [
   { title: tx('实例名称', 'Instance'), key: 'name', minWidth: 150 },
   {
@@ -854,7 +877,12 @@ const columns: DataTableColumns<NotificationInstance> = [
     minWidth: 240,
     render: row => (
       <NSpace>
-        {canEditAccounts.value && (
+        {canEditAccounts.value && row.enabled && unavailable(row) && (
+          <NButton size="small" disabled={disabling.value} onClick={() => disableUnavailable(row)}>
+            {tx('停用账号', 'Disable account')}
+          </NButton>
+        )}
+        {canEditAccounts.value && !unavailable(row) && (
           <NButton size="small" onClick={() => openEdit(row)}>
             {tx('配置', 'Configure')}
           </NButton>

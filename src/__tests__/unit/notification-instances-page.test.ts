@@ -282,6 +282,19 @@ describe('notification instance page submit boundaries', () => {
     wrapper.unmount()
   })
 
+  it('lets the platform disable an account after its plugin grant disappears', async () => {
+    api.listPlugins.mockResolvedValue({ data: { items: [] } })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Disable account')!.trigger('click')
+    await flushPromises()
+    expect(api.updateInstance).toHaveBeenCalledWith(
+      instance.id, { expectedVersion: 1, enabled: false }, 'fixture-idempotency-key', 'fixture-tenant'
+    )
+    wrapper.unmount()
+  })
+
   it('saves two successive channel edits without reloading the page', async () => {
     const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
     await flushPromises()
