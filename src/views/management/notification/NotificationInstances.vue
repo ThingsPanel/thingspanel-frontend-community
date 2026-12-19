@@ -1,9 +1,11 @@
 <script setup lang="tsx">
+import QuickSetup from '@/views/notification-live/QuickSetup.vue'
 import { dingTalk, fixedGroup } from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
 import { NButton, NSpace } from 'naive-ui'
+import TenantChannelGuide from './TenantChannelGuide.vue'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   getNotificationUiCapabilities,
@@ -171,6 +173,12 @@ const secretMode = ref<'keep' | 'set' | 'clear'>('keep')
 const secretDraft = reactive<Record<string, string>>({})
 const clearSecretFields = ref<string[]>([])
 const enabledValue = ref(true)
+const channelFilter = ref<NotificationV2.Channel>()
+function filterChannels(channel?: NotificationV2.Channel) {
+  channelFilter.value = channel
+  currentPage.value = 1
+  void loadInstances()
+}
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
@@ -202,6 +210,8 @@ function clearSecretsAndEditor() {
 }
 
 function clearSessionState() {
+  channelFilter.value = undefined
+  currentPage.value = 1
   saving.value = false
   listFailed.value = false
   loading.value = false
@@ -254,7 +264,10 @@ async function loadInstances() {
       accountTarget.value
         ? notificationV2.listTenantPluginsForPlatform(accountTarget.value)
         : notificationV2.listPlugins(),
-      notificationV2.listInstances({ page: currentPage.value, pageSize: pageSize.value }, accountTarget.value)
+      notificationV2.listInstances(
+        { page: currentPage.value, pageSize: pageSize.value, channel: channelFilter.value },
+        accountTarget.value
+      )
     ])
     if (generation !== viewGeneration.value) return
     plugins.value = pluginResponse.data.items
@@ -605,6 +618,7 @@ async function saveInstance() {
     clearSecretsAndEditor()
     modal.value = false
     successText.value = tx('渠道已保存。', 'Channel saved.')
+    saving.value = false
     await loadInstances()
   } catch (error) {
     if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
@@ -800,6 +814,29 @@ async function refreshTestStatus() {
   }
 }
 
+const disabling = ref(false)
+function unavailable(row: NotificationInstance) {
+  return !plugins.value.some(item => item.id === row.pluginRegistrationId && item.enabled)
+}
+async function disableUnavailable(row: NotificationInstance) {
+  const tenant = accountTarget.value
+  if (!tenant || !canEditAccounts.value || !row.enabled || !unavailable(row) || disabling.value) return
+  if (!window.confirm(tx('停用渠道账号“' + row.name + '”？停用后将无法发送通知。', 'Disable channel account “' + row.name + '”? It will stop sending notifications.'))) return
+  const generation = viewGeneration.value
+  disabling.value = true
+  errorText.value = successText.value = ''
+  try {
+    await notificationV2.updateInstance(row.id, { expectedVersion: row.version, enabled: false }, notificationV2.createIdempotencyKey(), tenant)
+    if (generation !== viewGeneration.value) return
+    successText.value = tx('渠道账号已停用。', 'Channel account disabled.')
+    await loadInstances()
+  } catch (error) {
+    if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
+      errorText.value = tx('未能确认停用结果，请刷新后检查渠道状态。', 'Refresh the list to check whether the account was disabled.')
+  } finally {
+    disabling.value = false
+  }
+}
 const columns: DataTableColumns<NotificationInstance> = [
   { title: tx('实例名称', 'Instance'), key: 'name', minWidth: 150 },
   {
@@ -817,6 +854,10 @@ const columns: DataTableColumns<NotificationInstance> = [
     render: row => {
       const plugin = plugins.value.find(item => item.id === row.pluginRegistrationId)
       if (!plugin || !plugin.enabled) return tx('插件不可用', 'Plugin unavailable')
+      if (!canEditAccounts.value)
+        return row.enabled
+          ? tx('可用', 'Available')
+          : tx('账号停用，请联系平台管理员启用', 'Account disabled. Ask a platform administrator to enable it.')
       return row.enabled ? tx('已启用', 'Enabled') : tx('已停用', 'Disabled')
     }
   },
@@ -836,7 +877,12 @@ const columns: DataTableColumns<NotificationInstance> = [
     minWidth: 240,
     render: row => (
       <NSpace>
-        {canEditAccounts.value && (
+        {canEditAccounts.value && row.enabled && unavailable(row) && (
+          <NButton size="small" disabled={disabling.value} onClick={() => disableUnavailable(row)}>
+            {tx('停用账号', 'Disable account')}
+          </NButton>
+        )}
+        {canEditAccounts.value && !unavailable(row) && (
           <NButton size="small" onClick={() => openEdit(row)}>
             {tx('配置', 'Configure')}
           </NButton>
@@ -886,6 +932,7 @@ onMounted(loadInstances)
           }}
         </div>
         <NSpace>
+          <QuickSetup v-if="!capabilities.canManageAccounts" center />
           <template v-if="canEditAccounts && !loading">
             <NButton
               v-for="plugin in plugins.filter(p => p.enabled && !instances.some(i => i.pluginRegistrationId === p.id))"
@@ -908,13 +955,26 @@ onMounted(loadInstances)
       </div>
       <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
       <NAlert v-if="successText" type="success" class="mb-12px">{{ successText }}</NAlert>
-      <NAlert v-if="!loading && !errorText && !plugins.some(plugin => plugin.enabled)" type="warning" class="mb-12px">
+      <NAlert
+        v-if="canEditAccounts && !loading && !errorText && !plugins.some(plugin => plugin.enabled)"
+        type="warning"
+        class="mb-12px"
+      >
         {{
           tx('暂无可用插件，请联系平台管理员授权。', 'No plugins available. Ask a platform administrator for access.')
         }}
       </NAlert>
+      <TenantChannelGuide
+        v-if="!canEditAccounts && !listFailed"
+        :channel="channelFilter"
+        :plugins="plugins"
+        :total="total"
+        :loading="loading"
+        @select="filterChannels"
+      />
       <NDataTable
         v-if="!listFailed"
+        remote
         :columns="columns"
         :data="instances"
         :loading="loading"

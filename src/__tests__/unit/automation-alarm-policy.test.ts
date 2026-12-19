@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { addWarningMessage, alarmHistory, editInfo } from '@/service/api/alarm-native'
+import { addWarningMessage, alarmHistory, editInfo, warningMessageList } from '@/service/api/alarm-native'
 
 const { createRule, updateRule, getRule, listAlarms, listRules } = vi.hoisted(() => ({
   createRule: vi.fn(),
@@ -28,6 +28,20 @@ describe('alarm notification selection', () => {
     getRule.mockReset()
     listAlarms.mockReset().mockResolvedValue({ alarms: [], total: 0 })
     listRules.mockReset().mockResolvedValue({ rules: [] })
+  })
+
+  it('shows native notification choices without copying native IDs into the alias field', async () => {
+    const rules = [{ notify_use_default: true }, { notify_policy_id: 'group-a', notify_revision: 3 }, {}].map(
+      alarm => ({ definition: { alarm } })
+    )
+    listRules.mockResolvedValue({ rules, total: rules.length })
+    const { data } = await warningMessageList({})
+    expect(data.list.map((row: { notification_group_name: string }) => row.notification_group_name)).toEqual([
+      '跟随租户默认策略',
+      '指定通知策略 · v3',
+      '仅记录告警'
+    ])
+    expect(data.list[1].notification_group_id).toBe('')
   })
 
   it('stores default intent instead of silently omitting notification', async () => {

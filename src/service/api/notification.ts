@@ -1,6 +1,7 @@
 import { request } from '../request'
 
 export type NotificationDefaultPolicySummary = {
+  eventType?: 'alarm' | 'direct'
   nativeGroupId: string
   aliasGroupId: string
   name: string
@@ -22,10 +23,10 @@ export type NotificationDefaultPolicyUpdate = {
 }
 
 export const getNotificationDefaultPolicy = async (signal?: AbortSignal) =>
-  request.get('/notification-default-policy', { signal, silentError: true }) as Promise<{ data: NotificationDefaultPolicyView | null; error?: unknown }>
+  request.get<NotificationDefaultPolicyView>('/notification-default-policy', { signal, silentError: true })
 
 export const putNotificationDefaultPolicy = async (body: NotificationDefaultPolicyUpdate, signal?: AbortSignal) =>
-  request.put('/notification-default-policy', body, { signal, silentError: true }) as Promise<{ data: NotificationDefaultPolicyView | null; error?: unknown }>
+  request.put<NotificationDefaultPolicyView>('/notification-default-policy', body, { signal, silentError: true })
 
 export type NativeNotificationGroupPublishRequest = {
   operation: 'publish'

@@ -13,7 +13,8 @@
  * a small edit — an edit that touches one device still shows the dialog, but the
  * dialog is a confirmation, not a wizard.
  */
-import { computed, onMounted, ref } from 'vue'
+import { useAlarmOptions } from '../modules/use-alarm-options'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
@@ -40,7 +41,6 @@ import {
   AutomationApiError,
   createRule,
   getRule,
-  listRules,
   previewRuleChange,
   setRuleEnabled,
   updateRule,
@@ -58,27 +58,44 @@ import {
   validateForm
 } from '@/utils/automation/form'
 import { firstIssueMessage, summarizeDefinition, toFormFieldErrors } from '@/utils/automation/summary'
-import AlarmRuleFields from '../modules/alarm-rule-fields.vue'
 import { newDeviceAlarm } from '@/utils/automation/device-alarm'
 import ConditionEditor from '../modules/condition-editor.vue'
 import StepEditor from '../modules/step-editor.vue'
 import SimulateDrawer from '../modules/simulate-drawer.vue'
 
+import AutomationFooter from '../modules/automation-footer.vue'
+const AlarmRuleFields = defineAsyncComponent(() => import('../modules/alarm-rule-fields.vue'))
 const route = useRoute()
 const router = useRouter()
 const dialog = useDialog()
 const message = useMessage()
 const tabStore = useTabStore()
-const props = withDefaults(defineProps<{ initialKind?: 'scene' | 'automation' }>(), { initialKind: 'automation' })
+const props = withDefaults(
+  defineProps<{
+    initialKind?: 'scene' | 'automation'
+    templateDeviceCount?: number
+    alarmTarget?: { kind?: 'automation' | 'alarm_policy'; scope: 'device' | 'template'; id: string; ruleId?: string }
+  }>(),
+  { initialKind: 'automation' }
+)
 
-const ruleId = ref(String(route.query.id ?? ''))
+const emit = defineEmits<{ close: [] }>()
+const target = props.alarmTarget
+const createKeys = new Map<string, string>()
+const ruleId = ref(target ? target.ruleId || '' : String(route.query.id ?? ''))
 const backType = ref(String(route.query.backType ?? ''))
-const deviceId = ref(String(route.query.device_id ?? ''))
-const deviceConfigId = ref(String(route.query.device_config_id ?? ''))
+const deviceId = ref(target ? (target.scope === 'device' ? target.id : '') : String(route.query.device_id ?? ''))
+const deviceConfigId = ref(
+  target ? (target.scope === 'template' ? target.id : '') : String(route.query.device_config_id ?? '')
+)
 
 const form = ref(
   emptyForm({
-    kind: route.query.kind === 'alarm_policy' ? 'alarm_policy' : props.initialKind,
+    kind: target
+      ? (target.kind ?? 'alarm_policy')
+      : route.query.kind === 'alarm_policy'
+        ? 'alarm_policy'
+        : props.initialKind,
     deviceID: deviceId.value || undefined,
     deviceConfigID: deviceConfigId.value || undefined
   })
@@ -94,12 +111,16 @@ const loading = ref(false)
 const saving = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
 const formError = ref('')
-const alarmPolicies = ref<{ label: string; value: string }[]>([])
+const { getAlarmList, alarmOptions } = useAlarmOptions()
 const simulateVisible = ref(false)
 const impact = ref<ChangePreviewResponse | null>(null)
 const impactVisible = ref(false)
 
 const alarmDraft = ref(newDeviceAlarm(deviceId.value, deviceConfigId.value))
+if (target && form.value.kind === 'alarm_policy' && !ruleId.value) {
+  alarmDraft.value.alarm!.notify_use_default = true
+  form.value.enabled = false
+}
 const alarmEditor = ref<InstanceType<typeof AlarmRuleFields> | null>(null)
 const hasLoaded = ref(!ruleId.value)
 const isEdit = computed(() => Boolean(ruleId.value))
@@ -152,16 +173,6 @@ async function loadRule() {
   }
 }
 
-async function loadAlarmPolicies() {
-  try {
-    const result = await listRules({ kind: 'alarm_policy', limit: 100 })
-    alarmPolicies.value = (result.rules ?? []).map(rule => ({ label: rule.name, value: rule.id }))
-  } catch {
-    // The alarm step falls back to a free-text id, which still works.
-    alarmPolicies.value = []
-  }
-}
-
 async function toggleEnabled(next: boolean) {
   if (!isEdit.value) {
     form.value.enabled = next
@@ -199,6 +210,7 @@ function requestAlarmEnabled(next: boolean) {
 }
 
 function goBack() {
+  if (target) return emit('close')
   if (backType.value === 'device' && deviceId.value) {
     router.replace({
       path: '/device/details',
@@ -237,9 +249,40 @@ async function persist(options: { force?: boolean; previewToken?: string } = {})
       })
       version.value = updated.version
       message.success('已保存')
+      if (target) return emit('close')
       await tabStore.removeTab(route.path)
       goBack()
     } else {
+      if (target) {
+        const { automationNative, createAutomationRequestId } = await import('@/service/api/automation-native-client')
+        const enable = form.value.enabled
+        const input = { name: form.value.name.trim(), definition, enabled: false }
+        const fingerprint = JSON.stringify(input)
+        const key = createKeys.get(fingerprint) ?? createAutomationRequestId()
+        createKeys.set(fingerprint, key)
+        const created = await createRule(input, key)
+        let bound = false
+        try {
+          await automationNative.attach(created.id, {
+            scope_type: target.scope === 'device' ? 'device' : 'device_config',
+            scope_id: target.id,
+            params: {},
+            request_id: createAutomationRequestId()
+          })
+          bound = true
+          if (enable) await setRuleEnabled(created.id, true, created.version, createAutomationRequestId())
+          message.success(enable ? '规则已保存并启用' : '已绑定告警规则，当前停用')
+        } catch (error) {
+          dialog.warning({
+            title: bound ? '规则已绑定，请核对启用状态' : '规则已保存为停用，请核对绑定',
+            content:
+              (error instanceof Error ? error.message : '操作未确认') +
+              '。请刷新核对，若未绑定可选择已有规则重新绑定，无需新建。',
+            positiveText: '知道了'
+          })
+        }
+        return emit('close')
+      }
       const created = await createRule({
         name: form.value.name,
         definition,
@@ -258,7 +301,8 @@ async function persist(options: { force?: boolean; previewToken?: string } = {})
       router.replace({ path: '/automation/rule-edit', query: { id: created.id } })
     }
   } catch (error) {
-    handleSaveError(error as AutomationApiError, options)
+    if (!target || error instanceof AutomationApiError) handleSaveError(error as AutomationApiError, options)
+    else formError.value = error instanceof Error ? error.message : '保存失败，请核对后重试'
   } finally {
     saving.value = false
   }
@@ -323,7 +367,8 @@ async function save() {
 
   if (!hasLoaded.value) return
   if (isAlarm.value) {
-    const issue = alarmEditor.value?.validation()
+    if (!alarmEditor.value) return
+    const issue = alarmEditor.value.validation()
     if (issue) {
       formError.value = issue
       return
@@ -358,6 +403,16 @@ async function save() {
   }
 
   if (!isEdit.value) {
+    if (isAlarm.value && form.value.enabled && target?.scope === 'template') {
+      dialog.warning({
+        title: '保存并启用模板告警？',
+        content: `当前模板关联 ${props.templateDeviceCount ?? '未知数量的'} 台设备，符合条件的设备都可能触发告警和通知。`,
+        positiveText: '保存并启用',
+        negativeText: '取消',
+        onPositiveClick: () => persist()
+      })
+      return
+    }
     await persist()
     return
   }
@@ -403,13 +458,18 @@ async function confirmImpact() {
 
 onMounted(() => {
   if (isEdit.value) loadRule()
-  if (!isAlarm.value) loadAlarmPolicies()
+  if (!isAlarm.value) void getAlarmList('')
 })
 </script>
 
 <template>
   <div class="rule-edit">
-    <NCard :bordered="false" :title="isAlarm || !hasLoaded ? undefined : isEdit ? '编辑规则' : '新建规则'">
+    <NCard
+      :bordered="false"
+      :title="
+        !hasLoaded ? undefined : isAlarm ? (isEdit ? '编辑告警规则' : '新建告警规则') : isEdit ? '编辑规则' : '新建规则'
+      "
+    >
       <NAlert
         v-if="formError && (!hasLoaded || !isAlarm)"
         type="error"
@@ -422,6 +482,7 @@ onMounted(() => {
       </NAlert>
 
       <div v-if="!hasLoaded">
+        <NButton v-if="target" @click="goBack">取消</NButton>
         <NButton v-if="!loading" @click="loadRule">重新读取规则</NButton>
         <span v-else>正在读取规则…</span>
       </div>
@@ -431,9 +492,7 @@ onMounted(() => {
         v-model="alarmDraft"
         v-model:name="form.name"
         :locked="deviceLocked"
-        :enabled="form.enabled"
         :editing="isEdit"
-        @enabled="requestAlarmEnabled"
       />
       <NForm v-else label-placement="left" label-width="90" size="small">
         <NFlex>
@@ -445,7 +504,7 @@ onMounted(() => {
             <NSelect
               v-model:value="form.kind"
               :options="kindOptions"
-              :disabled="isEdit"
+              :disabled="isEdit || !!target"
               @update:value="(value: RuleKind) => (form.kind = value)"
             />
           </NFormItem>
@@ -499,7 +558,7 @@ onMounted(() => {
             :field-errors="fieldErrors"
             path-prefix="definition.steps"
             :allow-scene="form.kind === 'scene'"
-            :alarm-policy-options="alarmPolicies"
+            :alarm-policy-options="alarmOptions"
           />
         </NFormItem>
 
@@ -638,20 +697,30 @@ onMounted(() => {
         <span class="summary__text">{{ summary }}</span>
       </div>
 
-      <NFlex
-        v-if="hasLoaded"
-        :justify="isAlarm ? 'end' : 'center'"
-        :size="12"
-        class="mt-4"
-        :class="{ 'alarm-actions': isAlarm }"
+      <AutomationFooter
+        v-if="isAlarm && hasLoaded"
+        :enabled="form.enabled"
+        :editing="isEdit"
+        subject="告警规则"
+        :saving="saving"
+        :save-label="target?.scope === 'device' && !isEdit ? '保存并绑定' : '保存规则'"
+        @enabled="requestAlarmEnabled"
+        @save="save"
       >
-        <span v-if="isAlarm && formError" role="alert" class="alarm-action-error">{{ formError }}</span>
-        <NButton v-if="isAlarm" @click="goBack">取消</NButton>
-        <NButton v-if="!isAlarm || isEdit" :disabled="!isEdit" @click="simulateVisible = true">
-          {{ isAlarm ? '试运行' : '试运行（不会真的执行）' }}
-        </NButton>
-        <NButton type="primary" :loading="saving" @click="save">{{ isAlarm ? '保存规则' : '保存' }}</NButton>
-        <NButton v-if="!isAlarm" quaternary @click="goBack">返回</NButton>
+        <template #error>
+          <span v-if="formError" role="alert" class="alarm-action-error">{{ formError }}</span>
+        </template>
+        <NFlex v-if="isEdit" align="center">
+          启用
+          <NSwitch :value="form.enabled" @update:value="requestAlarmEnabled" />
+        </NFlex>
+        <NButton :disabled="saving" @click="goBack">取消</NButton>
+        <NButton v-if="isEdit" @click="simulateVisible = true">试运行</NButton>
+      </AutomationFooter>
+      <NFlex v-else-if="hasLoaded" justify="center" :size="12" class="mt-4">
+        <NButton :disabled="!isEdit" @click="simulateVisible = true">试运行（不会真的执行）</NButton>
+        <NButton type="primary" :loading="saving" @click="save">保存</NButton>
+        <NButton quaternary @click="goBack">返回</NButton>
       </NFlex>
     </NCard>
 
@@ -700,17 +769,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.alarm-actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
-  box-sizing: border-box;
-  max-width: 1080px;
-  margin-inline: auto;
-  padding: 10px 0 max(10px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--n-border-color);
-  background: var(--n-color);
-}
 .alarm-action-error {
   align-self: center;
   margin-inline-end: auto;
@@ -720,12 +778,6 @@ onMounted(() => {
   .alarm-action-error {
     flex-basis: 100%;
   }
-}
-.rule-edit :deep(.alarm-editor section:last-child) {
-  border-bottom: 0;
-}
-.rule-edit :deep(.alarm-editor :is(input, button, [tabindex])) {
-  scroll-margin-bottom: 70px;
 }
 .group {
   padding: 10px 12px;

@@ -1,3 +1,4 @@
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
@@ -26,27 +27,10 @@ const SlotStub = defineComponent({
     return () => h('div', slots.default?.())
   }
 })
-const TabPaneStub = defineComponent({
-  props: ['tab'],
-  setup(props, { slots }) {
-    return () => h('section', [h('div', props.tab), slots.default?.()])
-  }
-})
 const ButtonStub = defineComponent({
   emits: ['click'],
   setup(_, { slots, emit, attrs }) {
     return () => h('button', { ...attrs, onClick: (event: Event) => emit('click', event) }, slots.default?.())
-  }
-})
-const TabsStub = defineComponent({
-  props: ['value'],
-  emits: ['update:value'],
-  setup(_, { slots, emit }) {
-    return () =>
-      h('div', [
-        h('button', { onClick: () => emit('update:value', 'legacy') }, 'Open legacy history'),
-        slots.default?.()
-      ])
   }
 })
 const DataTableStub = defineComponent({
@@ -81,11 +65,12 @@ describe('legacy notification record page status boundary', () => {
         total: 1
       }
     })
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', alias: '/alarm/notification-record', component: SlotStub }] })
+    await router.push('/')
     const wrapper = mount(NotificationRecord, {
       global: {
+        plugins: [router],
         stubs: {
-          NTabs: TabsStub,
-          NTabPane: TabPaneStub,
           NButton: ButtonStub,
           NDataTable: DataTableStub,
           NAlert: SlotStub,
@@ -93,20 +78,26 @@ describe('legacy notification record page status boundary', () => {
           NEmpty: SlotStub,
           NDatePicker: SlotStub,
           NInput: SlotStub,
-          NSelect: TabsStub,
+          NSelect: SlotStub,
           NModal: SlotStub,
           NotificationDeliveries: true
         }
       }
     })
-    await wrapper.find('button').trigger('click')
+    expect(wrapper.text()).not.toContain('Record source')
+    expect(wrapper.findComponent({ name: 'NotificationDeliveries' }).exists()).toBe(true)
+    expect(getHistoryMock).not.toHaveBeenCalled()
+    await router.push('/?tab=legacy')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Record source')
+    expect(wrapper.text()).toContain('Historical records')
     expect(getHistoryMock).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('SUCCESS/FAILURE are stored historical values, not delivery receipts.')
     expect(wrapper.text()).toContain('SUCCESS')
     expect(wrapper.text()).not.toContain('Delivered')
+    await router.push('/')
+    expect(wrapper.text()).not.toContain('Historical records')
+    expect(wrapper.findComponent({ name: 'NotificationDeliveries' }).exists()).toBe(true)
     wrapper.unmount()
   })
 })

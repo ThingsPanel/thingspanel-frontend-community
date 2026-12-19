@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch, onBeforeUpdate, computed } from 'vue'
+import ConditionGroups from '../../modules/condition-groups.vue'
+import ConditionRow from '../../modules/condition-row.vue'
 import { useRoute } from 'vue-router'
 import { NButton, NFlex, useMessage } from 'naive-ui'
 import type { FormInst } from 'naive-ui'
@@ -26,7 +28,7 @@ const { locale } = useI18n()
 
 const premiseFormRef = ref<FormInst | null>(null)
 const premiseForm = ref({
-  ifGroups: [] as any
+  ifGroups: [] as any[][]
 })
 // 场景表单规则
 const premiseFormRules = ref({
@@ -295,10 +297,15 @@ const loadTriggerParamOptions = async (ifItem: any) => {
         // (Processing logic copied from actionParamShow)
         res.data.map((item: any) => {
           item.value = item.data_source_type
-          item.label = `${item.data_source_type}${item.label ? `(${item.label})` : ''}`
+          const groupName = item.value === 'telemetry' ? $t('device_template.telemetry') : item.data_source_type
+          item.label = `${groupName}${item.label ? `(${item.label})` : ''}`
+          const labels = item.options.map((option: any) => option.label)
           item.options.map((subItem: any) => {
             subItem.value = `${item.value}/${subItem.key}`
-            subItem.label = `${subItem.key}${subItem.label ? `(${subItem.label})` : ''}`
+            const label = subItem.label
+            subItem.label = label && labels.indexOf(label) !== labels.lastIndexOf(label)
+              ? `${label} (${subItem.key})`
+              : label || subItem.key
           })
         })
         ifItem.triggerParamOptions = res.data // Assign processed data
@@ -568,9 +575,13 @@ const createEventParamCondition = () => ({
   maxValue: null
 })
 
-const triggerEnumOptions = (ifItem: any) => {
+const triggerField = (ifItem: any) => {
   const group = ifItem.triggerParamOptions?.find((item: any) => item.data_source_type === ifItem.trigger_param_type)
-  const field = group?.options.find((item: any) => item.key === ifItem.trigger_param)
+  return group?.options.find((item: any) => item.key === ifItem.trigger_param)
+}
+
+const triggerEnumOptions = (ifItem: any) => {
+  const field = triggerField(ifItem)
   return (field?.enum || []).map((item: any) => ({ label: item.description, value: String(item.value) }))
 }
 
@@ -779,6 +790,9 @@ const premiseFormRefReturn = () => {
 }
 
 defineExpose({
+  triggerField,
+  determineOptions,
+  deviceOptions,
   ifGroupsData,
   premiseFormRefReturn
 })
@@ -833,7 +847,15 @@ const normalizeIfItemForEcho = (ifItem: any) => {
     ifItem.trigger_param_type &&
     ifItem.trigger_param
   ) {
-    ifItem.trigger_param_key = `${ifItem.trigger_param_type}/${ifItem.trigger_param}`
+    // Native rules return ON-LINE/OFF-LINE. Keep the stored value intact and
+    // select the localized option by its canonical key.
+    const statusOption =
+      ifItem.trigger_param_type === 'status'
+        ? statusData.value.options.find(
+            option => option.key.toUpperCase() === String(ifItem.trigger_param).toUpperCase()
+          )
+        : undefined
+    ifItem.trigger_param_key = statusOption?.value ?? `${ifItem.trigger_param_type}/${ifItem.trigger_param}`
   }
 }
 
@@ -919,12 +941,9 @@ watch(locale, () => {
       :show-feedback="false"
       @keydown.enter="onKeydownEnter"
     >
-      {{ $t('generate.condition-trigger') }}
-      <NFlex v-for="(ifGroupItem, ifGroupIndex) in premiseForm.ifGroups" :key="ifGroupIndex" class="w-100%">
-        <NCard class="mb-2 w-[calc(100%-78px)]">
-          <NFlex v-for="(ifItem, ifIndex) in ifGroupItem" :key="ifIndex" class="ifGroupItem-class mb-2 w-100%">
-            <NFlex class="flex-1" align="center">
-              <NTag v-if="ifIndex !== 0" type="success" class="tag-class" size="small">{{ $t('generate.and') }}</NTag>
+      <ConditionGroups :groups="premiseForm.ifGroups" @add="addIfGroupsSubItem" @remove="deleteIfGroupsSubItem"
+        @add-group="addIfGroupItem(null)" @remove-group="deleteIfGroupsItem"
+        v-slot="{item:ifItem,index:ifIndex,group:ifGroupIndex}">
               <!-- 选项1条件类型下拉-->
               <NFormItem
                 :show-label="false"
@@ -1039,85 +1058,22 @@ watch(locale, () => {
                 </template>
                 <template v-if="ifItem.trigger_source">
                   <!--            设备条件下->单个设备/单类设备->设备ID/设备类ID->选择设备状态-->
-                  <NFormItem
-                    :show-label="false"
-                    :path="`ifGroups[${ifGroupIndex}][${ifIndex}].trigger_param`"
-                    :rule="premiseFormRules.trigger_param"
-                    class="max-w-40 w-full"
-                  >
-                    <NCascader
-                      v-model:value="ifItem.trigger_param_key"
-                      :placeholder="$t('common.select')"
-                      :options="ifItem.triggerParamOptions"
-                      check-strategy="child"
-                      children-field="options"
-                      size="small"
-                      @update:show="data => actionParamShow(ifItem, data)"
-                      @update:value="(value, option, pathValues) => triggerParamChange(ifItem, pathValues)"
-                    />
-                  </NFormItem>
-                  <template
-                    v-if="ifItem.trigger_param_type === 'telemetry' || ifItem.trigger_param_type === 'attributes'"
-                  >
-                    <!--          设备条件下->单个设备/单类设备>-设备ID/选择设备类ID>触发消息标识符是遥测/属性->选择操作符 --->
-                    <NFormItem
-                      :show-label="false"
-                      :path="`ifGroups[${ifGroupIndex}][${ifIndex}].trigger_operator`"
-                      :rule="premiseFormRules.trigger_operator"
-                      class="max-w-35 w-full"
-                    >
-                      <NSelect v-model:value="ifItem.trigger_operator" :options="determineOptions" />
-                    </NFormItem>
-                    <template v-if="ifItem.trigger_operator === 'in'">
-                      <!--          设备条件下->单个设备/单类设备>-设备ID/选择设备类ID>触发消息标识符是遥测->操作符是in(包含在)->输入范围值 --->
-                      <NFormItem
-                        :show-label="false"
-                        :path="`ifGroups[${ifGroupIndex}][${ifIndex}].trigger_value`"
-                        :rule="premiseFormRules.trigger_value"
-                        class="max-w-50 w-full"
-                      >
-                        <NInput
-                          v-model:value="ifItem.trigger_value"
-                          :placeholder="$t('generate.separated-by-commas')"
-                        />
-                      </NFormItem>
-                    </template>
-                    <template v-else-if="ifItem.trigger_operator == 'between'">
-                      <!--          设备条件下->单个设备/单类设备>-设备ID/选择设备类ID>触发消息标识符是遥测->操作符是between(介于)->输入最大/最小值 --->
-                      <NFormItem
-                        :show-label="false"
-                        :path="`ifGroups[${ifGroupIndex}][${ifIndex}].minValue`"
-                        :rule="premiseFormRules.minValue"
-                        class="max-w-35 w-full"
-                      >
-                        <NInput v-model:value="ifItem.minValue" :placeholder="$t('generate.min-value')" />
-                      </NFormItem>
-                      <NFormItem
-                        :show-label="false"
-                        :path="`ifGroups[${ifGroupIndex}][${ifIndex}].maxValue`"
-                        :rule="premiseFormRules.maxValue"
-                        class="max-w-30 w-full"
-                      >
-                        <NInput v-model:value="ifItem.maxValue" :placeholder="$t('generate.max-value')" />
-                      </NFormItem>
-                    </template>
-                    <template v-else>
-                      <!--          设备条件下->单个设备/单类设备>-设备ID/选择设备类ID>触发消息标识符是遥测->操作符是除以上外->输入目标值 --->
-                      <NFormItem
-                        :show-label="false"
-                        :path="`ifGroups[${ifGroupIndex}][${ifIndex}].trigger_value`"
-                        :rule="premiseFormRules.trigger_value"
-                        class="max-w-40 w-full"
-                      >
-                        <NSelect
-                          v-if="triggerEnumOptions(ifItem).length"
-                          v-model:value="ifItem.trigger_value"
-                          :options="triggerEnumOptions(ifItem)"
-                        />
-                        <NInput v-else v-model:value="ifItem.trigger_value" :placeholder="$t('generate.value')" />
-                      </NFormItem>
-                    </template>
-                  </template>
+                  <ConditionRow
+                    v-model:metric="ifItem.trigger_param_key"
+                    v-model:operator="ifItem.trigger_operator"
+                    v-model:value="ifItem.trigger_value"
+                    v-model:min="ifItem.minValue"
+                    v-model:max="ifItem.maxValue"
+                    :path="`ifGroups[${ifGroupIndex}][${ifIndex}]`"
+                    :rules="premiseFormRules"
+                    :metrics="ifItem.triggerParamOptions"
+                    :operators="determineOptions"
+                    :choices="triggerEnumOptions(ifItem)"
+                    :unit="triggerField(ifItem)?.unit"
+                    :compare="ifItem.trigger_param_type === 'telemetry' || ifItem.trigger_param_type === 'attributes'"
+                    @show="actionParamShow(ifItem, $event)"
+                    @select="triggerParamChange(ifItem, $event)"
+                  />
                   <!--                  <template v-if="ifItem.trigger_param_type === 'attributes'">-->
                   <!--                    &lt;!&ndash;          设备条件下->单个设备/单类设备>-设备ID/选择设备类ID>触发消息标识符是属性->输入参数 -&ndash;&gt;-->
                   <!--                    <NFormItem-->
@@ -1563,52 +1519,13 @@ watch(locale, () => {
                   <NSelect v-model:value="ifItem.weatherValue" :options="weatherOptions" />
                 </NFormItem>
               </NFlex>
-            </NFlex>
-            <NFlex class="w-100px">
-              <NButton
-                v-if="ifIndex === 0"
-                type="primary"
-                class="absolute right-0"
-                @click="addIfGroupsSubItem(ifGroupIndex)"
-              >
-                {{ $t('generate.add-condition') }}
-              </NButton>
-              <NButton
-                v-if="ifIndex !== 0"
-                type="error"
-                class="absolute right-0"
-                @click="deleteIfGroupsSubItem(ifGroupIndex, ifIndex)"
-              >
-                {{ $t('generate.delete-condition') }}
-              </NButton>
-            </NFlex>
-          </NFlex>
-        </NCard>
-        <NButton v-if="ifGroupIndex > 0" type="error" class="relative" @click="deleteIfGroupsItem(ifGroupIndex)">
-          {{ $t('generate.delete-group') }}
-        </NButton>
-      </NFlex>
+      </ConditionGroups>
     </NForm>
-    <NButton type="primary" class="w-30" @click="addIfGroupItem(null)">{{ $t('generate.add-group') }}</NButton>
   </NFlex>
 </template>
-
 <style scoped>
-.ifGroupItem-class {
-  position: relative;
-
-  .tag-class {
-    position: absolute;
-    top: 5px;
-  }
-}
-
 .refresh-class {
   font-size: 24px;
-}
-
-:deep(.n-card__content) {
-  padding: 10px 10px 4px 10px !important;
 }
 
 .weekChoseValue-box {

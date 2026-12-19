@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import ConditionGroups from './condition-groups.vue'
+import ConditionRow from './condition-row.vue'
+import { $t } from '@/locales'
 import { computed } from 'vue'
-import { NButton, NSelect, NInput, NFlex } from 'naive-ui'
+import { NSelect, NInput, NFlex } from 'naive-ui'
 import type { Condition, Trigger } from '@/service/api/automation-rules'
 import type { ModelField } from '@/service/api/thingmodel-native-transport'
 import { newAlarmCondition } from '@/utils/automation/device-alarm'
@@ -8,34 +11,66 @@ const props = defineProps<{
   trigger: Trigger
   fields: ModelField[]
   title: string
+  scopeText?: string
+  templateScope?: boolean
   deviceNames: Record<string, string>
 }>()
-const expanded = defineModel<boolean>('expanded', { default: false })
 const kinds = { TELEMETRY: '遥测', ATTRIBUTE: '属性', EVENT: '事件', COMMAND: '命令' }
 const options = computed(() => [
   ...props.fields
-    .filter(f => f.kind !== 'COMMAND')
-    .map(f => ({
+    .filter((f) => f.kind !== 'COMMAND')
+    .map((f) => ({
       label: f.nameI18n.default + ' · ' + kinds[f.kind],
       value: f.kind.toLowerCase() + '/' + f.identifier,
       field: f
     })),
   { label: '在线状态', value: 'status/online', field: undefined }
 ])
-const operators: Record<string, string> = {
-  '>': '高于',
-  '<': '低于',
-  '>=': '不低于',
-  '<=': '不高于',
-  '=': '等于',
-  '!=': '不等于',
-  exists: '存在',
-  between: '介于',
-  in: '属于'
+const operators = computed<Record<string, string>>(() => ({
+  '=': $t('common.equal'),
+  '!=': $t('common.unequal'),
+  '>': $t('common.pass'),
+  '<': $t('common.under'),
+  '>=': $t('common.greaterOrEqual'),
+  '<=': $t('common.lessOrEqual'),
+  between: $t('common.between'),
+  in: $t('common.includeList'),
+  exists: '存在'
+}))
+const groups = computed(() =>
+  Object.entries({ ...kinds, STATUS: '状态' })
+    .map(([kind, label]) => ({
+      label,
+      value: kind,
+      options: options.value
+        .filter((o) => o.value.startsWith(kind.toLowerCase() + '/'))
+        .map((o) => ({ label: o.field?.nameI18n.default || o.label, value: o.value }))
+    }))
+    .filter((g) => g.options.length)
+)
+function metrics(c: Condition) {
+  const value = metric(c)
+  return value && !options.value.some((o) => o.value === value)
+    ? [...groups.value, { label: '原指标 · ' + c.key, value, disabled: true }]
+    : groups.value
+}
+// Keep partially typed exponents and signs independent of the separator.
+const drafts = new WeakMap<Condition, string[]>()
+function bounds(c: Condition) {
+  const draft = drafts.get(c)
+  if (draft && draft.join('-') === c.value) return draft
+  const match = /^([+-]?[\d.]*(?:[eE][+-]?\d+)?)-(.*)$/.exec(c.value)
+  return match ? [match[1], match[2]] : [c.value, '']
+}
+function setBound(c: Condition, index: number, v: string | null | undefined) {
+  const pair = bounds(c)
+  pair[index] = v ?? ''
+  drafts.set(c, pair)
+  c.value = pair.every((v) => !v) ? '' : pair.join('-')
 }
 const metric = (c: Condition) => (c.key ? c.signal + '/' + c.key : null)
 function field(c: Condition) {
-  return options.value.find(o => o.value === metric(c))?.field
+  return options.value.find((o) => o.value === metric(c))?.field
 }
 function valueOptions(c: Condition) {
   if (c.operator === 'exists')
@@ -54,11 +89,12 @@ function valueOptions(c: Condition) {
       { label: '开启', value: 'true' },
       { label: '关闭', value: 'false' }
     ]
-  if (t?.kind === 'ENUM') return t.enumValues.map(e => ({ label: e.label.default, value: String(e.code) }))
+  if (t?.kind === 'ENUM') return t.enumValues.map((e) => ({ label: e.label.default, value: String(e.code) }))
   return []
 }
 function choose(c: Condition, value: string) {
-  const picked = options.value.find(o => o.value === value)
+  drafts.delete(c)
+  const picked = options.value.find((o) => o.value === value)
   if (!picked) return
   const f = picked.field
   c.signal = f ? (f.kind.toLowerCase() as Condition['signal']) : 'status'
@@ -71,6 +107,7 @@ function choose(c: Condition, value: string) {
 }
 function changeOperator(c: Condition, next: Condition['operator']) {
   if (next === c.operator) return
+  drafts.delete(c)
   if (next === 'exists') c.value = 'true'
   else if (c.operator === 'exists' || ['between', 'in'].includes(next) || ['between', 'in'].includes(c.operator))
     c.value = ''
@@ -83,8 +120,11 @@ function opOptions(c: Condition) {
       ? ['exists']
       : c.signal === 'status' || (type && ['STRING', 'BOOL', 'ENUM'].includes(type))
         ? ['=', '!=']
-        : Object.keys(operators)
-  return [...new Set([...keys, c.operator])].map(value => ({ value, label: operators[value] || value }))
+        : Object.keys(operators.value)
+  return [...new Set([...keys, c.operator])].map((value) => ({ value, label: operators.value[value] || value }))
+}
+function sourceName(c: Condition) {
+  return c.source === 'device' ? props.deviceNames[c.device_id || ''] || '指定设备' : props.scopeText
 }
 const durations = [
   { label: '立即', value: '0s' },
@@ -94,101 +134,65 @@ const durations = [
 ]
 </script>
 <template>
-  <div class="block">
-    <div v-for="(group, g) in trigger.groups" :key="g" class="group">
-      <small v-if="trigger.groups.length > 1">{{ g ? '或 · ' : '' }}条件组 {{ g + 1 }}</small>
-      <div v-for="(c, i) in group.conditions" :key="i" class="condition">
-        <span class="caption">{{ i ? '并且' : title }}</span>
-        <div>
-          <small v-if="c.source === 'device'">{{ deviceNames[c.device_id || ''] || '指定设备' }}</small>
-          <NSelect
-            :value="metric(c)"
-            :options="options"
-            :fallback-option="() => ({ label: '原指标 · ' + c.key, value: metric(c) || c.key })"
-            placeholder="选择指标或事件"
-            filterable
-            @update:value="v => choose(c, v)"
-          />
-        </div>
-        <NSelect :value="c.operator" :options="opOptions(c)" @update:value="op => changeOperator(c, op)" />
-        <NSelect
-          v-if="valueOptions(c).length"
-          :value="c.value || null"
-          :options="valueOptions(c)"
-          placeholder="选择状态"
-          @update:value="value => (c.value = value)"
-        />
-        <NInput
-          v-else
-          v-model:value="c.value"
-          :placeholder="
-            c.operator === 'between' ? '范围，如 20-35' : c.operator === 'in' ? '多个值用英文逗号分隔' : '比较值'
-          "
+  <NFlex vertical class="w-100%" :aria-label="title">
+    <ConditionGroups
+      :recovery="title === '恢复'"
+      :groups="trigger.groups.map((group) => group.conditions)"
+      @add="(g) => trigger.groups[g].conditions.push(newAlarmCondition())"
+      @remove="(g, i) => trigger.groups[g].conditions.splice(i, 1)"
+      @add-group="trigger.groups.push({ conditions: [newAlarmCondition()] })"
+      @remove-group="(g) => trigger.groups.splice(g, 1)"
+      v-slot="{ item: c }"
+    >
+      <span class="source ml-10 max-w-25 w-full">{{ $t('common.deviceConditions') }}</span>
+      <NFlex class="flex-1">
+        <span class="source max-w-25 w-full">
+          {{ templateScope && c.source !== 'device' ? $t('common.singleClassDevice') : $t('common.singleDevice') }}
+        </span>
+        <span class="source max-w-40 w-full" :title="sourceName(c)">{{ sourceName(c) }}</span>
+        <ConditionRow
+          :metric="metric(c)"
+          :metrics="metrics(c)"
+          compare
+          :operator="c.operator"
+          :operators="opOptions(c)"
+          :choices="valueOptions(c)"
+          :value="c.value"
+          :unit="c.unit || field(c)?.unit || undefined"
+          :min="bounds(c)[0]"
+          :max="bounds(c)[1]"
+          @update:metric="(v) => v && choose(c, v)"
+          @update:operator="(v) => v && changeOperator(c, v)"
+          @update:value="(v) => (c.value = v ?? '')"
+          @update:min="(v) => setBound(c, 0, v)"
+          @update:max="(v) => setBound(c, 1, v)"
         >
-          <template v-if="c.unit || field(c)?.unit" #suffix>{{ c.unit || field(c)?.unit }}</template>
-        </NInput>
-        <NButton
-          v-if="group.conditions.length > 1 || trigger.groups.length > 1"
-          text
-          @click="group.conditions.length > 1 ? group.conditions.splice(i, 1) : trigger.groups.splice(g, 1)"
-        >
-          移除
-        </NButton>
-      </div>
-      <NButton
-        v-if="expanded || trigger.groups.length > 1 || group.conditions.length > 1"
-        size="small"
-        text
-        @click="group.conditions.push(newAlarmCondition())"
-      >
-        ＋ 并且满足
-      </NButton>
-    </div>
-    <NFlex align="center" :size="14" class="controls">
+          <template #after>
+            <NInput
+              v-if="!fields.length && c.signal === 'telemetry'"
+              v-model:value="c.key"
+              placeholder="遥测标识，如 level"
+            />
+          </template>
+        </ConditionRow>
+      </NFlex>
+    </ConditionGroups>
+    <NFlex align="center">
       <span>持续时间</span>
       <NSelect v-model:value="trigger.for" filterable tag :options="durations" style="width: 145px" />
-      <NButton v-if="!expanded" text type="primary" @click="expanded = true">更多条件</NButton>
-      <NButton v-else text type="primary" @click="trigger.groups.push({ conditions: [newAlarmCondition()] })">
-        ＋ 或者满足
-      </NButton>
     </NFlex>
-  </div>
+  </NFlex>
 </template>
+
 <style scoped>
-.block {
-  padding: 8px 0;
-}
-.condition {
-  display: grid;
-  grid-template-columns: 48px minmax(140px, 2fr) minmax(100px, 1fr) minmax(120px, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-.caption {
-  font-weight: 600;
-}
-.controls,
-small {
-  font-size: 13px;
-  color: var(--text-color-2);
-}
-.controls {
-  padding-left: 58px;
-}
-.group + .group {
-  margin-top: 12px;
-}
-@media (max-width: 750px) {
-  .condition {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .caption,
-  .caption + div {
-    grid-column: 1 / -1;
-  }
-  .controls {
-    padding: 0;
-  }
+.source {
+  line-height: 26px;
+  padding-inline: 10px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 3px;
+  background: var(--body-color);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

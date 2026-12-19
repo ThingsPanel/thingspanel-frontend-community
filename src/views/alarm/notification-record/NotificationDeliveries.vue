@@ -1,6 +1,8 @@
 <script setup lang="tsx">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
+import { RouterLink } from 'vue-router'
 import { NButton } from 'naive-ui'
 import type { DataTableColumns, SelectOption } from 'naive-ui'
 import { useAuthStore } from '@/store/modules/auth'
@@ -14,6 +16,37 @@ import {
 } from '@/service/api/notification-v2'
 import type * as NotificationV2 from '@/service/api/notification-v2.types'
 import { describeDeliveryStatus, describeIntakeStatus } from './workflow'
+
+import { listNotificationFailures, type NotificationFailure } from '@/service/api/automation-rules'
+
+const failures = ref<NotificationFailure[]>([])
+const failureTotal = ref<number | null>(null)
+const failurePage = ref(1)
+const failureError = ref(false)
+let failureGeneration = 0
+
+function resetFailures() {
+  failureGeneration++
+  failures.value = []
+  failureTotal.value = null
+  failurePage.value = 1
+  failureError.value = false
+}
+
+async function loadFailures(page: number) {
+  const generation = ++failureGeneration
+  try {
+    const result = await listNotificationFailures((page - 1) * 10)
+    if (generation !== failureGeneration) return
+    failures.value = result.items
+    failureTotal.value = result.total
+    failurePage.value = page
+  } catch (error) {
+    if (generation !== failureGeneration) return
+    resetFailures()
+    failureError.value = (error as { detail?: { code?: string } })?.detail?.code !== 'native_engine_disabled'
+  }
+}
 
 const auth = useAuthStore()
 const notificationApiConfigured = Boolean(import.meta.env.VITE_NOTIFICATION_API_BASE_URL)
@@ -70,6 +103,7 @@ function clearPoll() {
 }
 
 function clearSession() {
+  resetFailures()
   clearPoll()
   listController.value?.abort()
   requestController.value?.abort()
@@ -150,6 +184,7 @@ async function loadDeliveries() {
 }
 
 async function loadRequests() {
+  resetFailures()
   const generation = ++requestGeneration.value
   requestController.value?.abort()
   const controller = new AbortController()
@@ -172,6 +207,7 @@ async function loadRequests() {
     if (generation !== requestGeneration.value) return
     requests.value = response.data.items
     requestTotal.value = response.data.total
+    void loadFailures(1)
   } catch (error) {
     if (
       generation !== requestGeneration.value ||
@@ -316,7 +352,7 @@ const statusLabel = (row: NotificationV2.DeliveryView) => describeDeliveryStatus
 const dateText = (value: string) => new Date(value).toLocaleString()
 const sourceOptions = computed<SelectOption[]>(() => [
   { label: tx('告警', 'Alarm'), value: 'alarm' },
-  { label: tx('自动化', 'Automation'), value: 'automation' },
+  { label: tx('场景联动', 'Automation'), value: 'automation' },
   { label: tx('手动发送', 'Manual send'), value: 'manual' },
   { label: tx('测试', 'Test'), value: 'test' }
 ])
@@ -326,25 +362,48 @@ const intakeOptions = computed(() => [
   { label: tx('待处理', 'Needs attention'), value: 'blocked' }
 ])
 const intakeLabel = (row: NotificationV2.NotificationView) => describeIntakeStatus(row.intakeStatus)
+const heading = ref<HTMLElement>()
+const { width: availableWidth } = useElementSize(heading)
+const compact = computed(() => availableWidth.value > 0 && availableWidth.value < 980)
 const requestColumns: DataTableColumns<NotificationV2.NotificationView> = [
   { title: tx('接收时间', 'Received'), key: 'createdAt', minWidth: 170, render: row => dateText(row.createdAt) },
   {
     title: tx('业务来源', 'Source'),
     key: 'source',
-    minWidth: 180,
+    minWidth: 130,
+    ellipsis: { tooltip: true },
     render: row => `${sourceLabel(row.source.type)} · ${row.source.id}`
   },
   {
     title: tx('处理状态', 'Intake status'),
     key: 'intakeStatus',
-    minWidth: 220,
+    minWidth: 120,
     render: row => (isZh.value ? intakeLabel(row).zh : intakeLabel(row).en)
   },
-  { title: tx('投递数', 'Deliveries'), key: 'deliveries', width: 110, render: row => row.deliveries.length },
+  {
+    title: tx('策略与版本', 'Policy and version'),
+    key: 'policyId',
+    minWidth: 130,
+    ellipsis: { tooltip: true },
+    render: row => (row.policyId ? `${row.policyId} · v${row.policyRevision || '?'}` : '—')
+  },
+  {
+    title: tx('本次动作', 'Action'),
+    key: 'actionId',
+    minWidth: 120,
+    ellipsis: { tooltip: true },
+    render: row => (
+      <RouterLink to={{ path: '/alarm/notification-record', query: { requestId: row.id } }}>
+        {row.actionId || tx('逐目标明细', 'Targets')}
+      </RouterLink>
+    )
+  },
+  { title: tx('投递数', 'Deliveries'), key: 'deliveries', width: 85, render: row => row.deliveries.length },
   {
     title: tx('详情', 'Details'),
     key: 'details',
-    width: 100,
+    width: 78,
+    fixed: 'right',
     render: row => (
       <NButton text type="primary" onClick={() => openNotification(row)}>
         {tx('查看', 'View')}
@@ -352,6 +411,9 @@ const requestColumns: DataTableColumns<NotificationV2.NotificationView> = [
     )
   }
 ]
+const visibleRequests = computed(() =>
+  compact.value ? requestColumns.filter(c => !('key' in c) || (c.key !== 'actionId' && c.key !== 'policyId')) : requestColumns
+)
 const columns: DataTableColumns<NotificationV2.DeliveryView> = [
   { title: tx('时间', 'Created'), key: 'createdAt', minWidth: 170, render: row => dateText(row.createdAt) },
   {
@@ -402,7 +464,7 @@ onMounted(() => {
 
 <template>
   <NCard class="notification-record-panel" :bordered="false">
-    <div class="record-heading">
+    <div ref="heading" class="record-heading">
       <div>
         <div class="record-title">{{ tx('发送记录', 'Send records') }}</div>
         <div class="record-description">
@@ -410,6 +472,30 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <NAlert v-if="failureError" type="warning" class="mb-12px">无法读取自动化交接失败记录，请刷新重试。</NAlert>
+    <details v-else-if="failureTotal" class="handoff">
+      <summary>
+        <strong>{{ tx('未提交到通知中心', 'Not submitted to the notification center') }}</strong>
+        <span>{{ tx('全部时间', 'All time') }} · {{ failureTotal }} {{ tx('条', 'records') }}</span>
+        <span class="handoff-action">{{ tx('查看原因', 'Details') }}</span>
+      </summary>
+      <div class="handoff-body">
+        <p>{{ tx('这些通知在自动化环节提交失败，不计入下方发送记录。', 'Automation could not submit these notifications. They are excluded from the records below.') }}</p>
+        <article v-for="item in failures" :key="item.id">
+          <time :datetime="item.created_at">{{ new Date(item.created_at).toLocaleString(tx('zh-CN', 'en-GB'), { hour12: false }) }}</time>
+          <strong>{{ item.source }}</strong>
+          <span>{{ item.reason }}</span>
+          <details class="handoff-ids">
+            <summary>{{ tx('查看编号', 'Show IDs') }}</summary>
+            <div>{{ tx('来源 ID', 'Source ID') }} · {{ item.source_id }}</div>
+            <div>{{ tx('事件 ID', 'Event ID') }} · {{ item.id }}</div>
+          </details>
+        </article>
+        <NPagination v-if="failureTotal > 10" :page="failurePage" :page-size="10" :item-count="failureTotal"
+          :page-slot="5" @update:page="loadFailures" />
+      </div>
+    </details>
 
     <NForm class="record-filters" label-placement="left" :show-feedback="false">
       <NFormItem :label="tx('来源类型', 'Source type')">
@@ -432,11 +518,11 @@ onMounted(() => {
     </NForm>
     <NAlert v-if="requestError" type="error" class="mb-12px">{{ requestError }}</NAlert>
     <NDataTable
-      :columns="requestColumns"
+      :columns="visibleRequests"
       :data="requests"
       :loading="requestLoading"
       :row-key="row => row.id"
-      :scroll-x="900"
+      :scroll-x="compact ? 600 : 980"
       :remote="true"
     />
     <div class="flex justify-end mt-12px">
@@ -552,12 +638,23 @@ onMounted(() => {
           {{ tx('处理状态', 'Intake status') }}:
           {{ isZh ? intakeLabel(selectedNotification).zh : intakeLabel(selectedNotification).en }}
         </div>
+        <div v-if="selectedNotification" class="mt-8px break-all text-sm">
+          <div v-if="selectedNotification.source">{{ tx('业务来源', 'Source') }} · {{ sourceLabel(selectedNotification.source.type) }} · {{ selectedNotification.source.id }}</div>
+          <div v-if="selectedNotification.policyId">{{ tx('策略与版本', 'Policy and version') }} · {{ selectedNotification.policyId }} · v{{ selectedNotification.policyRevision }}</div>
+          <RouterLink :to="{ path: '/alarm/notification-record', query: { requestId: selectedNotification.id } }">
+            {{ selectedNotification.actionId || tx('逐目标明细', 'Targets') }}
+          </RouterLink>
+        </div>
         <NAlert v-if="selectedNotification?.intakeStatus === 'blocked'" type="warning" class="mt-8px">
           {{
             isZh
               ? describeIntakeStatus(selectedNotification.intakeStatus, selectedNotification.blockedReason).zh
               : describeIntakeStatus(selectedNotification.intakeStatus, selectedNotification.blockedReason).en
-          }}: {{ selectedNotification.blockedReason || tx('未提供具体原因', 'No reason provided') }}
+          }}
+          <span v-if="selectedNotification.blockedReason === 'group_revision_unavailable'">
+            {{ tx('通知策略版本不可用，请重新选择已发布的策略。', 'Policy version unavailable. Select a published policy.') }}
+          </span>
+          {{ selectedNotification.blockedReason || tx('未提供具体原因', 'No reason provided') }}
         </NAlert>
         <div v-if="selectedNotification?.deliveries.length" class="mt-12px">
           <div class="font-600 mb-8px">{{ tx('请求投递摘要', 'Request delivery summary') }}</div>
@@ -583,6 +680,46 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.handoff {
+  margin-bottom: 16px;
+  border: 1px solid rgba(208, 138, 20, 0.32);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.handoff > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 14px;
+  background: rgba(225, 148, 18, 0.08);
+  cursor: pointer;
+}
+.handoff > summary::before {
+  content: '▸';
+  color: #c38116;
+}
+.handoff[open] > summary::before { transform: rotate(90deg); }
+.handoff-action { margin-left: auto; }
+.handoff[open] .handoff-action { display: none; }
+.handoff-body {
+  max-height: min(40vh, 340px);
+  overflow: auto;
+  padding: 10px 14px;
+}
+.handoff-body p, .handoff-body time { font-size: 13px; opacity: 0.8; }
+.handoff-body article {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 10px 0;
+  border-top: 1px solid rgba(128, 128, 128, 0.2);
+}
+.handoff-body article > span { flex: 1 1 260px; }
+.handoff-ids summary, .handoff-action { cursor: pointer; color: var(--primary-color, #5465dc); }
+.handoff-ids[open] { width: 100%; }
+.handoff-ids div { font-size: 13px; user-select: text; }
+
 .record-heading {
   margin-bottom: 20px;
 }

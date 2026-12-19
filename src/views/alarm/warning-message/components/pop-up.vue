@@ -7,6 +7,7 @@
  * @LastEditTime: 2024-03-20 19:43:18
 -->
 <script setup lang="ts">
+import QuickSetup from '@/views/notification-live/QuickSetup.vue'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMessage } from 'naive-ui'
@@ -47,6 +48,7 @@ const title = computed(() => {
 interface Emits {
   'update:visible': [visible: boolean]
   newEdit: []
+  created: [id: string]
 }
 
 const message = useMessage()
@@ -90,7 +92,7 @@ const policyOptions = computed(() => {
       value: ''
     },
     ...state.availablePolicies
-      .filter(policy => policy.ready)
+      .filter(policy => policy.ready && policy.eventType !== 'direct')
       .map(policy => ({
         label: policy.name,
         value: policy.aliasGroupId
@@ -109,6 +111,13 @@ const policyOptions = computed(() => {
   }
   return options
 })
+function usePublished(policy: NotificationDefaultPolicySummary) {
+  state.availablePolicies = [
+    ...state.availablePolicies.filter(item => item.nativeGroupId !== policy.nativeGroupId),
+    policy
+  ]
+  updateNotificationGroupId(policy.aliasGroupId)
+}
 function updateNotificationGroupId(value: string | null) {
   formData.value.notification_group_id = value ?? ''
 }
@@ -313,6 +322,7 @@ const add = async () => {
   }
   const res = await addWarningMessage(data)
   if (res.data) {
+    if (res.data.id) emit('created', res.data.id)
     message.success($t('common.addSuccess'))
     modalVisible.value = false
     emit('newEdit')
@@ -385,7 +395,7 @@ watch(
 </script>
 
 <template>
-  <NModal v-model:show="modalVisible" preset="card" :title="title" class="w-500px">
+  <NModal v-model:show="modalVisible" preset="card" :title="title" class="alarm-dialog">
     <NForm ref="formRef" :rules="rules" :model="formData">
       <n-form-item :label="$t('generate.alarm-name')" path="name">
         <n-input v-model:value="formData.name" :placeholder="$t('generate.alarm-name')" />
@@ -422,23 +432,26 @@ watch(
 -->
 
       <n-form-item :label="tx('通知策略', 'Notification policy')" path="notification_group_id">
-        <n-select
-          :value="formData.notification_group_id"
-          :placeholder="tx('选择策略', 'Select a policy')"
-          :options="policyOptions"
-          :loading="state.loading"
-          @update:value="updateNotificationGroupId"
-        />
-        <div class="mt-4px text-12px text-gray-500">
-          {{
-            tx(
-              '选择具体策略后优先使用该策略；选择“使用租户默认策略”时，如果没有可用默认策略，告警仍会记录但不会发送通知。保存规则不会发送通知。',
-              'An explicit policy takes priority. “Use tenant default policy” records the alert without sending when no usable default is set. Saving this rule does not send a notification.'
-            )
-          }}
-        </div>
-        <div v-if="state.error" class="mt-4px text-12px text-error">
-          {{ state.error }}
+        <div class="alarm-policy">
+          <n-select
+            :value="formData.notification_group_id"
+            :placeholder="tx('选择策略', 'Select a policy')"
+            :options="policyOptions"
+            :loading="state.loading"
+            @update:value="updateNotificationGroupId"
+          />
+          <QuickSetup @published="usePublished" />
+          <div class="mt-4px text-12px text-gray-500">
+            {{
+              tx(
+                '选择具体策略后优先使用该策略；选择“使用租户默认策略”时，如果没有可用默认策略，告警仍会记录但不会发送通知。保存规则不会发送通知。',
+                'An explicit policy takes priority. “Use tenant default policy” records the alert without sending when no usable default is set. Saving this rule does not send a notification.'
+              )
+            }}
+          </div>
+          <div v-if="state.error" class="mt-4px text-12px text-error">
+            {{ state.error }}
+          </div>
         </div>
       </n-form-item>
 
@@ -450,4 +463,19 @@ watch(
   </NModal>
 </template>
 
-<style scoped></style>
+<style scoped>
+:global(.alarm-dialog.n-card) {
+  width: min(500px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+
+.alarm-policy {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+}
+</style>

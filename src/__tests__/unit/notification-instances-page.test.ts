@@ -199,6 +199,7 @@ const SlotStub = defineComponent({
   }
 })
 const stubs = {
+  QuickSetup: true,
   NButton: ButtonStub,
   NInput: InputStub,
   NSelect: SelectStub,
@@ -278,6 +279,34 @@ describe('notification instance page submit boundaries', () => {
       .trigger('click')
     await flushPromises()
     expect(api.createInstance.mock.calls[0][0]).toMatchObject({ name: '钉钉群机器人', providerIdentity: {} })
+    wrapper.unmount()
+  })
+
+  it('lets the platform disable an account after its plugin grant disappears', async () => {
+    api.listPlugins.mockResolvedValue({ data: { items: [] } })
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'Disable account')!.trigger('click')
+    await flushPromises()
+    expect(api.updateInstance).toHaveBeenCalledWith(
+      instance.id, { expectedVersion: 1, enabled: false }, 'fixture-idempotency-key', 'fixture-tenant'
+    )
+    wrapper.unmount()
+  })
+
+  it('saves two successive channel edits without reloading the page', async () => {
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    for (const name of ['First change', 'Second change']) {
+      await wrapper.findAll('button').find(button => button.text() === 'Configure')!.trigger('click')
+      await flushPromises()
+      await wrapper.get('input[aria-label="Channel name"]').setValue(name)
+      await wrapper.findAll('button').find(button => button.text() === 'Save')!.trigger('click')
+      await flushPromises()
+      expect(api.updateInstance.mock.calls.at(-1)?.[1]).toMatchObject({ name })
+    }
+    expect(api.updateInstance).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 
@@ -620,6 +649,42 @@ describe('notification instance page submit boundaries', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('Accepted and processing.')
     expect(api.getNotification).toHaveBeenCalledWith('notification-accepted-1')
+    wrapper.unmount()
+  })
+
+  it('filters tenant accounts and distinguishes authorization, empty, disabled and available states', async () => {
+    authState.userInfo.authority = 'TENANT_ADMIN'
+    authState.userInfo.roles = ['TENANT_ADMIN']
+    authState.userInfo.tenant_id = 'fixture-tenant'
+    api.listInstances.mockResolvedValueOnce({
+      data: { items: [{ ...instance, config: { password: 'SECRET_FIXTURE' } }], total: 1 }
+    })
+    const wrapper = mount(NotificationInstances, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('emailAvailable')
+    expect(wrapper.html()).not.toContain('SECRET_FIXTURE')
+    async function select(label: string) {
+      await wrapper
+        .findAll('button')
+        .find(button => button.text() === label)!
+        .trigger('click')
+      await flushPromises()
+    }
+    api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
+    await select('SMS')
+    expect(api.listInstances).toHaveBeenLastCalledWith(expect.objectContaining({ channel: 'sms', page: 1 }), undefined)
+    expect(wrapper.text()).toContain('No authorized plugins')
+    await select('Email')
+    expect(wrapper.text()).toContain('Authorized, no accounts')
+    api.listInstances.mockResolvedValueOnce({ data: { items: [{ ...instance, enabled: false }], total: 1 } })
+    await select('Refresh')
+    expect(wrapper.text()).toContain('Account disabled')
+    expect(wrapper.findAll('button').find(button => button.text() === 'Send test')!.element.disabled).toBe(true)
+    api.listInstances.mockRejectedValueOnce(new Error('offline'))
+    await select('Refresh')
+    expect(wrapper.text()).toContain('offline')
+    expect(wrapper.text()).not.toContain('No authorized plugins')
+    expect(wrapper.text()).not.toContain('Authorized, no accounts')
     wrapper.unmount()
   })
 

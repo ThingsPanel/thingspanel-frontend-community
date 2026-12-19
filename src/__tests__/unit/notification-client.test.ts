@@ -26,6 +26,7 @@ import {
   invalidateNotificationSession,
   NotificationServiceUnavailableError,
   notificationV2,
+  notificationRequest,
   stripSecretConfig,
   unsupportedNotificationSchemaPaths,
   validateNotificationConfigValue
@@ -42,6 +43,22 @@ describe('notification v2 client', () => {
     authState.userInfo.tenant_id = 'tenant-1'
     authState.userInfo.authority = 'TENANT_ADMIN'
     authState.userInfo.roles = ['TENANT_ADMIN']
+  })
+
+  it('authenticates catalog calls and preserves the idempotency key across retries', async () => {
+    requestMock.mockResolvedValue({ status: 201, data: envelope({ id: 'person' }) })
+    const path = '/api/v2/notification-contacts'
+    const options = { method: 'POST', body: { name: 'test' }, idempotencyKey: 'retry-1' }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await notificationRequest(path, options)).toEqual({ id: 'person' })
+      expect(requestMock.mock.calls[attempt][0]).toMatchObject({
+        url: path,
+        data: options.body,
+        headers: { Authorization: 'Bearer session-token', 'Idempotency-Key': 'retry-1' }
+      })
+    }
+    await expect(notificationRequest('https://example.test/')).rejects.toThrow('Invalid notification route')
+    expect(requestMock).toHaveBeenCalledTimes(2)
   })
 
   it('uses an explicit platform target with the original administrator bearer, without impersonating a tenant', async () => {

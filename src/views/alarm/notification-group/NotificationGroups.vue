@@ -1,5 +1,8 @@
 <script setup lang="tsx">
 import { fixedGroup } from '@/service/api/notification-kit'
+import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
+import { mode as policyMode } from '@/views/notification-live/PolicyApi'
+import PolicyVersions from './PolicyVersions.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NSpace } from 'naive-ui'
@@ -172,7 +175,21 @@ function focusFirstInvalidGroupField() {
   })
 }
 
+const policyId = ref<string | null>(null)
+async function policySaved(group: NotificationV2.GroupView, publish: boolean) {
+  policyId.value = null
+  successText.value = '草稿已保存，发布后生效。'
+  if (publish) {
+    const status = await publishForCommunityAlerts(group)
+    successText.value =
+      status?.published && status.effectiveGroupRevision === group.revision
+        ? '策略已保存并发布。'
+        : '草稿已保存，发布状态未确认，请刷新查看。'
+  }
+  await loadPage()
+}
 function clearSession() {
+  policyId.value = null
   listController.value?.abort()
   detailController.value?.abort()
   rows.value = []
@@ -216,7 +233,7 @@ const migrationLabel = (state: NotificationV2.GroupView['migrationState']) => {
   return labels[state]
 }
 
-async function loadPage() {
+async function loadPage(waitForStatus = false) {
   const generation = ++viewGeneration.value
   listController.value?.abort()
   const controller = new AbortController()
@@ -236,7 +253,8 @@ async function loadPage() {
     plugins.value = pluginResponse.data.items
     publishStatuses.value = {}
     publishErrors.value = {}
-    void Promise.all(groupResponse.data.items.map(row => refreshPublishStatus(row, generation)))
+    const statuses = Promise.all(groupResponse.data.items.map(row => refreshPublishStatus(row, generation)))
+    if (waitForStatus === true) await statuses
   } catch (error) {
     if (
       generation !== viewGeneration.value ||
@@ -279,7 +297,7 @@ function nativePublishLabel(row: NotificationV2.GroupView) {
   const status = publishStatuses.value[row.id]
   if (status?.published && status.effectiveGroupRevision === row.revision) return tx('已生效', 'Enabled')
   if (status?.published || status?.status === 'stopped') return tx('发布生效', 'Enable policy')
-  if (publishErrors.value[row.id]) return tx('刷新策略状态', 'Refresh policy status')
+  if (!status && publishErrors.value[row.id]) return tx('刷新策略状态', 'Refresh policy status')
   return tx('发布生效', 'Enable policy')
 }
 
@@ -294,6 +312,7 @@ function nativePublishErrorStatus(error: unknown) {
 async function sendPendingPublish() {
   const pending = pendingPublish.value
   if (!pending || publishSaving.value) return
+  successText.value = ''
   publishSaving.value = true
   delete publishErrors.value[pending.groupId]
   try {
@@ -302,6 +321,7 @@ async function sendPendingPublish() {
     pendingPublish.value = null
     emit('published')
     await loadPage()
+    if (publishErrors.value[pending.groupId]) return status
     publishErrors.value[pending.groupId] =
       pending.body.operation === 'unpublish'
         ? tx('策略已停用。此操作只影响之后产生的告警。', 'The policy is disabled. This affects future alerts only.')
@@ -309,13 +329,18 @@ async function sendPendingPublish() {
     return status
   } catch (error) {
     const status = nativePublishErrorStatus(error)
+    if (pendingPublish.value?.key !== pending.key) return
+    const row = rows.value.find(item => item.id === pending.groupId)
+    if (row) {
+      delete publishStatuses.value[row.id]
+      await refreshPublishStatus(row)
+      if (pendingPublish.value?.key !== pending.key) return
+    }
     if (status === 409) {
       pendingPublish.value = null
-      const row = rows.value.find(item => item.id === pending.groupId)
-      if (row) await refreshPublishStatus(row)
       publishErrors.value[pending.groupId] = tx(
-        '策略状态已变化并已刷新；请检查后再重试。',
-        'Policy status changed and was refreshed. Review it before trying again.'
+        '策略状态已变化，请核对生效版本后再重试。',
+        'Policy status changed. Check the active version before retrying.'
       )
     } else if (status !== null && status >= 400 && status < 500) {
       pendingPublish.value = null
@@ -340,6 +365,10 @@ async function publishForCommunityAlerts(row: NotificationV2.GroupView) {
   if (!isTenantAdmin.value || !row.enabled || row.migrationState !== 'native' || publishSaving.value) return
   if (pendingPublish.value) {
     if (pendingPublish.value.groupId === row.id) return await sendPendingPublish()
+    return
+  }
+  if (!publishStatuses.value[row.id] && publishErrors.value[row.id]) {
+    await refreshPublishStatus(row)
     return
   }
   delete publishErrors.value[row.id]
@@ -615,6 +644,17 @@ async function searchMembers(query = '') {
   }
 }
 
+// Only an inactive native policy with a confirmed publication state may
+// release its last channel without requiring a replacement account.
+const canClearBindings = computed(() => {
+  const group = selectedGroup.value
+  return (
+    editorMode.value === 'edit' &&
+    group?.migrationState === 'native' &&
+    publishStatuses.value[group.id]?.published === false
+  )
+})
+
 function validateBindings() {
   const errors: Record<string, string> = {}
   const errorFields: Record<string, string> = {}
@@ -623,7 +663,8 @@ function validateBindings() {
     errorFields[bindingId] = field
   }
   if (!draftName.value.trim()) errors.name = tx('策略名称不能为空。', 'Policy name is required.')
-  if (bindings.value.length === 0) errors.bindings = tx('至少添加一条绑定。', 'Add at least one binding.')
+  if (!bindings.value.length && (publishAfterSave.value || !canClearBindings.value))
+    errors.bindings = tx('至少添加一条绑定。', 'Add at least one binding.')
   bindings.value.forEach(binding => {
     const recipient = binding.recipientSource
     if (!binding.instanceId)
@@ -728,6 +769,10 @@ async function openEdit(row: NotificationV2.GroupView) {
     const response = await notificationV2.getGroup(row.id, controller.signal)
     if (generation !== viewGeneration.value) return
     const group = response.data
+    if (policyMode(group) !== 'legacy') {
+      policyId.value = group.id
+      return
+    }
     resetDraft()
     selectedGroup.value = group
     editorMode.value = isNotificationGroupEditable(group.migrationState) ? 'edit' : 'view'
@@ -774,7 +819,11 @@ function buildGroupBody(): NotificationV2.GroupCreate | NotificationV2.GroupUpda
       binding.contentBinding.locale = binding.contentBinding.locale.trim()
     }
   })
-  const base = { name: draftName.value.trim(), enabled: draftEnabled.value, bindings: normalizedBindings }
+  const base = {
+    name: draftName.value.trim(),
+    enabled: normalizedBindings.length > 0 && draftEnabled.value,
+    bindings: normalizedBindings
+  }
   return editorMode.value === 'edit' ? { ...base, expectedVersion: selectedGroup.value!.version } : base
 }
 
@@ -824,10 +873,14 @@ async function saveGroup() {
     pendingSave.value = null
     modal.value = false
     successText.value = tx('已保存，发布后生效。', 'Saved. Publish to activate.')
-    await loadPage()
+    await loadPage(!publishAfterSave.value)
+    const active = saved?.data && publishStatuses.value[saved.data.id]
+    if (!publishAfterSave.value && active?.published && active.effectiveGroupRevision !== saved?.data?.revision) {
+      const version = active.effectiveGroupRevision
+      successText.value = tx(`草稿已保存，告警仍使用 v${version}。`, `Draft saved. Alerts still use v${version}.`)
+    }
     if (publishAfterSave.value && saved?.data) {
       successText.value = tx('配置已保存，正在发布。', 'Configuration saved. Publishing.')
-      // List refresh clears the display cache and reloads it asynchronously.
       // The publish response is the authoritative result of this operation.
       const status = await publishForCommunityAlerts(saved.data)
       successText.value =
@@ -893,7 +946,14 @@ const columns: DataTableColumns<NotificationV2.GroupView> = [
     title: tx('状态', 'State'),
     key: 'migrationState',
     minWidth: 180,
-    render: row => policyState(row)
+    render: row =>
+      row.migrationState === 'native' ? (
+        <PolicyVersions revision={row.revision} enabled={row.enabled} status={publishStatuses.value[row.id]}>
+          {policyState(row)}
+        </PolicyVersions>
+      ) : (
+        policyState(row)
+      )
   },
   {
     title: tx('通知渠道', 'Channels'),
@@ -902,7 +962,7 @@ const columns: DataTableColumns<NotificationV2.GroupView> = [
     render: row =>
       [
         ...new Set(
-          row.bindings.map(
+          (row.bindings || []).map(
             binding =>
               instances.value.find(item => item.id === binding.instanceId)?.name ||
               tx('渠道不可用', 'Unavailable channel')
@@ -910,7 +970,7 @@ const columns: DataTableColumns<NotificationV2.GroupView> = [
         )
       ].join('、') || '—'
   },
-  { title: tx('发送项', 'Delivery items'), key: 'bindings', width: 100, render: row => row.bindings.length },
+  { title: tx('发送项', 'Delivery items'), key: 'bindings', width: 100, render: row => row.bindings?.length ?? 0 },
   {
     title: tx('操作', 'Actions'),
     key: 'actions',
@@ -922,13 +982,18 @@ const columns: DataTableColumns<NotificationV2.GroupView> = [
             <NButton
               size="small"
               disabled={!capabilities.value.canRead || Boolean(pendingPublish.value)}
-              onClick={() => openEdit(row)}
+              onClick={() => (policyMode(row) === 'legacy' ? openEdit(row) : (policyId.value = row.id))}
             >
               {isNotificationGroupEditable(row.migrationState) && capabilities.value.canManage
                 ? tx('编辑', 'Edit')
                 : tx('只读查看', 'View only')}
             </NButton>
-            {isTenantAdmin.value ? (
+            {policyMode(row) === 'legacy' && capabilities.value.canManage ? (
+              <NButton size="small" disabled={Boolean(pendingPublish.value)} onClick={() => (policyId.value = row.id)}>
+                预演 / 转换
+              </NButton>
+            ) : null}
+            {isTenantAdmin.value && policyMode(row, true) !== 'locked' ? (
               <NButton
                 size="small"
                 type="primary"
@@ -1026,6 +1091,18 @@ onMounted(loadPage)
       <div>
         <div class="text-lg font-600">{{ tx('通知策略', 'Notification policies') }}</div>
       </div>
+      <PolicyEditor
+        v-if="policyId !== null"
+        :id="policyId"
+        :instances="instances"
+        :manage="capabilities.canManage"
+        :publish="isTenantAdmin && !pendingPublish"
+        @close="policyId = null"
+        @saved="policySaved"
+      />
+      <NButton :disabled="!capabilities.canManage || !!pendingPublish" @click="policyId = ''">
+        按接收组和模板新建
+      </NButton>
       <NButton type="primary" :disabled="!capabilities.canManage" @click="openCreate">
         {{ tx('新建通知策略', 'Create policy') }}
       </NButton>
@@ -1042,7 +1119,7 @@ onMounted(loadPage)
     </NAlert>
     <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="row => row.id" :scroll-x="880" />
     <div class="mt-12px flex justify-end">
-      <NPagination v-model:page="currentPage" :page-size="pageSize" :item-count="total" @update:page="loadPage" />
+      <NPagination v-model:page="currentPage" :page-size="pageSize" :item-count="total" @update:page="loadPage()" />
     </div>
 
     <NModal
@@ -1104,6 +1181,14 @@ onMounted(loadPage)
             }}
           </NAlert>
           <div class="policy-section-title">{{ tx('发送设置', 'Delivery settings') }}</div>
+          <NAlert v-if="!bindings.length && canClearBindings" type="info" class="mb-12px">
+            {{
+              tx(
+                '仅保存草稿可解除所有渠道绑定。重新添加发送项后才能发布。',
+                'Save the draft to release all channels. Add a delivery item before publishing.'
+              )
+            }}
+          </NAlert>
           <NAlert v-if="bindingErrors.bindings" type="error" class="mb-12px">{{ bindingErrors.bindings }}</NAlert>
           <NCard
             v-for="(binding, index) in bindings"
@@ -1393,7 +1478,7 @@ onMounted(loadPage)
           <NButton
             v-if="editorMode !== 'view' && isTenantAdmin"
             type="primary"
-            :disabled="!capabilities.canManage || Boolean(pendingSave) || Boolean(pendingPublish)"
+            :disabled="!bindings.length || !capabilities.canManage || Boolean(pendingSave) || Boolean(pendingPublish)"
             :loading="saving && publishAfterSave"
             @click="saveAndPublish"
           >

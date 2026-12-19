@@ -21,10 +21,15 @@ const selectedSummary = computed(() => view.value?.selected ?? null)
 const policyOptions = computed(() => {
   const options: Array<{ label: string; value: string; disabled?: boolean }> = [
     { label: tx('不设置默认策略', 'No default policy'), value: '' },
-    ...(view.value?.availablePolicies ?? []).map(policy => ({
-      label: policy.name,
-      value: policy.nativeGroupId
-    }))
+    ...(view.value?.availablePolicies ?? [])
+      .filter(policy => policy.eventType !== 'direct')
+      .map(policy => ({
+        label: policy.ready
+          ? policy.name + ' · v' + policy.groupRevision
+          : policy.name + tx(' · 不可用', ' · Unavailable'),
+        disabled: !policy.ready,
+        value: policy.nativeGroupId
+      }))
   ]
   const selected = selectedSummary.value
   if (selected && !options.some(option => option.value === selected.nativeGroupId)) {
@@ -71,6 +76,8 @@ async function load() {
 
 async function save() {
   if (!view.value || saving.value) return
+  if (draftNativeGroupId.value && !policyOptions.value.some(p => p.value === draftNativeGroupId.value && !p.disabled))
+    return
   generation.value += 1
   const requestGeneration = generation.value
   controller?.abort()
@@ -104,6 +111,7 @@ async function save() {
       (error as { response?: { status?: number }; status?: number; error?: { status?: number } })?.response?.status ??
       (error as { status?: number })?.status ??
       (error as { error?: { status?: number } })?.error?.status
+    if (status === 409) view.value = null
     errorText.value =
       status === 409
         ? tx(
@@ -119,11 +127,13 @@ async function save() {
 }
 
 function policyStatus(policy: NotificationDefaultPolicySummary) {
+  if (policy.eventType === 'direct')
+    return tx('仅适用于直接通知，请更换默认告警策略。', 'Direct notifications only. Choose another alert policy.')
   return policy.ready
-    ? tx('可用于新告警', 'Ready for new alerts')
+    ? tx('可用于新告警', 'Ready for new alerts') + ' · v' + policy.groupRevision
     : tx(
-        '当前不可用；新告警将暂停发送，请检查服务配置',
-        'Unavailable; sending for new alerts is paused. Check the service configuration.'
+        '默认策略不可用，继承它的新告警暂停发送。请检查发布状态和渠道，恢复后刷新，或手动选择其他策略。',
+        'Unavailable. Alerts inheriting this policy cannot send. Check publication and channels, then refresh or choose another policy.'
       )
 }
 

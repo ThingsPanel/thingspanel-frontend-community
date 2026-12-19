@@ -239,6 +239,11 @@ export interface DeliveryView extends DeliverySummary {
 }
 
 export interface NotificationView {
+  sourceDeploymentId?: string
+  sourceEventId?: string
+  actionId?: string
+  policyId?: string
+  policyRevision?: number
   id: string
   source: SourceRef
   intakeStatus: IntakeStatus

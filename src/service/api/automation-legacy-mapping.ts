@@ -80,6 +80,8 @@ export interface SceneForm {
 
 /** 联动编辑页的表单。 */
 export interface LinkageForm {
+  recoveryValue?: string
+  unsupportedRecovery?: boolean
   version?: number
   id?: string
   name: string | null
@@ -695,6 +697,46 @@ function buildSteps(
  *   条件写死设备 id，动作写死各自的目标。
  * - 两者混用、或多个设备类型：新模型一条规则只能有一个目标集，报错让用户拆。
  */
+const inverse = new Map([
+  ['>', '<='],
+  ['>=', '<'],
+  ['<', '>='],
+  ['<=', '>']
+])
+export const recoveryHint = '自动恢复仅支持单个设备的一个数值阈值（>、≥、<、≤），且只能有一个触发告警动作。'
+function numeric(value: unknown) {
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(String(value).trim()) && Number.isFinite(Number(value))
+}
+
+export function recoveryOperator(groups: LegacyCondition[][], actions: LegacyAction[]) {
+  const row = groups[0]?.[0]
+  if (
+    groups.length !== 1 ||
+    groups[0].length !== 1 ||
+    actions.length !== 1 ||
+    actions[0].action_type !== '30' ||
+    row.trigger_conditions_type !== '10' ||
+    !row.trigger_source ||
+    !row.trigger_param ||
+    !['telemetry', 'attributes'].includes(row.trigger_param_type) ||
+    !numeric(row.trigger_value)
+  )
+    return ''
+  return inverse.get(row.trigger_operator || '') || ''
+}
+
+export function recoveryError(form: LinkageForm) {
+  if (form.unsupportedRecovery) return '已有恢复条件超出本页支持范围，无法安全保存。'
+  if (form.recoveryValue === undefined) return ''
+  const op = recoveryOperator(form.trigger_condition_groups, form.actions)
+  if (!op) return recoveryHint
+  if (!numeric(form.recoveryValue)) return '请输入有效的恢复阈值'
+  const threshold = Number(form.trigger_condition_groups[0][0].trigger_value)
+  const value = Number(form.recoveryValue)
+  if (op.startsWith('<') ? value > threshold : value < threshold) return '恢复条件与触发条件重叠，请调整恢复阈值'
+  return ''
+}
+
 export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDefinition> {
   const issues: MappingIssue[] = []
   const groups: ConditionGroup[] = []
@@ -755,9 +797,9 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
 
   if (uniqueCondConfigs.length === 1 && uniqueCondDevices.length) {
     for (const group of groups) {
-      group.trigger_scope = group.conditions.some(c => c.source === 'self')
+      group.trigger_scope = group.conditions.some((c) => c.source === 'self')
         ? { device_config_ids: uniqueCondConfigs }
-        : { device_ids: uniqueSorted(group.conditions.map(c => text(c.device_id))) }
+        : { device_ids: uniqueSorted(group.conditions.map((c) => text(c.device_id))) }
     }
   }
   if (uniqueCondConfigs.length > 1) {
@@ -770,7 +812,7 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
     )
   } else if (uniqueCondConfigs.length === 1) {
     const only = uniqueCondConfigs[0]
-    const mismatched = uniqueActionConfigs.filter(id => id !== only)
+    const mismatched = uniqueActionConfigs.filter((id) => id !== only)
     if (mismatched.length > 0) {
       issues.push(
         issue(
@@ -803,8 +845,30 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
     scope = 'rule'
   }
 
+  const error = recoveryError(form)
+  if (error) issues.push(issue('recovery', 'invalid_recovery', error))
+  const recovery =
+    !error && form.recoveryValue !== undefined && groups[0]?.conditions[0]
+      ? {
+          for: '0s',
+          groups: [
+            {
+              conditions: [
+                {
+                  ...groups[0].conditions[0],
+                  operator: recoveryOperator(form.trigger_condition_groups, form.actions),
+                  value: form.recoveryValue.trim()
+                }
+              ]
+            }
+          ]
+        }
+      : undefined
+
   return {
     value: {
+      // saveEditedRule iterates own keys. Explicit undefined clears prior recovery and is omitted by JSON.
+      recovery,
       kind: 'automation',
       trigger_scope: uniqueCondConfigs.length
         ? {
@@ -835,9 +899,9 @@ export function definitionToLinkageForm(
   const subject = definition.trigger_scope
   const triggerConfigID = subject ? subject.device_config_ids?.[0] : configID
   const triggerDeviceID = subject?.device_ids?.length === 1 ? subject.device_ids[0] : ''
-  const groups: LegacyCondition[][] = (definition.trigger?.groups ?? []).map(group =>
+  const groups: LegacyCondition[][] = (definition.trigger?.groups ?? []).map((group) =>
     (group.conditions ?? [])
-      .map(condition => {
+      .map((condition) => {
         const raw: LegacyCondition = {
           trigger_conditions_type:
             condition.source === 'self' && triggerConfigID
@@ -877,7 +941,7 @@ export function definitionToLinkageForm(
       .concat((group.time_windows ?? []).map(windowCondition))
   )
 
-  const actions: LegacyAction[] = (definition.steps ?? []).flatMap(step => {
+  const actions: LegacyAction[] = (definition.steps ?? []).flatMap((step) => {
     if (step.kind === 'action') {
       const action: LegacyAction = {
         ...formActionTarget(definition, step),
@@ -915,11 +979,30 @@ export function definitionToLinkageForm(
     return []
   })
 
+  const recovery = definition.recovery
+  const condition = recovery?.groups?.[0]?.conditions?.[0]
+  const trigger = definition.trigger?.groups?.[0]?.conditions?.[0]
+  const unsupportedRecovery =
+    !!recovery &&
+    (!condition ||
+      !trigger ||
+      recovery.groups.length !== 1 ||
+      recovery.groups[0].conditions.length !== 1 ||
+      !!recovery.groups[0].time_windows?.length ||
+      !!recovery.groups[0].trigger_scope ||
+      !['', '0', '0s'].includes(recovery.for ?? '') ||
+      condition.source !== trigger.source ||
+      condition.device_id !== trigger.device_id ||
+      condition.signal !== trigger.signal ||
+      condition.key !== trigger.key ||
+      condition.operator !== recoveryOperator(groups, actions) ||
+      definition.steps.length !== 1)
   return {
     id,
     name,
     description: definition.description ?? '',
     enabled: enabled ? 'Y' : 'N',
+    ...(recovery ? { recoveryValue: condition?.value ?? '', unsupportedRecovery } : {}),
     trigger_condition_groups: groups,
     actions
   }
