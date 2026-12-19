@@ -412,7 +412,7 @@ const requestColumns: DataTableColumns<NotificationV2.NotificationView> = [
   }
 ]
 const visibleRequests = computed(() =>
-  compact.value ? requestColumns.filter(c => c.key !== 'actionId' && c.key !== 'policyId') : requestColumns
+  compact.value ? requestColumns.filter(c => !('key' in c) || (c.key !== 'actionId' && c.key !== 'policyId')) : requestColumns
 )
 const columns: DataTableColumns<NotificationV2.DeliveryView> = [
   { title: tx('时间', 'Created'), key: 'createdAt', minWidth: 170, render: row => dateText(row.createdAt) },
