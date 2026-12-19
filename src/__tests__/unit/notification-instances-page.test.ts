@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationClientError, registerNotificationSessionCleanup } from '@/service/api/notification-v2'
 import NotificationInstances from '@/views/management/notification/NotificationInstances.vue'
 
+vi.mock('@/views/notification-live/QuickSetup.vue', () => ({ default: { template: '<div />' } }))
+
 const { api, authState } = vi.hoisted(() => ({
   api: {
     listPlugins: vi.fn(),

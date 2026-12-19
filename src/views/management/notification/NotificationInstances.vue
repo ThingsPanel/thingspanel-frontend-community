@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { fixedGroup } from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -663,6 +664,9 @@ function updateEnum(name: string, schema: SchemaField, selected: string | null) 
   configValues.value[name] = schema.enum?.find(value => String(value) === selected)
 }
 
+const fixedTestTarget = computed(() =>
+  fixedGroup(plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
+)
 function openTest(row: NotificationInstance) {
   if (!hasTenantContext.value || capabilities.value.canManageAccounts || !capabilities.value.canSendTest) return
   if (pendingTest.value) {
@@ -674,7 +678,7 @@ function openTest(row: NotificationInstance) {
     return
   }
   selectedInstance.value = row
-  testRecipient.value = ''
+  testRecipient.value = fixedTestTarget.value?.address ?? ''
   testContentMode.value = 'text'
   testTitle.value = ''
   testText.value = ''
@@ -1265,7 +1269,8 @@ onMounted(loadInstances)
     <div v-if="selectedInstance" class="mb-12px">{{ selectedInstance.name }}</div>
     <NForm label-placement="top">
       <NFormItem :label="tx('接收目标', 'Recipient')">
-        <NInput v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
+        <span v-if="fixedTestTarget">{{ tx('所选账号绑定的钉钉群', 'Linked DingTalk group') }}</span>
+        <NInput v-else v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
       </NFormItem>
       <NFormItem :label="tx('内容模式', 'Content mode')">
         <NSelect
