@@ -644,6 +644,17 @@ async function searchMembers(query = '') {
   }
 }
 
+// Only an inactive native policy with a confirmed publication state may
+// release its last channel without requiring a replacement account.
+const canClearBindings = computed(() => {
+  const group = selectedGroup.value
+  return (
+    editorMode.value === 'edit' &&
+    group?.migrationState === 'native' &&
+    publishStatuses.value[group.id]?.published === false
+  )
+})
+
 function validateBindings() {
   const errors: Record<string, string> = {}
   const errorFields: Record<string, string> = {}
@@ -652,7 +663,8 @@ function validateBindings() {
     errorFields[bindingId] = field
   }
   if (!draftName.value.trim()) errors.name = tx('策略名称不能为空。', 'Policy name is required.')
-  if (bindings.value.length === 0) errors.bindings = tx('至少添加一条绑定。', 'Add at least one binding.')
+  if (!bindings.value.length && (publishAfterSave.value || !canClearBindings.value))
+    errors.bindings = tx('至少添加一条绑定。', 'Add at least one binding.')
   bindings.value.forEach(binding => {
     const recipient = binding.recipientSource
     if (!binding.instanceId)
@@ -807,7 +819,11 @@ function buildGroupBody(): NotificationV2.GroupCreate | NotificationV2.GroupUpda
       binding.contentBinding.locale = binding.contentBinding.locale.trim()
     }
   })
-  const base = { name: draftName.value.trim(), enabled: draftEnabled.value, bindings: normalizedBindings }
+  const base = {
+    name: draftName.value.trim(),
+    enabled: normalizedBindings.length > 0 && draftEnabled.value,
+    bindings: normalizedBindings
+  }
   return editorMode.value === 'edit' ? { ...base, expectedVersion: selectedGroup.value!.version } : base
 }
 
@@ -1165,6 +1181,14 @@ onMounted(loadPage)
             }}
           </NAlert>
           <div class="policy-section-title">{{ tx('发送设置', 'Delivery settings') }}</div>
+          <NAlert v-if="!bindings.length && canClearBindings" type="info" class="mb-12px">
+            {{
+              tx(
+                '仅保存草稿可解除所有渠道绑定。重新添加发送项后才能发布。',
+                'Save the draft to release all channels. Add a delivery item before publishing.'
+              )
+            }}
+          </NAlert>
           <NAlert v-if="bindingErrors.bindings" type="error" class="mb-12px">{{ bindingErrors.bindings }}</NAlert>
           <NCard
             v-for="(binding, index) in bindings"
@@ -1454,7 +1478,7 @@ onMounted(loadPage)
           <NButton
             v-if="editorMode !== 'view' && isTenantAdmin"
             type="primary"
-            :disabled="!capabilities.canManage || Boolean(pendingSave) || Boolean(pendingPublish)"
+            :disabled="!bindings.length || !capabilities.canManage || Boolean(pendingSave) || Boolean(pendingPublish)"
             :loading="saving && publishAfterSave"
             @click="saveAndPublish"
           >
