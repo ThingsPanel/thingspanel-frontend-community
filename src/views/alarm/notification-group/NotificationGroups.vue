@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { fixedGroup } from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { NButton, NSpace } from 'naive-ui'
@@ -483,12 +484,24 @@ function groupMemberBindings(items: NotificationV2.GroupBinding[]) {
   return grouped
 }
 
+function groupTarget(binding: NotificationV2.GroupBinding) {
+  const account = instances.value.find(item => item.id === binding.instanceId)
+  return fixedGroup(plugins.value.find(item => item.id === account?.pluginRegistrationId))
+}
 function changeInstance(binding: NotificationV2.GroupBinding) {
   if (isAppInstance(binding)) {
     useAppAlarm(binding)
     return
   }
   const instance = instances.value.find(item => item.id === binding.instanceId)
+  const fixed = groupTarget(binding)
+  if (fixed) binding.recipientSource = { kind: 'literal', recipient: fixed }
+  else if (
+    binding.recipientSource.kind === 'literal' &&
+    binding.recipientSource.recipient.kind === 'chat_id' &&
+    binding.recipientSource.recipient.address === 'default'
+  )
+    binding.recipientSource.recipient = { kind: 'chat_id', address: '' }
   const contact =
     instance?.channel === 'email'
       ? 'email'
@@ -1132,119 +1145,124 @@ onMounted(loadPage)
               >
                 {{ tx('使用 App 告警模板', 'Use App alert template') }}
               </NButton>
-              <NFormItem
-                v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]"
-                :label="tx('接收对象', 'Recipient source')"
-              >
-                <NSelect
-                  :value="binding.recipientSource.kind"
-                  :options="recipientSourceOptions(binding)"
-                  :disabled="formReadOnly"
-                  :aria-label="tx('接收对象', 'Recipient source')"
-                  :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-source' ? 'true' : undefined"
-                  :aria-describedby="
-                    bindingErrorFields[binding.bindingId] === 'recipient-source'
-                      ? `${groupFieldId('recipient-source', binding.bindingId)}-error`
-                      : undefined
-                  "
-                  :input-props="groupFieldAriaProps('recipient-source', binding.bindingId)"
-                  filterable
-                  @update:value="value => updateRecipientKind(binding, value as 'literal' | 'member')"
-                />
-              </NFormItem>
-              <template v-if="binding.recipientSource.kind === 'literal'">
-                <NFormItem :label="tx('接收地址类型', 'Recipient kind')">
-                  <NSelect
-                    v-model:value="binding.recipientSource.recipient.kind"
-                    :options="[
-                      { label: tx('邮箱', 'Email'), value: 'email' },
-                      { label: tx('手机号', 'Phone'), value: 'phone' },
-                      { label: 'chat_id', value: 'chat_id' },
-                      { label: 'user_id', value: 'user_id' },
-                      { label: 'Webhook', value: 'webhook' }
-                    ]"
-                    :disabled="formReadOnly"
-                    :aria-label="tx('接收地址类型', 'Recipient kind')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-kind' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'recipient-kind'
-                        ? `${groupFieldId('recipient-kind', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('recipient-kind', binding.bindingId)"
-                    filterable
-                  />
-                </NFormItem>
-                <NFormItem :label="tx('接收地址', 'Recipient address')">
-                  <NInput
-                    v-model:value="binding.recipientSource.recipient.address"
-                    :disabled="formReadOnly"
-                    :input-props="groupInputProps('recipient-address', binding.bindingId)"
-                  />
-                </NFormItem>
-              </template>
+              <p v-if="groupTarget(binding)">
+                {{ tx('发送至所选账号绑定的钉钉群。', 'Sends to the DingTalk group linked to this account.') }}
+              </p>
               <template v-else>
-                <NAlert v-if="isUnsupportedMemberTarget(binding)" type="warning" class="mb-12px">
-                  {{
-                    tx(
-                      '当前成员接收方式不可用，请更换联系字段或使用外部接收地址。',
-                      'This member contact is unsupported. Choose another contact field or use an external recipient.'
-                    )
-                  }}
-                </NAlert>
-                <NFormItem :label="tx('接收成员（可多选）', 'Members (multiple)')">
-                  <NAlert v-if="memberError" type="error" class="mb-8px">{{ memberError }}</NAlert>
-                  <NButton v-if="memberError" size="small" :disabled="memberLoading" @click="searchMembers()">
-                    {{ tx('重试读取成员', 'Retry member lookup') }}
-                  </NButton>
-                  <NSelect
-                    :id="groupFieldId('member', binding.bindingId)"
-                    :value="selectedMembers(binding)"
-                    multiple
-                    :options="memberOptions"
-                    :loading="memberLoading"
-                    :disabled="formReadOnly"
-                    filterable
-                    remote
-                    clearable
-                    :aria-label="tx('成员', 'Member')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'member' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'member'
-                        ? `${groupFieldId('member', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('member', binding.bindingId)"
-                    @update:value="value => updateMembers(binding, value)"
-                    @search="searchMembers"
-                    @focus="searchMembers()"
-                  />
-                </NFormItem>
                 <NFormItem
                   v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]"
-                  :label="tx('联系字段', 'Contact field')"
+                  :label="tx('接收对象', 'Recipient source')"
                 >
                   <NSelect
-                    v-model:value="binding.recipientSource.contactField"
-                    :options="[
-                      { label: tx('邮箱', 'Email'), value: 'email' },
-                      { label: tx('手机号', 'Phone'), value: 'phone' },
-                      ...(isAppInstance(binding)
-                        ? [{ label: tx('App 全部有效手机', 'All active App devices'), value: 'appDevice' }]
-                        : [])
-                    ]"
+                    :value="binding.recipientSource.kind"
+                    :options="recipientSourceOptions(binding)"
                     :disabled="formReadOnly"
-                    :aria-label="tx('联系字段', 'Contact field')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'contact-field' ? 'true' : undefined"
+                    :aria-label="tx('接收对象', 'Recipient source')"
+                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-source' ? 'true' : undefined"
                     :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'contact-field'
-                        ? `${groupFieldId('contact-field', binding.bindingId)}-error`
+                      bindingErrorFields[binding.bindingId] === 'recipient-source'
+                        ? `${groupFieldId('recipient-source', binding.bindingId)}-error`
                         : undefined
                     "
-                    :input-props="groupFieldAriaProps('contact-field', binding.bindingId)"
+                    :input-props="groupFieldAriaProps('recipient-source', binding.bindingId)"
                     filterable
+                    @update:value="value => updateRecipientKind(binding, value as 'literal' | 'member')"
                   />
                 </NFormItem>
+                <template v-if="binding.recipientSource.kind === 'literal'">
+                  <NFormItem :label="tx('接收地址类型', 'Recipient kind')">
+                    <NSelect
+                      v-model:value="binding.recipientSource.recipient.kind"
+                      :options="[
+                        { label: tx('邮箱', 'Email'), value: 'email' },
+                        { label: tx('手机号', 'Phone'), value: 'phone' },
+                        { label: 'chat_id', value: 'chat_id' },
+                        { label: 'user_id', value: 'user_id' },
+                        { label: 'Webhook', value: 'webhook' }
+                      ]"
+                      :disabled="formReadOnly"
+                      :aria-label="tx('接收地址类型', 'Recipient kind')"
+                      :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-kind' ? 'true' : undefined"
+                      :aria-describedby="
+                        bindingErrorFields[binding.bindingId] === 'recipient-kind'
+                          ? `${groupFieldId('recipient-kind', binding.bindingId)}-error`
+                          : undefined
+                      "
+                      :input-props="groupFieldAriaProps('recipient-kind', binding.bindingId)"
+                      filterable
+                    />
+                  </NFormItem>
+                  <NFormItem :label="tx('接收地址', 'Recipient address')">
+                    <NInput
+                      v-model:value="binding.recipientSource.recipient.address"
+                      :disabled="formReadOnly"
+                      :input-props="groupInputProps('recipient-address', binding.bindingId)"
+                    />
+                  </NFormItem>
+                </template>
+                <template v-else>
+                  <NAlert v-if="isUnsupportedMemberTarget(binding)" type="warning" class="mb-12px">
+                    {{
+                      tx(
+                        '当前成员接收方式不可用，请更换联系字段或使用外部接收地址。',
+                        'This member contact is unsupported. Choose another contact field or use an external recipient.'
+                      )
+                    }}
+                  </NAlert>
+                  <NFormItem :label="tx('接收成员（可多选）', 'Members (multiple)')">
+                    <NAlert v-if="memberError" type="error" class="mb-8px">{{ memberError }}</NAlert>
+                    <NButton v-if="memberError" size="small" :disabled="memberLoading" @click="searchMembers()">
+                      {{ tx('重试读取成员', 'Retry member lookup') }}
+                    </NButton>
+                    <NSelect
+                      :id="groupFieldId('member', binding.bindingId)"
+                      :value="selectedMembers(binding)"
+                      multiple
+                      :options="memberOptions"
+                      :loading="memberLoading"
+                      :disabled="formReadOnly"
+                      filterable
+                      remote
+                      clearable
+                      :aria-label="tx('成员', 'Member')"
+                      :aria-invalid="bindingErrorFields[binding.bindingId] === 'member' ? 'true' : undefined"
+                      :aria-describedby="
+                        bindingErrorFields[binding.bindingId] === 'member'
+                          ? `${groupFieldId('member', binding.bindingId)}-error`
+                          : undefined
+                      "
+                      :input-props="groupFieldAriaProps('member', binding.bindingId)"
+                      @update:value="value => updateMembers(binding, value)"
+                      @search="searchMembers"
+                      @focus="searchMembers()"
+                    />
+                  </NFormItem>
+                  <NFormItem
+                    v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]"
+                    :label="tx('联系字段', 'Contact field')"
+                  >
+                    <NSelect
+                      v-model:value="binding.recipientSource.contactField"
+                      :options="[
+                        { label: tx('邮箱', 'Email'), value: 'email' },
+                        { label: tx('手机号', 'Phone'), value: 'phone' },
+                        ...(isAppInstance(binding)
+                          ? [{ label: tx('App 全部有效手机', 'All active App devices'), value: 'appDevice' }]
+                          : [])
+                      ]"
+                      :disabled="formReadOnly"
+                      :aria-label="tx('联系字段', 'Contact field')"
+                      :aria-invalid="bindingErrorFields[binding.bindingId] === 'contact-field' ? 'true' : undefined"
+                      :aria-describedby="
+                        bindingErrorFields[binding.bindingId] === 'contact-field'
+                          ? `${groupFieldId('contact-field', binding.bindingId)}-error`
+                          : undefined
+                      "
+                      :input-props="groupFieldAriaProps('contact-field', binding.bindingId)"
+                      filterable
+                    />
+                  </NFormItem>
+                </template>
               </template>
               <div v-if="isAppAlarmPreset(binding)" class="mb-16px rounded border border-solid border-gray-200 p-12px">
                 <div class="font-600">{{ tx('设备告警内容', 'Device alarm content') }}</div>

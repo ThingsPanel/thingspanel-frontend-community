@@ -48,7 +48,7 @@ vi.mock('naive-ui', async () => {
         )
     }
   })
-  return { NTag: Slot, NButton: Button, NSpace: Slot, NDrawer: Slot, NDrawerContent: Slot }
+  return { NTable: Slot, NEmpty: Slot, NTag: Slot, NButton: Button, NSpace: Slot, NDrawer: Slot, NDrawerContent: Slot }
 })
 
 const ButtonStub = defineComponent({
@@ -201,6 +201,158 @@ describe('notification plugin registration page', () => {
       createElement: (type: Parameters<typeof h>[0], props: Parameters<typeof h>[1], ...children: unknown[]) =>
         h(type, props, () => children)
     })
+  })
+
+  it.runIf(process.env.KIT_HTTP_ORIGIN)(
+    'installs and grants against the isolated notification core',
+    async () => {
+      const origin = process.env.KIT_HTTP_ORIGIN!
+      if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Loopback fixture required')
+      authState.token = process.env.KIT_ADMIN_TOKEN!
+      directoryMock.mockResolvedValue({
+        data: {
+          list: [{ tenant_id: 'tenant-target', name: 'Tenant A', status: 'N', email: 'a@example.test' }],
+          total: 1
+        }
+      })
+      const http = await import('node:http')
+      requestMock.mockImplementation(
+        config =>
+          new Promise((resolve, reject) => {
+            const url = new URL(config.url, origin)
+            if (url.origin !== origin) throw new Error('External request blocked')
+            for (const [k, v] of Object.entries(config.params || {}))
+              if (v !== undefined) url.searchParams.set(k, String(v))
+            const req = http.request(
+              url.href,
+              { method: config.method, headers: { ...config.headers, 'Content-Type': 'application/json' } },
+              res => {
+                let raw = ''
+                res.on('data', b => {
+                  raw += b
+                })
+                res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(raw) }))
+              }
+            )
+            req.on('error', reject)
+            req.end(config.data ? JSON.stringify(config.data) : undefined)
+          })
+      )
+      const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+      const button = (text: string) => wrapper.findAll('button').find(b => b.text() === text)
+      const click = async (text: string) => {
+        await vi.waitFor(
+          () =>
+            expect(
+              button(text)?.attributes('disabled') === undefined && !!button(text),
+              text + ' ' + wrapper.text().slice(0, 450)
+            ).toBe(true),
+          { timeout: 5000 }
+        )
+        await button(text)!.trigger('click')
+      }
+      await click('Install')
+      await vi.waitFor(() => expect(requestMock.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 5000 })
+      await wrapper.setProps({ hubMode: 'local' })
+      await click('Configure')
+      await wrapper.setProps({ configId: 'thingspanel.dingtalk' })
+      await vi.waitFor(() => expect(wrapper.find('option[value="tenant-target"]').exists()).toBe(true))
+      await wrapper.get('select').setValue('tenant-target')
+      await click('Grant access')
+      await click('Configure channels')
+      expect(wrapper.emitted('configureTenant')).toEqual([['tenant-target']])
+      wrapper.unmount()
+    },
+    20000
+  )
+
+  it('installs the catalog version locally and reloads registrations', async () => {
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: envelope({ status: 'registered', pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' })
+      })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: envelope({
+          items: [
+            {
+              id: 'ding-registration',
+              enabled: true,
+              pluginVersion: '1.0.1',
+              pluginId: 'thingspanel.dingtalk',
+              manifest: { name: 'DingTalk', channels: ['im'], capabilities: { deliveryReceipts: false } }
+            }
+          ]
+        })
+      })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text().match(/Built in/g)).toHaveLength(3)
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Install')!
+      .trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations',
+      timeout: 100000,
+      headers: { 'Idempotency-Key': expect.any(String) },
+      data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' }
+    })
+    expect(requestMock).toHaveBeenCalledTimes(3)
+    expect(wrapper.findAll('button').some(b => b.text() === 'Install')).toBe(false)
+    let granted = false
+    const grant = {
+      pluginRegistrationId: 'ding-registration',
+      tenantId: 'tenant-a',
+      enabled: true,
+      version: 1,
+      createdAt: '2026-11-06T00:00:00Z',
+      updatedAt: '2026-11-06T01:00:00Z'
+    }
+    requestMock.mockImplementation(async config => {
+      if (config.method === 'PUT') {
+        granted = true
+        return { status: 200, data: envelope(grant) }
+      }
+      return {
+        status: 200,
+        data: envelope({
+          items: granted ? [grant] : [],
+          page: config.params.page,
+          pageSize: config.params.pageSize,
+          total: Number(granted)
+        })
+      }
+    })
+    await wrapper.setProps({ hubMode: 'local' })
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Configure')!
+      .trigger('click')
+    expect(wrapper.emitted('configure')).toEqual([['thingspanel.dingtalk']])
+    await wrapper.setProps({ configId: 'thingspanel.dingtalk' })
+    await flushPromises()
+    await wrapper.get('select').setValue('tenant-a')
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Grant access')!
+      .trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls.find(([config]) => config.method === 'PUT')?.[0].data).toMatchObject({
+      pluginRegistrationId: 'ding-registration',
+      tenantId: 'tenant-a',
+      enabled: true
+    })
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Configure channels')!
+      .trigger('click')
+    expect(wrapper.emitted('configureTenant')).toEqual([['tenant-a']])
+    wrapper.unmount()
   })
 
   it('sends only plugin credentials to the manifest origin and registers the exact-byte digest through Encore', async () => {

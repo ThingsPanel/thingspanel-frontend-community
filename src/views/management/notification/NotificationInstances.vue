@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { dingTalk, fixedGroup } from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -102,7 +103,8 @@ function instanceFieldAriaProps(name: string) {
   const invalid = localFieldErrors.value[name] || validationError ? true : undefined
   return {
     id: instanceFieldId(name),
-    'aria-label': String(schemaFields.value.find(([field]) => field === name)?.[1].title || name),
+    'aria-label':
+      dingTalkField(name) || String(schemaFields.value.find(([field]) => field === name)?.[1].title || name),
     'aria-invalid': invalid,
     'aria-describedby': localFieldErrors.value[name]
       ? instanceErrorId(name)
@@ -299,6 +301,7 @@ function setSchemaDefaults(config: Record<string, unknown>) {
 function pluginLabel(plugin: NotificationPlugin) {
   if (plugin.pluginId === 'thingspanel.smtp') return tx('邮箱通知', 'Email notifications')
   if (plugin.pluginId === 'thingspanel.unipush') return tx('App 推送', 'App push')
+  if (plugin.pluginId === dingTalk.pluginId) return tx('钉钉群机器人', 'DingTalk group bot')
   return plugin.manifest.name
 }
 function startChannel(plugin: NotificationPlugin) {
@@ -306,7 +309,14 @@ function startChannel(plugin: NotificationPlugin) {
   selectedPluginId.value = plugin.id
   formName.value = pluginLabel(plugin)
 }
+function dingTalkField(name: string) {
+  if (selectedPlugin.value?.pluginId !== dingTalk.pluginId) return
+  if (name === 'secret') return tx('加签密钥', 'Signing secret')
+  if (name === 'webhook') return tx('群机器人 Webhook 地址', 'Group bot Webhook URL')
+}
 function fieldLabel(name: string, schema: SchemaField) {
+  const label = dingTalkField(name)
+  if (label) return label
   if (selectedPlugin.value?.pluginId === 'thingspanel.smtp') {
     const fields: Record<string, string> = {
       host: tx('邮件服务器', 'Mail server'),
@@ -436,6 +446,7 @@ function secretOperation(): NotificationV2.SecretPatch | undefined {
 }
 
 function parseProviderIdentity() {
+  if (selectedPlugin.value?.pluginId === dingTalk.pluginId) return {}
   try {
     const value = JSON.parse(providerIdentityText.value)
     if (
@@ -663,6 +674,9 @@ function updateEnum(name: string, schema: SchemaField, selected: string | null) 
   configValues.value[name] = schema.enum?.find(value => String(value) === selected)
 }
 
+const fixedTestTarget = computed(() =>
+  fixedGroup(plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
+)
 function openTest(row: NotificationInstance) {
   if (!hasTenantContext.value || capabilities.value.canManageAccounts || !capabilities.value.canSendTest) return
   if (pendingTest.value) {
@@ -674,7 +688,7 @@ function openTest(row: NotificationInstance) {
     return
   }
   selectedInstance.value = row
-  testRecipient.value = ''
+  testRecipient.value = fixedTestTarget.value?.address ?? ''
   testContentMode.value = 'text'
   testTitle.value = ''
   testText.value = ''
@@ -991,7 +1005,10 @@ onMounted(loadInstances)
           :options="
             plugins
               .filter(plugin => plugin.enabled)
-              .map(plugin => ({ label: `${plugin.manifest.name} · ${plugin.pluginVersion}`, value: plugin.id }))
+              .map(plugin => ({
+                label: `${plugin.pluginId === dingTalk.pluginId ? pluginLabel(plugin) : plugin.manifest.name} · ${plugin.pluginVersion}`,
+                value: plugin.id
+              }))
           "
           :placeholder="tx('选择已授权插件', 'Choose an authorized plugin')"
           filterable
@@ -1186,7 +1203,8 @@ onMounted(loadInstances)
                 :value="name"
                 :disabled="instanceSaveReadOnly || !selectedInstance?.secretState[name]"
               >
-                {{ name }}{{ selectedInstance?.secretState[name] ? '' : tx('（未配置）', ' (not configured)') }}
+                {{ dingTalkField(name) || name
+                }}{{ selectedInstance?.secretState[name] ? '' : tx('（未配置）', ' (not configured)') }}
               </NCheckbox>
             </NSpace>
           </NCheckboxGroup>
@@ -1195,7 +1213,7 @@ onMounted(loadInstances)
           v-if="
             editorMode === 'create' &&
             selectedPlugin &&
-            !['thingspanel.smtp', 'thingspanel.unipush'].includes(selectedPlugin.pluginId)
+            !['thingspanel.smtp', 'thingspanel.unipush', dingTalk.pluginId].includes(selectedPlugin.pluginId)
           "
           :label="tx('服务账号标识（JSON）', 'Provider account identity (JSON)')"
         >
@@ -1265,7 +1283,8 @@ onMounted(loadInstances)
     <div v-if="selectedInstance" class="mb-12px">{{ selectedInstance.name }}</div>
     <NForm label-placement="top">
       <NFormItem :label="tx('接收目标', 'Recipient')">
-        <NInput v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
+        <span v-if="fixedTestTarget">{{ tx('所选账号绑定的钉钉群', 'Linked DingTalk group') }}</span>
+        <NInput v-else v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
       </NFormItem>
       <NFormItem :label="tx('内容模式', 'Content mode')">
         <NSelect

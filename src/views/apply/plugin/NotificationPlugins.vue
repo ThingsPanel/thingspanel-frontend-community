@@ -27,6 +27,7 @@ import type * as NotificationV2 from '@/service/api/notification-v2.types'
 import dayjs from 'dayjs'
 import { useNotificationTenants } from '@/views/management/notification/tenant-directory'
 
+import { dingTalk, builtInPlugins } from '@/service/api/notification-kit'
 import ProviderSettings from './ProviderSettings.vue'
 
 const props = defineProps<{
@@ -59,8 +60,34 @@ const directoryLoaded = ref(false)
 const expectedPlugin = ref('')
 const officialPlugins = computed(() => [
   { id: 'thingspanel.smtp', label: tx('邮箱通知', 'Email notifications') },
+  { id: 'thingspanel.legacywebhook', label: 'Webhook' },
   { id: 'thingspanel.unipush', label: tx('App 推送', 'App push') }
 ])
+const installing = ref(false)
+const catalog = computed(() => [
+  ...officialPlugins.value,
+  { id: dingTalk.pluginId, label: tx('钉钉群机器人', 'DingTalk group bot') }
+])
+async function installDingTalk() {
+  if (installing.value || !capabilities.value.canManagePlugins) return
+  const generation = viewGeneration.value
+  installing.value = true
+  errorText.value = pageSuccessText.value = ''
+  try {
+    await notificationV2.installDingTalk()
+    if (generation !== viewGeneration.value) return
+    pageSuccessText.value = tx(
+      '钉钉已登记。请在本地插件中授权租户，再为租户配置群机器人账号。',
+      'DingTalk registered. Grant tenant access in local plugins, then configure the bot account.'
+    )
+    await load()
+  } catch (error) {
+    if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
+      errorText.value = notificationErrorMessage(error, '安装失败，请重试。', 'Installation failed. Retry.')
+  } finally {
+    installing.value = false
+  }
+}
 function healthLabel(health: NotificationPlugin['health']) {
   if (health === 'unconfigured') return tx('待配置', 'Configuration required')
   if (health === 'healthy') return tx('正常', 'Healthy')
@@ -68,10 +95,12 @@ function healthLabel(health: NotificationPlugin['health']) {
   return tx('暂无检测结果', 'No check result')
 }
 function pluginName(id: string, name: string) {
-  return officialPlugins.value.find(plugin => plugin.id === id)?.label ?? name
+  return catalog.value.find(plugin => plugin.id === id)?.label ?? name
 }
 const missingPlugins = computed(() =>
-  officialPlugins.value.filter(plugin => !rows.value.some(row => row.pluginId === plugin.id))
+  catalog.value.filter(
+    plugin => (props.hubMode || plugin.id !== dingTalk.pluginId) && !rows.value.some(row => row.pluginId === plugin.id)
+  )
 )
 function openRegistration(id = '') {
   clearDraft()
@@ -585,7 +614,12 @@ const columns: DataTableColumns<NotificationPlugin> = [
     title: tx('插件名称', 'Plugin name'),
     key: 'name',
     minWidth: props.hubMode ? 120 : 150,
-    render: row => pluginName(row.pluginId, row.manifest.name)
+    render: row => (
+      <NSpace>
+        {pluginName(row.pluginId, row.manifest.name)}
+        {builtInPlugins.includes(row.pluginId) && <NTag size="small">{tx('内置', 'Built in')}</NTag>}
+      </NSpace>
+    )
   },
   {
     title: tx('插件 ID', 'Plugin ID'),
@@ -767,7 +801,7 @@ onMounted(load)
         display-directive="show:lazy"
         :tab="tx('服务配置', 'Service settings')"
       >
-        <ProviderSettings inline :plugin="selected.pluginId" @saved="load" />
+        <ProviderSettings :key="selected.pluginId" inline :plugin="selected.pluginId" @saved="load" />
       </NTabPane>
       <NTabPane name="grants" :tab="tx('租户授权与通知渠道', 'Tenant access and channels')">
         <GrantContent />
@@ -807,10 +841,25 @@ onMounted(load)
         <tbody>
           <tr v-for="plugin in visibleMissing" :key="plugin.id">
             <td>{{ plugin.label }}</td>
-            <td>{{ tx('未登记', 'Not registered') }}</td>
             <td>
-              <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
-                {{ hubMode ? tx('添加插件', 'Add plugin') : tx('登记', 'Register') }}
+              {{
+                plugin.id === dingTalk.pluginId
+                  ? dingTalk.pluginVersion
+                  : tx('内置 · 未登记', 'Built in · Not registered')
+              }}
+            </td>
+            <td>
+              <NButton
+                v-if="plugin.id === dingTalk.pluginId"
+                type="primary"
+                size="small"
+                :loading="installing"
+                @click="installDingTalk"
+              >
+                {{ tx('安装', 'Install') }}
+              </NButton>
+              <NButton v-else type="primary" size="small" @click="openRegistration(plugin.id)">
+                {{ tx('登记', 'Register') }}
               </NButton>
             </td>
           </tr>
@@ -820,19 +869,38 @@ onMounted(load)
         <PluginTile v-for="plugin in visibleMissing" :key="plugin.id" kind="notification">
           <template #title>{{ plugin.label }}</template>
           <template #status>
-            <NTag size="small">{{ tx('未登记', 'Not registered') }}</NTag>
+            <NTag size="small">
+              {{
+                plugin.id === dingTalk.pluginId
+                  ? dingTalk.pluginVersion
+                  : tx('内置 · 未登记', 'Built in · Not registered')
+              }}
+            </NTag>
           </template>
           <p>
             {{
-              plugin.id === 'thingspanel.smtp'
-                ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
-                : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
+              plugin.id === dingTalk.pluginId
+                ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
+                : plugin.id === 'thingspanel.legacywebhook'
+                  ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
+                  : plugin.id === 'thingspanel.smtp'
+                    ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
+                    : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
             }}
           </p>
           <span class="text-gray-500">{{ plugin.id }}</span>
           <template #actions>
-            <NButton type="primary" size="small" @click="openRegistration(plugin.id)">
-              {{ hubMode ? tx('添加插件', 'Add plugin') : tx('登记', 'Register') }}
+            <NButton
+              v-if="plugin.id === dingTalk.pluginId"
+              type="primary"
+              size="small"
+              :loading="installing"
+              @click="installDingTalk"
+            >
+              {{ tx('安装', 'Install') }}
+            </NButton>
+            <NButton v-else type="primary" size="small" @click="openRegistration(plugin.id)">
+              {{ tx('登记', 'Register') }}
             </NButton>
           </template>
         </PluginTile>

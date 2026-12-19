@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationClientError, registerNotificationSessionCleanup } from '@/service/api/notification-v2'
 import NotificationInstances from '@/views/management/notification/NotificationInstances.vue'
 
+const testLocale = vi.hoisted(() => ({ value: 'en-us' }))
+
 const { api, authState } = vi.hoisted(() => ({
   api: {
     listPlugins: vi.fn(),
@@ -38,7 +40,7 @@ vi.mock('@/store/modules/auth', async () => {
   const state = reactive(authState)
   return { useAuthStore: () => state }
 })
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en-us' } }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: testLocale }) }))
 vi.mock('naive-ui', async () => {
   const { defineComponent: define, h: createElement } = await import('vue')
   return {
@@ -220,6 +222,7 @@ describe('notification instance page submit boundaries', () => {
   afterEach(() => vi.restoreAllMocks())
 
   beforeEach(() => {
+    testLocale.value = 'en-us'
     vi.stubEnv('VITE_NOTIFICATION_API_BASE_URL', 'https://encore.example.test')
     api.listPlugins.mockReset().mockResolvedValue({ data: { items: [plugin] } })
     api.listInstances.mockReset().mockResolvedValue({ data: { items: [instance], total: 1 } })
@@ -238,6 +241,44 @@ describe('notification instance page submit boundaries', () => {
       createElement: (type: Parameters<typeof h>[0], props: Parameters<typeof h>[1], ...children: unknown[]) =>
         h(type, props, () => children)
     }
+  })
+
+  it('labels DingTalk credentials in Chinese and sends an empty identity', async () => {
+    testLocale.value = 'zh-cn'
+    api.listPlugins.mockResolvedValue({
+      data: {
+        items: [
+          {
+            ...plugin,
+            pluginId: 'thingspanel.dingtalk',
+            manifest: {
+              ...plugin.manifest,
+              channels: ['im'],
+              configSchema: { type: 'object', properties: { secret: { type: 'string' }, webhook: { type: 'string' } } },
+              secretFields: ['secret', 'webhook']
+            }
+          }
+        ]
+      }
+    })
+    api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '配置钉钉群机器人')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[aria-label="服务账号标识（JSON）"]').exists()).toBe(false)
+    await wrapper.get('input[aria-label="加签密钥"]').setValue('test-key')
+    await wrapper.get('input[aria-label="群机器人 Webhook 地址"]').setValue('https://example.test/bot')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '保存')!
+      .trigger('click')
+    await flushPromises()
+    expect(api.createInstance.mock.calls[0][0]).toMatchObject({ name: '钉钉群机器人', providerIdentity: {} })
+    wrapper.unmount()
   })
 
   it('prepares the authorized App channel without asking for a provider identity', async () => {

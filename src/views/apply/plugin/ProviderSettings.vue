@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { webhookOrigins } from '@/service/api/notification-kit'
 import { NCard, NModal } from 'naive-ui'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -8,6 +9,7 @@ const props = defineProps<{ plugin: string; inline?: boolean }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
+const webhook = computed(() => props.plugin === 'thingspanel.legacywebhook')
 const smtp = computed(() => props.plugin === 'thingspanel.smtp')
 const address = ref('')
 const savedAddress = ref('')
@@ -16,7 +18,9 @@ const hasSecret = ref(false)
 const version = ref<number | null>(null)
 const busy = ref(false)
 const error = ref('')
-const needsSecret = computed(() => !smtp.value && (!hasSecret.value || address.value.trim() !== savedAddress.value))
+const needsSecret = computed(
+  () => !webhook.value && !smtp.value && (!hasSecret.value || address.value.trim() !== savedAddress.value)
+)
 async function read() {
   busy.value = true
   error.value = ''
@@ -38,13 +42,21 @@ async function read() {
 }
 async function save() {
   if (version.value === null || busy.value) return
+  const target = webhook.value ? webhookOrigins(address.value) : address.value.trim()
+  if (!target) {
+    error.value = tx(
+      '请填写最多 32 个 HTTPS 来源，不能包含路径、凭据、查询参数或片段。',
+      'Enter up to 32 HTTPS origins without paths, credentials, queries or fragments.'
+    )
+    return
+  }
   busy.value = true
   error.value = ''
   try {
     await notificationV2.saveProviderSettings(props.plugin, {
       version: version.value,
-      address: address.value.trim(),
-      ...(secret.value ? { secret: secret.value } : {})
+      address: target,
+      ...(!webhook.value && secret.value ? { secret: secret.value } : {})
     })
     secret.value = ''
     emit('saved')
@@ -70,21 +82,34 @@ onMounted(read)
     show
     preset="card"
     :class="inline ? 'max-w-640px' : 'w-560px max-w-95vw'"
-    :title="smtp ? tx('邮箱服务配置', 'Email service settings') : tx('App 推送配置', 'App push settings')"
+    :title="
+      webhook
+        ? tx('Webhook 服务配置', 'Webhook settings')
+        : smtp
+          ? tx('邮箱服务配置', 'Email service settings')
+          : tx('App 推送配置', 'App push settings')
+    "
     :mask-closable="!busy"
     @update:show="emit('close')"
   >
     <NForm label-placement="top" :disabled="busy || version === null" @submit.prevent="save">
       <NFormItem
         :label="
-          smtp
-            ? tx('允许的 SMTP 服务器和端口', 'Allowed SMTP hosts and ports')
-            : tx('UniPush 云函数地址', 'UniPush function URL')
+          webhook
+            ? tx('允许的 HTTPS 来源（最多 32 个，用英文逗号分隔）', 'Allowed HTTPS origins (up to 32, comma-separated)')
+            : smtp
+              ? tx('允许的 SMTP 服务器和端口', 'Allowed SMTP hosts and ports')
+              : tx('UniPush 云函数地址', 'UniPush function URL')
         "
       >
-        <NInput v-model:value="address" :placeholder="smtp ? 'smtp.163.com:465' : 'https://…'" />
+        <NInput
+          v-model:value="address"
+          :placeholder="
+            webhook ? 'https://example.com,https://hooks.example.org:8443' : smtp ? 'smtp.163.com:465' : 'https://…'
+          "
+        />
       </NFormItem>
-      <NFormItem v-if="!smtp" :label="tx('云函数调用凭据', 'Cloud credential')">
+      <NFormItem v-if="!smtp && !webhook" :label="tx('云函数调用凭据', 'Cloud credential')">
         <NInput
           v-model:value="secret"
           type="password"

@@ -1,3 +1,4 @@
+import { dingTalk } from './notification-kit'
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { useAuthStore } from '@/store/modules/auth'
 import type * as NotificationV2 from './notification-v2.types'
@@ -538,6 +539,19 @@ export const notificationV2 = {
   },
   listPlugins() {
     return send<{ items: NotificationPlugin[] }>({ method: 'GET', url: '/api/v2/notification-plugins' }, [200])
+  },
+  installDingTalk(idempotencyKey = key()) {
+    return send<typeof dingTalk & { status: 'registered' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: dingTalk,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
   },
   registerPlugin(body: NotificationV2.PluginRegistration, idempotencyKey = key()) {
     return send<NotificationPlugin>(
