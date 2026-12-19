@@ -4,7 +4,7 @@ import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { type FormInst, NButton, NCard, NFlex, useMessage } from 'naive-ui'
 import { deviceGroupTree } from '@/service/api'
-import { warningMessageList } from '@/service/api/alarm-api'
+import { useAlarmOptions } from '@/views/automation/modules/use-alarm-options'
 import PopUp from '@/views/alarm/warning-message/components/pop-up.vue'
 import {
   deviceConfigAll,
@@ -37,12 +37,6 @@ watch(
 
 const configId = ref(route.query.id || null)
 
-// 新建告警弹窗显示状态
-const popUpVisible = ref(false)
-// 新建告警回执
-const newEdit = () => {
-  getAlarmList('')
-}
 // 场景表单实例
 const configFormRef = ref<FormInst | null>(null)
 const actionGroupsReturn = () => {
@@ -347,21 +341,8 @@ const getSceneList = async (name: string) => {
   loadingSelect.value = false
 }
 
-// 告警列表
-const alarmList = ref([])
-// 告警列表查询条件
-const queryAlarm = ref({
-  page: 1,
-  page_size: 10,
-  name: ''
-})
-const getAlarmList = async (name: string) => {
-  queryAlarm.value.name = name || ''
-  loadingSelect.value = true
-  const res = await warningMessageList(queryAlarm.value)
-  loadingSelect.value = false
-  alarmList.value = res.data?.list || []
-}
+const { popUpVisible, openAlarm, onCreated, newEdit, nativeAlarm, alarmLoading, getAlarmList, alarmOptions } =
+  useAlarmOptions()
 
 // 操作设备类型的数据Item
 const instructListItem = ref({
@@ -718,21 +699,24 @@ onMounted(() => {
                   >
                     <NSelect
                       v-model:value="actionGroupItem.action_target"
-                      :options="alarmList"
+                      :options="alarmOptions(actionGroupItem.action_target)"
                       label-field="name"
                       value-field="id"
                       class="max-w-60"
                       :placeholder="$t('common.select')"
                       filterable
-                      remote
-                      :loading="loadingSelect"
-                      @search="getAlarmList"
+                      :remote="!nativeAlarm"
+                      :loading="alarmLoading"
+                      @search="!nativeAlarm && getAlarmList($event)"
                     />
                   </NFormItem>
-                  <NButton class="w-20" dashed type="info" @click="popUpVisible = true">
+                  <NButton class="w-20" dashed type="info" @click="openAlarm(actionGroupItem)">
                     {{ $t('generate.create-alarm') }}
                   </NButton>
                 </NFlex>
+                <small v-if="nativeAlarm" class="ml-6">
+                  仅可选择已启用且允许场景联动触发的事件告警。执行此动作时直接触发，无需在告警中重复设置条件。
+                </small>
               </template>
               <NButton v-if="actionGroupIndex > 0" type="error" @click="deleteActionGroupItem(actionGroupIndex)">
                 {{ $t('generate.delete-execution-action') }}
@@ -745,7 +729,7 @@ onMounted(() => {
         </NButton>
       </NFlex>
     </NForm>
-    <PopUp v-model:visible="popUpVisible" type="add" :edit-data="null" @new-edit="newEdit" />
+    <PopUp v-model:visible="popUpVisible" type="add" :edit-data="null" @created="onCreated" @new-edit="newEdit" />
   </div>
 </template>
 

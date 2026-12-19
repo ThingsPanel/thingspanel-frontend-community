@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
+import SceneList from '@/views/automation/scene-linkage/modules/dataList.vue'
+import { describeTrigger, type SummaryDefinition } from '@/utils/automation/summary'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NCard, NEmpty, NFlex, NInput, NSelect, NTag } from 'naive-ui'
+import { NDrawer, NDrawerContent, NAlert, NButton, NCard, NEmpty, NFlex, NInput, NSelect, NTag } from 'naive-ui'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   AutomationNativeError,
@@ -20,6 +22,42 @@ const props = defineProps<{
   kind: 'automation' | 'alarm_policy'
 }>()
 
+const RuleEditor = defineAsyncComponent(() => import('@/views/automation/rule-edit/index.vue'))
+const choosing = ref(false)
+const title = computed(() => (props.kind === 'automation' ? '自动化' : '告警规则'))
+const editing = ref<{
+  kind: 'automation' | 'alarm_policy'
+  scope: 'device' | 'template'
+  id: string
+  ruleId?: string
+}>()
+const parentId = ref('')
+async function closeEditor() {
+  editing.value = undefined
+  await reload()
+}
+function alarmSummary(id: string) {
+  const definition = rules.value.find(rule => rule.id === id)?.definition
+  if (!definition) return ''
+  const recovery = definition.recovery as SummaryDefinition['trigger']
+  const level = definition.alarm?.level
+  return [
+    '触发：' + describeTrigger(definition.trigger as SummaryDefinition['trigger']),
+    recovery ? '恢复：' + describeTrigger(recovery) : '',
+    level ? { H: '告警级别：高', M: '告警级别：中', L: '告警级别：低' }[level] : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+function notificationLabel(id: string) {
+  const rule = rules.value.find(item => item.id === id)
+  if (!rule) return '通知方式待加载'
+  const a = rule.definition.alarm
+  if (a?.notify_use_default) return '跟随租户默认策略'
+  if (a?.notify_policy_id || a?.notify_alias_id)
+    return '指定通知策略' + (a.notify_revision ? ' · v' + a.notify_revision : '')
+  return '仅记录告警'
+}
 const authStore = useAuthStore()
 const router = useRouter()
 const canManage = computed(() => authStore.userInfo.roles?.includes('TENANT_ADMIN') ?? false)
@@ -42,7 +80,26 @@ let requestGeneration = 0
 const selectedRule = computed(() => rules.value.find(rule => rule.id === selectedRuleId.value) ?? null)
 const parameters = computed(() => selectedRule.value?.definition.params ?? [])
 const hasMoreRules = computed(() => rules.value.length < totalRules.value)
-const candidateOptions = computed(() => rules.value.map(rule => ({ label: rule.name, value: rule.id })))
+function unavailable(rule: AutomationRule) {
+  if (props.scope === 'device' && deviceRules.value.some(r => r.rule_id === rule.id && r.source !== 'condition'))
+    return '本机已绑定或继承'
+  if (
+    props.scope === 'template' &&
+    templateData.value?.bindings.some(b => b.rule_id === rule.id && b.enabled && !b.detached_at)
+  )
+    return '模板已绑定'
+  const scope = rule.definition.trigger_scope as { device_ids?: string[]; device_config_ids?: string[] } | undefined
+  if (!scope) return ''
+  if (props.scope === 'device' && scope.device_ids?.includes(props.targetId)) return ''
+  if (scope.device_config_ids?.includes(props.scope === 'template' ? props.targetId : parentId.value)) return ''
+  return '不在触发范围内'
+}
+const candidateOptions = computed(() =>
+  rules.value.map(rule => {
+    const reason = unavailable(rule)
+    return { label: reason ? rule.name + '（' + reason + '）' : rule.name, value: rule.id, disabled: !!reason }
+  })
+)
 const ruleKinds = computed(() => new Map(rules.value.map(rule => [rule.id, rule.kind])))
 const bindingKind = (binding: AutomationBinding) => binding.kind || ruleKinds.value.get(binding.rule_id)
 const templatesBindings = computed(() => {
@@ -50,21 +107,8 @@ const templatesBindings = computed(() => {
   return templateData.value.bindings.filter(binding => bindingKind(binding) === props.kind)
 })
 const unresolvedBindings = computed(() => templateData.value?.bindings.filter(binding => !bindingKind(binding)) ?? [])
-const otherKindBindings = computed(
-  () =>
-    templateData.value?.bindings.filter(binding => {
-      const kind = bindingKind(binding)
-      return kind && kind !== props.kind
-    }) ?? []
-)
-const bindingKindSummary = computed(() => {
-  const counts = new Map<string, number>()
-  for (const binding of templateData.value?.bindings ?? []) {
-    const kind = bindingKind(binding) || 'unknown'
-    counts.set(kind, (counts.get(kind) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-})
+const activeBindings = computed(() => templatesBindings.value.filter(b => b.enabled && !b.detached_at))
+const historyBindings = computed(() => templatesBindings.value.filter(b => !b.enabled || b.detached_at))
 const isPartial = computed(() => issues.value.length > 0)
 const visibleDeviceRules = computed(() => deviceRules.value.filter(rule => rule.kind === props.kind))
 
@@ -81,6 +125,10 @@ function operationKey(fingerprint: string): string {
 }
 
 function openRule(id?: string) {
+  if (props.scope === 'template' || props.kind === 'alarm_policy') {
+    editing.value = { kind: props.kind, scope: props.scope, id: props.targetId, ruleId: id }
+    return
+  }
   const query =
     props.scope === 'device'
       ? { device_id: props.targetId, backType: 'device', kind: props.kind }
@@ -125,6 +173,7 @@ async function reload() {
       ])
       if (generation !== requestGeneration) return
       if (responseResult.status === 'fulfilled') {
+        parentId.value = responseResult.value.device_config_id || ''
         deviceRules.value = responseResult.value.rules
         issues.value = responseResult.value.issues ?? []
       } else {
@@ -172,6 +221,10 @@ async function loadMoreRules() {
   }
 }
 
+function togglePicker() {
+  choosing.value = !choosing.value
+  resetParameters(null)
+}
 function resetParameters(ruleId: string | null) {
   for (const key of Object.keys(parameterValues)) delete parameterValues[key]
   const selectedId = ruleId ?? ''
@@ -202,7 +255,7 @@ function isCurrentOperation(generation: number, scope: 'device' | 'template', ta
 }
 
 async function attachRule() {
-  if (!canManage.value || writing.value || !selectedRule.value) return
+  if (!canManage.value || writing.value || !selectedRule.value || unavailable(selectedRule.value)) return
   const generation = requestGeneration
   const scope = props.scope
   const targetId = props.targetId
@@ -221,6 +274,7 @@ async function attachRule() {
     await automationNative.attach(ruleId, { ...bodyBase, request_id: operationKey(fingerprint) })
     if (!isCurrentOperation(generation, scope, targetId, kind)) return
     pendingKeys.delete(fingerprint)
+    choosing.value = false
     resetParameters('')
     writing.value = false
     await reload()
@@ -269,6 +323,9 @@ async function detach(binding: AutomationBinding | EffectiveAutomationRule) {
 watch(
   () => [props.scope, props.targetId, props.kind],
   () => {
+    editing.value = undefined
+    choosing.value = false
+    parentId.value = ''
     deviceRules.value = []
     templateData.value = null
     rules.value = []
@@ -288,6 +345,27 @@ watch(
 
 <template>
   <div class="native-automation-panel">
+    <NDrawer :show="!!editing" :width="'min(1360px, 100vw)'" :mask-closable="false" :close-on-esc="false">
+      <NDrawerContent :title="scope === 'device' ? '本机告警规则' : '模板' + title">
+        <NAlert v-if="scope === 'template'" type="info">
+          当前模板关联 {{ templateData?.device_count ?? '未知数量的' }} 台设备。启用后符合条件的关联设备均可能触发{{
+            title
+          }}。
+        </NAlert>
+        <NButton
+          v-if="editing && !editing.ruleId && kind === 'automation'"
+          text
+          type="primary"
+          class="my-3"
+          @click="
+            router.push({ path: '/automation/linkage-edit', query: { device_config_id: targetId, backType: 'config' } })
+          "
+        >
+          使用原场景联动编辑器
+        </NButton>
+        <RuleEditor v-if="editing" :alarm-target="editing" :template-device-count="templateData?.device_count" @close="closeEditor" />
+      </NDrawerContent>
+    </NDrawer>
     <NAlert v-if="readError" class="mb-4" type="error" :show-icon="false">{{ readError }}</NAlert>
     <NAlert v-if="optionsError" class="mb-4" type="warning" :show-icon="false">{{ optionsError }}</NAlert>
     <NAlert
@@ -311,7 +389,22 @@ watch(
       {{ issue.message }}
     </NAlert>
 
-    <NCard v-if="canManage" size="small" class="mb-4">
+    <NFlex v-if="scope === 'template'" justify="space-between" align="center" class="mb-4">
+      <div>
+        <strong>{{ title }}</strong>
+        <span v-if="templateData" class="ml-3 text-secondary">当前模板关联 {{ templateData.device_count }} 台设备</span>
+      </div>
+      <NFlex align="center">
+        <NButton text :loading="loading" @click="reload">刷新</NButton>
+        <template v-if="canManage">
+          <NButton type="primary" @click="openRule()">新建{{ title }}</NButton>
+          <NButton :disabled="writing" @click="togglePicker">
+            {{ choosing ? '取消引用' : '引用已有规则' }}
+          </NButton>
+        </template>
+      </NFlex>
+    </NFlex>
+    <NCard v-if="canManage && (scope === 'device' || choosing)" size="small" class="mb-4">
       <NFlex align="center" wrap>
         <NSelect
           :value="selectedRuleId || null"
@@ -322,11 +415,22 @@ watch(
           :placeholder="kind === 'automation' ? '选择已有自动化规则' : '选择已有告警规则'"
           @update:value="resetParameters"
         />
-        <NButton type="primary" :disabled="!selectedRule || writing" :loading="writing" @click="attachRule">
-          {{ scope === 'device' ? '绑定到本设备' : '绑定到模板' }}
+        <NButton
+          type="primary"
+          :disabled="!selectedRule || writing || loading || !!unavailable(selectedRule)"
+          :loading="writing"
+          @click="attachRule"
+        >
+          {{ scope === 'device' ? '绑定到本设备' : '确认引用' }}
         </NButton>
-        <NButton @click="openRule()">{{ kind === 'alarm_policy' ? '新建告警规则' : '新建规则' }}</NButton>
+        <NButton v-if="scope === 'device'" @click="openRule()">
+          {{ kind === 'alarm_policy' ? '新建告警规则' : '新建规则' }}
+        </NButton>
       </NFlex>
+      <div v-if="kind === 'alarm_policy' && selectedRule" class="mt-3">
+        沿用原规则条件和通知设置 · {{ notificationLabel(selectedRule.id) }} ·
+        {{ selectedRule.enabled ? '已启用' : '停用中' }}
+      </div>
       <div v-if="selectedRule" class="mt-3 grid gap-3 md:grid-cols-2">
         <label v-for="param in parameters" :key="param.key" class="parameter-field">
           <span class="parameter-field__label">{{ param.description || param.key }} ({{ param.key }})</span>
@@ -383,7 +487,17 @@ watch(
               </NTag>
             </div>
             <NFlex v-if="canManage" align="center">
-              <NButton size="small" @click="openRule(rule.rule_id)">管理规则</NButton>
+              <template v-if="kind === 'alarm_policy' && rule.source === 'template'">
+                <NButton
+                  v-if="parentId"
+                  size="small"
+                  @click="router.push({ path: '/device/template/detail', query: { id: parentId, tab: 'alarm' } })"
+                >
+                  查看来源模板
+                </NButton>
+                <span v-else>模板继承，只读</span>
+              </template>
+              <NButton v-else size="small" @click="openRule(rule.rule_id)">管理规则</NButton>
               <NButton
                 v-if="canManage && rule.source === 'device' && rule.binding_id"
                 size="small"
@@ -396,7 +510,10 @@ watch(
               </NButton>
             </NFlex>
           </NFlex>
-          <div class="mt-2 text-secondary">来源：{{ sourceLabel(rule.source) }}</div>
+          <div class="mt-2 text-secondary">
+            来源：{{ sourceLabel(rule.source) }}
+            <span v-if="kind === 'alarm_policy'">· {{ notificationLabel(rule.rule_id) }}</span>
+          </div>
           <div v-if="rule.effective_params && Object.keys(rule.effective_params).length" class="mt-2">
             <strong>生效参数</strong>
             <div v-for="[key, value] in Object.entries(rule.effective_params)" :key="key">{{ key }}：{{ value }}</div>
@@ -408,44 +525,42 @@ watch(
       </div>
     </template>
     <template v-else>
-      <NFlex v-if="bindingKindSummary.length" class="mb-3" align="center" wrap>
-        <span class="text-secondary">模板绑定类型：</span>
-        <NTag v-for="[kind, count] in bindingKindSummary" :key="kind" :type="kind === props.kind ? 'info' : 'default'">
-          {{ kind === 'unknown' ? '类型未知' : kind }} · {{ count }}
-        </NTag>
-      </NFlex>
       <NAlert v-if="unresolvedBindings.length > 0" class="mb-4" type="warning" :show-icon="false">
-        有 {{ unresolvedBindings.length }} 条绑定没有 kind，且当前规则页未能匹配；类型未知，不能据此认定此类绑定为空。
+        有 {{ unresolvedBindings.length }} 条绑定尚未确认类型，未计入下方规则。
       </NAlert>
       <NAlert v-if="isPartial && templatesBindings.length === 0" class="mb-4" type="warning" :show-icon="false">
         依赖数据未能完整读取，当前没有可确认的模板规则清单。
       </NAlert>
-      <NAlert
-        v-if="templatesBindings.length === 0 && otherKindBindings.length > 0"
-        class="mb-4"
-        type="info"
-        :show-icon="false"
-      >
-        已确认 {{ otherKindBindings.length }} 条绑定属于其他规则类型；本页仅显示 {{ kind }}。
-      </NAlert>
-      <NEmpty
-        v-if="
-          templatesBindings.length === 0 &&
-          !isPartial &&
-          !readError &&
-          unresolvedBindings.length === 0 &&
-          otherKindBindings.length === 0
-        "
-        description="此模板当前没有该类绑定规则。"
+      <SceneList
+        v-if="kind === 'automation'"
+        :device_config_id="targetId"
+        back-type="config"
+        :bindings="activeBindings"
+        :detached="historyBindings"
+        :catalog="rules"
+        :can-manage="canManage"
+        @manage="openRule"
+        @detach="detach"
       />
-      <div v-if="templatesBindings.length > 0" class="native-rule-list">
-        <NCard v-for="binding in templatesBindings" :key="binding.id" size="small" class="mb-3">
+      <NEmpty
+        v-else-if="!activeBindings.length && !isPartial && !readError && !unresolvedBindings.length"
+        description="暂无告警规则"
+      />
+      <div v-else-if="kind === 'alarm_policy'" class="native-rule-list">
+        <NCard v-for="binding in activeBindings" :key="binding.id" size="small" class="mb-3">
           <NFlex justify="space-between" align="center">
             <div>
               <strong>{{ binding.rule_name || ruleName(binding.rule_id) }}</strong>
-              <NTag class="ml-2" :type="binding.enabled && !binding.detached_at ? 'success' : 'default'">
-                {{ binding.enabled && !binding.detached_at ? '已绑定' : '已解绑' }}
-              </NTag>
+              <span v-if="kind === 'alarm_policy'">
+                · {{ notificationLabel(binding.rule_id) }} ·
+                {{
+                  rules.find(r => r.id === binding.rule_id)?.enabled === false
+                    ? '已停用'
+                    : rules.find(r => r.id === binding.rule_id)?.enabled
+                      ? '已启用'
+                      : '状态待确认'
+                }}
+              </span>
             </div>
             <NFlex v-if="canManage" align="center">
               <NButton size="small" @click="openRule(binding.rule_id)">管理规则</NButton>
@@ -457,25 +572,26 @@ watch(
                 :loading="writing"
                 @click="detach(binding)"
               >
-                解绑
+                解除引用
               </NButton>
             </NFlex>
           </NFlex>
-          <div class="mt-2 text-secondary">来源：{{ sourceLabel(binding.source) }}</div>
-          <div class="mt-2 text-secondary">规则版本 {{ binding.revision }} · {{ binding.created_at }}</div>
+          <div class="mt-2 text-secondary">{{ alarmSummary(binding.rule_id) }}</div>
           <div v-if="binding.effective_params && Object.keys(binding.effective_params).length" class="mt-2">
             <strong>模板生效参数</strong>
             <div v-for="[key, value] in Object.entries(binding.effective_params)" :key="key">
               {{ key }}：{{ value }}
             </div>
           </div>
-          <div v-else class="mt-2 text-secondary">此绑定没有生效参数返回。</div>
         </NCard>
       </div>
-      <div v-if="templateData" class="mt-3 text-secondary">
-        已绑定 {{ templateData.attached }} 项，已解绑 {{ templateData.detached }} 项；当前模板设备数
-        {{ templateData.device_count }}。
-      </div>
+      <details v-if="historyBindings.length" class="mt-4 text-secondary">
+        <summary class="cursor-pointer">查看解绑记录</summary>
+        <div v-for="b in historyBindings" :key="b.id">
+          {{ b.rule_name || ruleName(b.rule_id) }} · {{ b.detached_at || '已解绑' }}
+          <NButton text @click="openRule(b.rule_id)">查看</NButton>
+        </div>
+      </details>
     </template>
   </div>
 </template>

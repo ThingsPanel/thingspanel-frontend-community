@@ -477,7 +477,11 @@ async function send<T>(
     const response = await createTransport().request({
       ...config,
       signal: controller.signal,
-      headers: { Authorization: `Bearer ${session.token}`, ...(config.headers || {}) }
+      headers: {
+        Authorization: `Bearer ${session.token}`,
+        ...(config.url?.startsWith('/api/v2/notification-groups') ? { 'X-Notification-Binding-Version': '2' } : {}),
+        ...(config.headers || {})
+      }
     })
     return validateEnvelope<T>(response, session, expected, mutating)
   } catch (error) {
@@ -497,6 +501,28 @@ async function send<T>(
     signal?.removeEventListener('abort', abortRequest)
     if (controller) inflight.delete(controller)
   }
+}
+
+// Catalog pages use the same authenticated transport and session invalidation as Core groups.
+export async function notificationRequest<T>(
+  path: string,
+  options: { method?: string; body?: unknown; idempotencyKey?: string; signal?: AbortSignal } = {}
+): Promise<T> {
+  if (!path.startsWith('/api/v2/notification-')) throw new Error('Invalid notification route')
+  const method = (options.method || 'GET').toUpperCase()
+  const writing = method !== 'GET'
+  const response = await send<T>(
+    {
+      method,
+      url: path,
+      data: options.body,
+      headers: writing ? { 'Idempotency-Key': options.idempotencyKey || key() } : {}
+    },
+    writing ? [200, 201] : [200],
+    writing,
+    options.signal
+  )
+  return response.data
 }
 
 function key() {
@@ -545,6 +571,19 @@ export const notificationV2 = {
       {
         method: 'POST',
         url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: dingTalk,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  uninstallDingTalk(idempotencyKey = key()) {
+    return send<typeof dingTalk & { status: 'uninstalled' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations/uninstall',
         timeout: 100000,
         data: dingTalk,
         headers: { 'Idempotency-Key': idempotencyKey }

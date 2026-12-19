@@ -106,14 +106,22 @@ function toPolicyRow(
   groupNames: Record<string, string>
 ) {
   const notify = (rule.definition.steps ?? []).find(step => step.kind === 'notify')
-  const groupId = rule.definition.alarm?.notify_alias_id ?? notify?.notification_policy_id ?? ''
+  const alarm = rule.definition.alarm
+  const groupId = alarm?.notify_alias_id ?? notify?.notification_policy_id ?? ''
+  const display = alarm?.notify_use_default
+    ? '跟随租户默认策略'
+    : alarm?.notify_policy_id
+      ? '指定通知策略' + (alarm.notify_revision ? ' · v' + alarm.notify_revision : '')
+      : groupId
+        ? groupNames[groupId] || '指定通知组'
+        : '仅记录告警'
   return {
     id: rule.id,
     name: rule.name,
     description: rule.definition.description ?? '',
     alarm_level: rule.definition.alarm?.level ?? '',
     notification_group_id: groupId,
-    notification_group_name: groupNames[groupId] ?? '',
+    notification_group_name: display,
     enabled: rule.enabled ? 'Y' : 'N',
     version: rule.version
   }

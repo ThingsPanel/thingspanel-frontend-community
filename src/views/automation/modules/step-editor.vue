@@ -13,6 +13,7 @@ import { computed } from 'vue'
 import { NButton, NCard, NInput, NSelect, NSwitch, NTag } from 'naive-ui'
 import type { FormStep } from '@/utils/automation/form'
 import { MAX_BRANCH_DEPTH, emptyStep } from '@/utils/automation/form'
+import NotificationActionFields from './notification-action-fields.vue'
 import ConditionEditor from './condition-editor.vue'
 
 const steps = defineModel<FormStep[]>({ required: true })
@@ -21,7 +22,7 @@ const props = defineProps<{
   pathPrefix: string
   depth?: number
   allowScene?: boolean
-  alarmPolicyOptions?: { label: string; value: string }[]
+  alarmPolicyOptions?: (current?: string) => { name: string; id: string; disabled?: boolean }[]
 }>()
 
 const depth = computed(() => props.depth ?? 0)
@@ -133,10 +134,12 @@ function errorAt(index: number, field: string) {
       <template v-else-if="step.kind === 'alarm'">
         <div class="steps__row">
           <NSelect
-            v-if="alarmPolicyOptions?.length"
+            v-if="alarmPolicyOptions"
             :value="step.alarm_policy_id"
-            :options="alarmPolicyOptions"
-            placeholder="选择告警策略"
+            :options="alarmPolicyOptions(step.alarm_policy_id)"
+            label-field="name"
+            value-field="id"
+            placeholder="选择联动可触发的告警"
             filterable
             class="w-260px"
             @update:value="(value: string) => update(index, { alarm_policy_id: value })"
@@ -153,11 +156,14 @@ function errorAt(index: number, field: string) {
 
       <template v-else-if="step.kind === 'notify'">
         <div class="steps__row">
-          <NInput
-            :value="step.notification_policy_id"
-            placeholder="通知策略 ID"
-            class="w-260px"
-            @update:value="(value: string) => update(index, { notification_policy_id: value })"
+          <NotificationActionFields
+            :path="`${pathPrefix}[${index}].notification_policy_id`"
+            :policy="step.notification_policy_id"
+            :revision="step.notification_revision"
+            :content="step.value"
+            @update:policy="value => update(index, { notification_policy_id: value || '' })"
+            @update:revision="value => update(index, { notification_revision: value })"
+            @update:content="value => update(index, { value: value || '' })"
           />
         </div>
       </template>

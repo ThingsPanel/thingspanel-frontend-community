@@ -95,6 +95,7 @@ const InputStub = defineComponent({
   }
 })
 const stubs = {
+  QuickSetup: true,
   NCard: PassStub,
   NAlert: PassStub,
   NSpace: PassStub,
@@ -112,6 +113,22 @@ describe('tenant default notification policy', () => {
     putPolicy.mockReset()
     addAlarm.mockReset()
     editAlarm.mockReset()
+  })
+
+  it('allows alarm and unrestricted policies but excludes direct-only defaults', async () => {
+    const availablePolicies = [
+      policy,
+      { ...policy, nativeGroupId: 'direct', name: 'Direct only', eventType: 'direct' },
+      { ...policy, nativeGroupId: 'alarm', name: 'Alarm only', eventType: 'alarm' }
+    ]
+    getPolicy.mockResolvedValueOnce({ data: { version: 4, selected: null, availablePolicies }, error: null })
+    const wrapper = mount(NotificationDefaultPolicy, { global: { stubs } })
+    await flushPromises()
+    const select = wrapper.get('select')
+    expect(select.text()).toContain('Main policy')
+    expect(select.text()).toContain('Alarm only')
+    expect(select.text()).not.toContain('Direct only')
+    wrapper.unmount()
   })
 
   it('saves, reads back and clears using the frozen native ID/version contract', async () => {
@@ -143,6 +160,22 @@ describe('tenant default notification policy', () => {
     wrapper.unmount()
   })
 
+  it('retains an unavailable default without selecting another policy', async () => {
+    getPolicy.mockResolvedValue({
+      data: {
+        version: 8,
+        selected: { ...policy, ready: false },
+        availablePolicies: [{ ...policy, nativeGroupId: 'other' }]
+      }
+    })
+    const wrapper = mount(NotificationDefaultPolicy, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('select').element.value).toBe('native-1')
+    expect(wrapper.text()).toContain('Check publication and channels')
+    expect(putPolicy).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('does not retry a stale-version update and tells the user to refresh', async () => {
     getPolicy.mockResolvedValue({ data: { version: 8, selected: null, availablePolicies: [policy] }, error: null })
     putPolicy.mockRejectedValue({ error: { status: 409, message: 'version conflict' } })
@@ -153,6 +186,11 @@ describe('tenant default notification policy', () => {
     await flushPromises()
     expect(putPolicy).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('The default policy changed elsewhere. Refresh and choose again.')
+    expect(wrapper.get('button').element.disabled).toBe(true)
+    await wrapper.findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(wrapper.get('button').element.disabled).toBe(false)
+    expect(putPolicy).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

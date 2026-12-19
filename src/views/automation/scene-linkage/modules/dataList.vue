@@ -1,5 +1,5 @@
 <script lang="tsx" setup>
-import { computed, getCurrentInstance, ref } from 'vue'
+import { computed, getCurrentInstance, ref, watch } from 'vue'
 // import { useRouter } from 'vue-router';
 import { NButton, NCard, NFlex, NPagination, useDialog } from 'naive-ui'
 import { PencilOutline as editIcon, TrashOutline as trashIcon } from '@vicons/ionicons5'
@@ -17,6 +17,8 @@ import {
 import { $t } from '@/locales'
 import { deviceAlarmList } from '@/service/api'
 import { demoAutomationLogs, demoAutomations, isDeviceDetailDemo } from '@/utils/device-detail-demo-data'
+import { automationNative, type AutomationBinding, type AutomationRule } from '@/service/api/automation-native-client'
+import { summarizeDefinition } from '@/utils/automation/summary'
 const dialog = useDialog()
 // const router = useRouter();
 const { routerPushByKey } = useRouterPush()
@@ -26,6 +28,10 @@ interface Props {
   device_id?: string
   // eslint-disable-next-line vue/prop-name-casing
   device_config_id?: string
+  bindings?: AutomationBinding[]
+  detached?: AutomationBinding[]
+  catalog?: AutomationRule[]
+  canManage?: boolean
   isAlarm?: boolean
   // eslint-disable-next-line vue/no-unused-properties
   backType?: string
@@ -80,7 +86,61 @@ const queryData = ref({
 const dataTotal = ref(0)
 const listError = ref('')
 
+const emit = defineEmits<{ manage: [id: string]; detach: [binding: AutomationBinding] }>()
+const direct = ref<AutomationRule[]>([])
+const search = ref('')
+const busy = ref(false)
+let generation = 0
+const merged = computed(() => {
+  const byId = new Map(direct.value.map(rule => [rule.id, rule]))
+  // A target in the original definition must not restore a detached template row.
+  for (const binding of props.detached ?? []) {
+    if (binding.detached_at) byId.delete(binding.rule_id)
+  }
+  const bindings = new Map(props.bindings?.map(b => [b.rule_id, b]))
+  const catalog = new Map(props.catalog?.map(rule => [rule.id, rule]))
+  return Array.from(new Set([...byId.keys(), ...bindings.keys()]))
+    .map(id => {
+      const binding = bindings.get(id)
+      const rule = byId.get(id) ?? catalog.get(id)
+      return { id, name: rule?.name || binding?.rule_name || id, binding, rule, direct: byId.has(id) }
+    })
+    .filter(row => row.name.toLowerCase().includes(search.value))
+})
+const rows = computed(() => merged.value.slice((queryData.value.page - 1) * 12, queryData.value.page * 12))
+watch(
+  () => merged.value.length,
+  n => {
+    queryData.value.page = Math.min(queryData.value.page, Math.max(1, Math.ceil(n / 12)))
+  }
+)
+async function loadDirect() {
+  const current = ++generation
+  busy.value = true
+  listError.value = ''
+  const list: AutomationRule[] = []
+  try {
+    while (current === generation) {
+      const result = await automationNative.rules({
+        kind: 'automation',
+        device_config_id: props.device_config_id,
+        limit: 200,
+        offset: list.length
+      })
+      if (current !== generation) return
+      list.push(...result.rules)
+      if (list.length >= result.total) break
+      if (!result.rules.length) throw new Error('自动化列表未完整加载')
+    }
+    direct.value = list
+  } catch (error) {
+    if (current === generation) listError.value = error instanceof Error ? error.message : '加载自动化失败'
+  } finally {
+    if (current === generation) busy.value = false
+  }
+}
 const getData = async () => {
+  if (props.bindings) return loadDirect()
   queryData.value.device_id = props.device_id
   queryData.value.device_config_id = props.device_config_id
   let res: any = null
@@ -97,11 +157,17 @@ const getData = async () => {
   }
 }
 const handleQuery = async () => {
+  if (props.bindings) {
+    search.value = queryData.value.name.trim().toLowerCase()
+    queryData.value.page = 1
+    return
+  }
   queryData.value.page = 1
   await getData()
 }
 const handleReset = async () => {
   queryData.value.name = ''
+  search.value = ''
   queryData.value.page = 1
   await getData()
 }
@@ -187,11 +253,66 @@ const getPlatform = computed(() => {
   const { proxy }: any = getCurrentInstance()
   return proxy.getPlatform()
 })
-getData()
+if (props.bindings) watch(() => props.bindings, loadDirect, { immediate: true })
+else getData()
 </script>
 
 <template>
-  <NCard class="w-full">
+  <div v-if="bindings">
+    <NAlert v-if="listError" type="error">{{ listError }}</NAlert>
+    <NFlex v-if="direct.length || bindings.length || search" class="mb-3">
+      <NInput
+        v-model:value="queryData.name"
+        style="max-width: 280px"
+        placeholder="搜索自动化名称"
+        clearable
+        @keyup.enter="handleQuery"
+      />
+      <NButton @click="handleQuery">搜索</NButton>
+      <NButton @click="handleReset">重置</NButton>
+    </NFlex>
+    <NSpin :show="busy">
+      <NEmpty v-if="!rows.length && !busy && !listError" :description="search ? '没有匹配的自动化' : '暂无自动化'" />
+      <div v-for="row in rows" :key="row.id" class="mb-3">
+        <NCard size="small">
+          <NFlex justify="space-between" align="center">
+            <strong>{{ row.name }}</strong>
+            <NFlex align="center">
+              <NSwitch
+                v-if="row.direct && row.rule"
+                :value="row.rule.enabled"
+
+                @update:value="linkActivation(row)"
+              />
+              <span v-else-if="row.rule">{{ row.rule.enabled ? '已启用' : '已停用' }}</span>
+              <NButton v-if="row.binding" size="small" @click="emit('manage', row.id)">管理规则</NButton>
+              <NButton v-if="row.direct && !row.binding" size="small" @click="linkEdit(row)">编辑</NButton>
+              <NButton size="small" @click="openLog(row)">日志</NButton>
+              <NButton v-if="row.binding && canManage" size="small" @click="emit('detach', row.binding)">
+                解除引用
+              </NButton>
+              <NButton
+                v-if="row.direct && !row.binding"
+                size="small"
+                type="error"
+                ghost
+
+                @click="deleteLink(row)"
+              >
+                删除
+              </NButton>
+            </NFlex>
+          </NFlex>
+          <div v-if="row.rule" class="mt-2 text-secondary">{{ summarizeDefinition(row.rule.definition) }}</div>
+          <div v-for="(value, key) in row.binding?.effective_params ?? row.binding?.params" :key="key">
+            {{ key }}：{{ value }}
+          </div>
+        </NCard>
+      </div>
+    </NSpin>
+    <NPagination v-if="merged.length > 12" v-model:page="queryData.page" :item-count="merged.length" :page-size="12" />
+  </div>
+  <NCard v-else class="w-full">
     <NAlert v-if="listError" type="error" class="mb-12px">{{ listError }}</NAlert>
     <div class="content-header mb-5">
       <div class="content-header__title">
@@ -240,6 +361,7 @@ getData()
           <template #top-right-icon>
             <n-switch
               v-model:value="item.enabled"
+
               checked-value="Y"
               unchecked-value="N"
               @update-value="() => linkActivation(item)"
@@ -296,6 +418,7 @@ getData()
               </n-ellipsis>
             </div>
             <n-switch
+
               v-model:value="item.enabled"
               checked-value="Y"
               unchecked-value="N"

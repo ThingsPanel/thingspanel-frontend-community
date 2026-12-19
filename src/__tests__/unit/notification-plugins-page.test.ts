@@ -203,6 +203,31 @@ describe('notification plugin registration page', () => {
     })
   })
 
+  it('only uninstalls DingTalk and explains active tenant grants before retrying', async () => {
+    const bot = { id: 'ding-registration', pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1', enabled: false,
+      manifest: { name: 'DingTalk', channels: ['im'], capabilities: { deliveryReceipts: false } } }
+    const smtp = { ...bot, id: 'mail-registration', pluginId: 'thingspanel.smtp' }
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    requestMock.mockResolvedValueOnce({ status: 200, data: envelope({ items: [bot, smtp] }) })
+      .mockResolvedValueOnce({ status: 409, data: { details: { reason: 'plugin_active_grants' } } })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ status: 'uninstalled' }) })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [smtp] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'local' }, global: { stubs } })
+    await flushPromises()
+    const buttons = () => wrapper.findAll('button').filter(b => b.text() === 'Uninstall')
+    expect(buttons()).toHaveLength(1)
+    await buttons()[0].trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Revoke all tenant grants first.')
+    expect(requestMock.mock.calls[1][0]).toMatchObject({ method: 'POST', url: '/api/v2/notification-plugin-installations/uninstall',
+      data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' }, headers: { 'Idempotency-Key': expect.any(String) } })
+    await buttons()[0].trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(buttons()).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it.runIf(process.env.KIT_HTTP_ORIGIN)(
     'installs and grants against the isolated notification core',
     async () => {

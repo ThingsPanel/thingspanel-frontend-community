@@ -7,6 +7,7 @@ import NotificationDeliveries from '@/views/alarm/notification-record/Notificati
 
 const { api, cleanups, authState, authStateProxy } = vi.hoisted(() => ({
   api: {
+    failures: vi.fn(),
     listInstances: vi.fn(),
     listNotifications: vi.fn(),
     listDeliveries: vi.fn(),
@@ -21,6 +22,7 @@ const { api, cleanups, authState, authStateProxy } = vi.hoisted(() => ({
   }
 }))
 
+vi.mock('@/service/api/automation-rules', () => ({ listNotificationFailures: api.failures }))
 vi.mock('@/service/api/notification-v2', () => ({
   notificationV2: api,
   NotificationSessionChangedError: class NotificationSessionChangedError extends Error {},
@@ -138,6 +140,7 @@ function deferred<T>() {
 }
 
 const stubs = {
+  RouterLink: SlotStub,
   NCard: SlotStub,
   NDivider: SlotStub,
   NForm: SlotStub,
@@ -189,6 +192,7 @@ describe('notification delivery page async lifecycle', () => {
   beforeEach(() => {
     cleanups.splice(0)
     api.listInstances.mockReset().mockResolvedValue({ data: { items: [] } })
+    api.failures.mockReset().mockResolvedValue({ items: [], total: 0 })
     api.listNotifications.mockReset().mockResolvedValue({ data: { items: [], total: 0 } })
     api.listDeliveries.mockReset().mockResolvedValue({ data: { items: [], total: 0 } })
     api.getDelivery.mockReset().mockImplementation(async (id: string) => ({ data: delivery(id) }))
@@ -245,6 +249,27 @@ describe('notification delivery page async lifecycle', () => {
       .findAllComponents(DataTableStub)
       .flatMap(table => (table.props('data') as Array<{ deliveryId?: string }>).filter(row => row.deliveryId))
     expect(visibleDeliveries).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('shows historical failures separately and clears them on session invalidation', async () => {
+    const items = Array.from({ length: 7 }, (_, i) => ({
+      id: 'event-' + i, source: '告警', source_id: 'episode-1', created_at: '2025-01-01T00:00:00Z', reason: '策略解析失败'
+    }))
+    api.failures.mockResolvedValue({ items, total: 7 })
+    const wrapper = mount(NotificationDeliveries, { global: { stubs } })
+    await flushPromises()
+    expect(api.failures).toHaveBeenCalledWith(0)
+    expect(wrapper.text()).toContain('7 records')
+    expect(wrapper.get('details.handoff').attributes('open')).toBeUndefined()
+    expect(wrapper.get('details.handoff > summary').text()).not.toContain('event-')
+    expect(wrapper.findAll('details.handoff-ids')).toHaveLength(7)
+    expect(wrapper.text()).toContain('episode-1')
+    expect(wrapper.text().match(/策略解析失败/g)).toHaveLength(7)
+    expect(wrapper.findAllComponents(DataTableStub)[0].props('data')).toEqual([])
+    cleanups.forEach(cleanup => cleanup())
+    await nextTick()
+    expect(wrapper.text()).not.toContain('event-6')
     wrapper.unmount()
   })
 

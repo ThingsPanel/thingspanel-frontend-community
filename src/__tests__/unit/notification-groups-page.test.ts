@@ -712,6 +712,24 @@ describe('notification group page failure and conflict flow', () => {
     wrapper.unmount()
   })
 
+  it('shows the draft separately from the active route', async () => {
+    const group = {
+      id: 'draft',
+      name: 'Draft policy',
+      enabled: true,
+      bindings: [],
+      revision: 3,
+      migrationState: 'native'
+    }
+    api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
+    getPublishStatusMock.mockResolvedValue({ published: true, effectiveGroupRevision: 2, routeVersion: 1 })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Draft v3 · Active v2')
+    expect(publishNativeGroupMock).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('stops an alert route with a stable retry body and key', async () => {
     const group = {
       id: 'group-native-2',
@@ -768,6 +786,7 @@ describe('notification group page failure and conflict flow', () => {
     ])
     expect(wrapper.text()).toContain('Result unconfirmed; retry the same request')
 
+    expect(wrapper.text()).toContain('Draft v6 · Active None')
     const retryButton = wrapper
       .findAll('button')
       .find(button => button.text() === 'Result unconfirmed; retry the same request')!

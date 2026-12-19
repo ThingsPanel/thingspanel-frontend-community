@@ -88,6 +88,36 @@ async function installDingTalk() {
     installing.value = false
   }
 }
+const uninstalling = ref(false)
+async function uninstallDingTalk(row: NotificationPlugin) {
+  if (row.pluginId !== dingTalk.pluginId || row.pluginVersion !== dingTalk.pluginVersion || uninstalling.value || !capabilities.value.canManagePlugins) return
+  pageSuccessText.value = errorText.value = ''
+  if (row.enabled) {
+    errorText.value = tx('请先停用钉钉群机器人，再卸载。', 'Disable the DingTalk bot before uninstalling.')
+    return
+  }
+  if (!window.confirm(tx('卸载钉钉群机器人会删除已停用的渠道账号。确认卸载？', 'Uninstall DingTalk and remove disabled channel accounts?'))) return
+  const generation = viewGeneration.value
+  uninstalling.value = true
+  try {
+    await notificationV2.uninstallDingTalk()
+    if (generation !== viewGeneration.value) return
+    pageSuccessText.value = tx('钉钉群机器人已卸载。', 'DingTalk uninstalled.')
+    await load()
+  } catch (error) {
+    if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
+    const hints: Record<string, string> = {
+      plugin_enabled: tx('请先停用钉钉群机器人，再卸载。', 'Disable the DingTalk bot before uninstalling.'),
+      plugin_active_instances: tx('请先停用各租户的钉钉渠道账号，再卸载。', 'Disable all DingTalk channel accounts first.'),
+      plugin_active_grants: tx('请先撤销各租户的钉钉授权，再卸载。', 'Revoke all tenant grants first.'),
+      plugin_in_use: tx('请解除通知策略中的钉钉账号绑定，等待发送完成后再卸载。', 'Remove policy bindings and wait for pending sends to finish.')
+    }
+    const reason = error instanceof NotificationClientError ? (error.details as { reason?: string })?.reason : undefined
+    errorText.value = (reason && hints[reason]) || tx('卸载未确认，请刷新插件列表后重试。', 'Uninstall not confirmed. Refresh the plugin list before retrying.')
+  } finally {
+    uninstalling.value = false
+  }
+}
 function healthLabel(health: NotificationPlugin['health']) {
   if (health === 'unconfigured') return tx('待配置', 'Configuration required')
   if (health === 'healthy') return tx('正常', 'Healthy')
@@ -664,7 +694,7 @@ const columns: DataTableColumns<NotificationPlugin> = [
   {
     title: tx('操作', 'Actions'),
     key: 'actions',
-    width: props.hubMode ? 190 : 240,
+    width: props.hubMode ? 250 : 240,
     render: row => (
       <NSpace justify={props.hubMode ? 'end' : 'start'}>
         {props.hubMode === 'local' && (
@@ -696,6 +726,11 @@ const columns: DataTableColumns<NotificationPlugin> = [
         >
           {row.enabled ? tx('停用', 'Disable') : tx('启用', 'Enable')}
         </NButton>
+        {props.hubMode === 'local' && row.pluginId === dingTalk.pluginId && row.pluginVersion === dingTalk.pluginVersion && capabilities.value.canManagePlugins && (
+          <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallDingTalk(row)}>
+            {tx('卸载', 'Uninstall')}
+          </NButton>
+        )}
         {props.hubMode !== 'local' && (
           <NButton size="small" disabled={!capabilities.value.canManagePlugins} onClick={() => openGrantDrawer(row)}>
             {tx('租户授权', 'Tenant grants')}

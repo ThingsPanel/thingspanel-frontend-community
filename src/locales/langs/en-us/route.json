@@ -1,4 +1,11 @@
 {
+  "route.notification-center": "Notification center",
+  "route.notification-center_channels": "Channels",
+  "route.notification-center_people": "Recipients",
+  "route.notification-center_templates": "Message templates",
+  "route.notification-center_policies": "Notification policies",
+  "route.notification-center_records": "Delivery records",
+  "route.notification-service": "Notification services",
   "route.403": "No Permission",
   "route.404": "Page Not Found",
   "route.500": "Server Error",

@@ -139,6 +139,7 @@ declare namespace Api {
     }
 
     interface UserRoute {
+      notificationCenter?: 'tenant' | 'platform'
       list: ElegantConstRoute[]
       home: import('@elegant-router/types').LastLevelRouteKey
     }

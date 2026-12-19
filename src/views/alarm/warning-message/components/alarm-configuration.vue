@@ -7,6 +7,8 @@
  * @LastEditTime: 2024-03-24 16:04:26
 -->
 <script setup lang="tsx">
+import RequestTrace from '../../notification-record/RequestTrace.vue'
+import { readTrace, explainTrace, traceSource } from '../../notification-record/trace'
 import { alarmLifecycleLabel, canAcknowledgeAlarm } from '@/utils/alarm-presentation'
 import { onMounted, reactive, ref } from 'vue'
 import type { Ref } from 'vue'
@@ -222,7 +224,15 @@ function alarmLevelLabel(row: any) {
 function alarmStatusLabel(row: any) {
   return alarmLifecycleLabel(row) || alarmLevelLabel(row)
 }
-const transitions = ref<{ id: string; kind: string; created_at: string }[]>([])
+const transitions = ref<{ id: string; kind: string; created_at: string; evidence?: string }[]>([])
+const legacyReason: Record<string, string> = {
+  no_default: '当时没有默认策略，未生成任务',
+  default_policy_unavailable: '默认策略不可用，未发送',
+  notification_default: '使用默认策略',
+  notification_explicit: '使用指定策略',
+  source_route_unavailable: '指定通知路由不可用，未发送',
+  source_payload_unavailable: '消息无法生成，未发送'
+}
 const historyLoading = ref(false)
 const historyError = ref('')
 let historyRequest = 0
@@ -235,6 +245,7 @@ async function getInfo(data: any) {
   transitions.value = []
   historyError.value = ''
   const request = ++historyRequest
+  historyLoading.value = false
   if (!data.state) return
   historyLoading.value = true
   try {
@@ -387,6 +398,70 @@ const submitCallback = async () => {
             </div>
           </NSpin>
         </template>
+        <NTabs type="line">
+          <NTabPane name="notification" tab="通知追溯">
+            <NSpin :show="historyLoading">
+              <NAlert v-if="historyError" type="warning">告警历史不可用，通知结果未知</NAlert>
+              <template v-else-if="infoData.state">
+                <div v-if="!transitions.some(e => ['qualified', 'clear'].includes(e.kind)) && !historyLoading">
+                  暂无触发或恢复记录，历史决策未知
+                </div>
+                <div
+                  v-for="event in transitions.filter(e => ['qualified', 'clear'].includes(e.kind))"
+                  :key="event.id"
+                  class="mb-4 break-all"
+                >
+                  <strong>
+                    {{ transitionLabels[event.kind] }} · {{ dayjs(event.created_at).format('YYYY-MM-DD HH:mm:ss') }}
+                  </strong>
+                  <template v-for="trace in [readTrace(event.evidence)]" :key="event.id">
+                    <div>
+                      {{ traceSource(trace) }}
+                      · 规则 {{ trace.ruleId || '未知' }} · 设备 {{ trace.deviceId || '未知' }}
+                    </div>
+                    <div>
+                      {{
+                        trace.mode === 'default'
+                          ? '默认策略'
+                          : trace.mode === 'alias' || trace.mode === 'explicit'
+                            ? '指定策略'
+                            : '策略'
+                      }}
+                      {{ trace.policyId || '—' }} {{ trace.revision ? '版本 ' + trace.revision : '' }}
+                    </div>
+                    <RequestTrace
+                      v-if="trace.requestId"
+                      :id="trace.requestId"
+                      :event-id="trace.eventId"
+                      :action-id="trace.actionId"
+                      compact
+                    />
+                    <template v-else>
+                      {{ explainTrace(trace) }}
+                      <RouterLink v-if="trace.reason && trace.reason !== 'queued'" to="/alarm/notification-group">
+                        检查通知策略
+                      </RouterLink>
+                    </template>
+                  </template>
+                </div>
+              </template>
+              <template v-else>
+                <div>{{ legacyReason[infoData.remark] || '历史决策未知' }}</div>
+                <div v-for="trace in infoData.notificationTrace" :key="trace.actionId">
+                  策略 {{ trace.policyId }} · 版本 {{ trace.revision }} · {{ explainTrace(trace) }}
+                  <RequestTrace
+                    v-if="trace.outboxState !== 'blocked'"
+                    :deployment-id="trace.deploymentId"
+                    :event-id="trace.eventId"
+                    :action-id="trace.actionId"
+                    compact
+                  />
+                </div>
+                <RouterLink to="/alarm/notification-record?tab=legacy">查看历史发送记录</RouterLink>
+              </template>
+            </NSpin>
+          </NTabPane>
+        </NTabs>
         <NFlex justify="flex-end">
           <NButton @click="closeModal">{{ $t('custom.devicePage.close') }}</NButton>
         </NFlex>

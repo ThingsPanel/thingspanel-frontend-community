@@ -1,4 +1,11 @@
 {
+  "route.notification-center": "通知中心",
+  "route.notification-center_channels": "通知渠道",
+  "route.notification-center_people": "接收对象",
+  "route.notification-center_templates": "消息模板",
+  "route.notification-center_policies": "通知策略",
+  "route.notification-center_records": "发送记录",
+  "route.notification-service": "通知服务",
   "route.403": "无权限",
   "route.404": "页面不存在",
   "route.500": "服务器错误",

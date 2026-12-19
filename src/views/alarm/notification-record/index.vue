@@ -1,5 +1,6 @@
 <script setup lang="tsx">
-import { reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { Ref } from 'vue'
 import { NButton, NEmpty } from 'naive-ui'
@@ -11,12 +12,15 @@ import { $t } from '@/locales'
 import { formatDateTime } from '@/utils/common/datetime'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import { useLoading } from '~/packages/hooks'
+import RequestTrace from './RequestTrace.vue'
 import NotificationDeliveries from './NotificationDeliveries.vue'
 
+const route = useRoute()
 const { loading, startLoading, endLoading } = useLoading(false)
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
-const recordTab = ref('new')
+// Old alarm links still open the historical data without a second source picker.
+const historical = computed(() => !route.query.requestId && ['legacy', 'history'].includes(String(route.query.tab)))
 
 const range = ref<[number, number]>([moment().subtract(1, 'months').valueOf(), moment().valueOf()])
 
@@ -231,9 +235,10 @@ const handleReset = () => {
 }
 
 watch(
-  recordTab,
-  tab => {
-    if (tab === 'legacy') void getTableData()
+  historical,
+  show => {
+    if (show) void getTableData()
+    else detailVisible.value = false
   },
   { immediate: true }
 )
@@ -241,21 +246,21 @@ watch(
 
 <template>
   <div>
-    <div class="mb-12px flex items-center gap-12px">
-      <span>{{ tx('记录来源', 'Record source') }}</span>
-      <NSelect
-        v-model:value="recordTab"
-        style="width: 180px"
-        :options="[
-          { label: tx('当前通知服务', 'Current service'), value: 'new' },
-          { label: tx('旧版历史记录', 'Legacy records'), value: 'legacy' }
-        ]"
-      />
-    </div>
-    <div v-if="recordTab === 'new'">
-      <NotificationDeliveries />
+    <div v-if="!historical">
+      <template v-if="typeof route.query.requestId === 'string' && route.query.requestId">
+        <NCard title="本次发送明细">
+          <NButton @click="$router.back()">返回上一页</NButton>
+          <RouterLink class="ml-4" to="/alarm/notification-record">全部发送记录</RouterLink>
+          <RequestTrace :id="route.query.requestId" />
+        </NCard>
+      </template>
+      <NotificationDeliveries v-else />
     </div>
     <div v-else>
+      <div class="mb-12px flex items-center gap-12px">
+        <strong>{{ tx('历史发送记录', 'Historical records') }}</strong>
+        <RouterLink to="/alarm/notification-record">{{ tx('返回发送记录', 'Back to records') }}</RouterLink>
+      </div>
       <div class="mb-12px text-13px text-secondary">
         {{
           tx(
