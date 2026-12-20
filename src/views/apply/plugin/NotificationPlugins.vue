@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { useRoute } from 'vue-router'
 import { createReusableTemplate } from '@vueuse/core'
 import { matchesResourceName } from '@/views/apply/plugin/hub-query'
 import PluginTile from '@/components/PluginTile.vue'
@@ -45,6 +46,7 @@ const props = defineProps<{
   grid?: boolean
   hubMode?: 'local' | 'available'
 }>()
+const route = useRoute()
 const setupPlugin = ref('')
 const emit = defineEmits<{ configure: [id: string]; configureTenant: [tenantId: string] }>()
 const tenantDirectory = useNotificationTenants()
@@ -524,6 +526,9 @@ async function load() {
     if (generation === viewGeneration.value) {
       rows.value = response.data.items
       directoryLoaded.value = true
+      const requested = route?.query.plugin
+      if (typeof requested === 'string' && catalog.value.some(item => item.id === requested))
+        detailsId.value = requested
     }
   } catch (error) {
     if (generation === viewGeneration.value)
