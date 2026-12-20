@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
-import { fixedGroup, dingTalk, webhookOrigins } from '@/service/api/notification-kit'
+import { fixedGroup, dingTalk, weCom, webhookOrigins } from '@/service/api/notification-kit'
 
-it('uses the fixed group only for a matching DingTalk manifest', () => {
+it.each([dingTalk, weCom])('uses the fixed group only for a matching group robot manifest %o', selected => {
   const properties = { kind: { const: 'chat_id' }, address: { const: 'default' } }
-  const plugin = { ...dingTalk, manifest: { recipientSchema: { properties } } }
+  const plugin = { ...selected, manifest: { recipientSchema: { properties } } }
   expect(fixedGroup(plugin)).toEqual({ kind: 'chat_id', address: 'default' })
   expect(fixedGroup({ ...plugin, pluginId: 'other' })).toBeUndefined()
   properties.address.const = 'another'

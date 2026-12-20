@@ -286,16 +286,19 @@ describe('notification plugin registration page', () => {
         )
         await button(text)!.trigger('click')
       }
+      const wecom = process.env.KIT_PLUGIN === 'thingspanel.wecom'
       const voice = process.env.KIT_PLUGIN === 'thingspanel.aliyunvoice'
-      if (voice) {
-        await click('Alibaba Cloud Voice')
+      if (voice || wecom) {
+        await click(wecom ? 'WeCom group bot' : 'Alibaba Cloud Voice')
         await flushPromises()
         await wrapper.get('.qa-modal button').trigger('click')
       } else await click('Install')
       await vi.waitFor(() => expect(requestMock.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 80000 })
       await wrapper.setProps({ hubMode: 'local' })
       await click('Configure')
-      await wrapper.setProps({ configId: voice ? 'thingspanel.aliyunvoice' : 'thingspanel.dingtalk' })
+      await wrapper.setProps({
+        configId: wecom ? 'thingspanel.wecom' : voice ? 'thingspanel.aliyunvoice' : 'thingspanel.dingtalk'
+      })
       await vi.waitFor(() => expect(wrapper.find('option[value="tenant-target"]').exists()).toBe(true))
       await wrapper.get('select').setValue('tenant-target')
       await click('Grant access')
@@ -343,7 +346,7 @@ describe('notification plugin registration page', () => {
       data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' }
     })
     expect(requestMock).toHaveBeenCalledTimes(3)
-    expect(wrapper.findAll('button').filter(b => b.text() === 'Install')).toHaveLength(2)
+    expect(wrapper.findAll('button').filter(b => b.text() === 'Install')).toHaveLength(3)
     let granted = false
     const grant = {
       pluginRegistrationId: 'ding-registration',
@@ -406,7 +409,7 @@ describe('notification plugin registration page', () => {
     const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
     await flushPromises()
     const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
-    expect(installButtons()).toHaveLength(3)
+    expect(installButtons()).toHaveLength(4)
     await wrapper
       .findAll('button')
       .find(b => b.text() === 'Alibaba Cloud SMS')!
@@ -441,7 +444,7 @@ describe('notification plugin registration page', () => {
     const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
     await flushPromises()
     const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
-    expect(installButtons()).toHaveLength(3)
+    expect(installButtons()).toHaveLength(4)
     await wrapper
       .findAll('button')
       .find(b => b.text() === 'Alibaba Cloud Voice')!
@@ -461,6 +464,57 @@ describe('notification plugin registration page', () => {
       timeout: 100000,
       headers: { 'Idempotency-Key': expect.any(String) },
       data: { pluginId: 'thingspanel.aliyunvoice', pluginVersion: '1.0.0' }
+    })
+    wrapper.unmount()
+  })
+
+  it('installs WeCom 1.0.0 through the guarded platform endpoint', async () => {
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ status: 'registered' }) })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'WeCom group bot')!
+      .trigger('click')
+    await flushPromises()
+    await wrapper.find('.qa-modal').find('button').trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations',
+      data: { pluginId: 'thingspanel.wecom', pluginVersion: '1.0.0' }
+    })
+    wrapper.unmount()
+  })
+
+  it('uninstalls a disabled WeCom registration through the installation API', async () => {
+    const wecom = {
+      id: 'wecom-registration',
+      pluginId: 'thingspanel.wecom',
+      pluginVersion: '1.0.0',
+      enabled: false,
+      manifest: { name: 'WeCom', channels: ['im'], capabilities: { deliveryReceipts: false } }
+    }
+    const smtp = { ...wecom, id: 'smtp-registration', pluginId: 'thingspanel.smtp' }
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [wecom, smtp] }) })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ status: 'uninstalled' }) })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'local' }, global: { stubs } })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Uninstall')!
+      .trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations/uninstall',
+      data: { pluginId: 'thingspanel.wecom', pluginVersion: '1.0.0' }
     })
     wrapper.unmount()
   })
