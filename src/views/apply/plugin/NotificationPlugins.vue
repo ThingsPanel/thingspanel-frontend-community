@@ -1226,6 +1226,7 @@ onMounted(load)
     "
   >
     <div v-if="details" class="flex flex-col gap-4 leading-relaxed">
+      <NAlert v-if="installationStage" type="info" role="status">{{ installationStage }}</NAlert>
       <NSpace>
         <NTag v-if="builtInPlugins.includes(details.id)" size="small">{{ tx('内置', 'Built in') }}</NTag>
         <NTag size="small">
