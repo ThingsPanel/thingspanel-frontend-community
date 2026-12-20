@@ -47,6 +47,17 @@ export function describeDeliveryStatus(
     }
   }
 
+  if (deliveryStatus === 'failed' && (code === 'UNDELIV' || code === 'sms_delivery_failed')) {
+    return {
+      zh: '短信投递失败（' + code + '），请核对手机号、运营商拦截情况和阿里云发送记录。',
+      en:
+        'SMS delivery failed (' +
+        code +
+        '). Check the mobile number, carrier filtering and Alibaba Cloud send history.',
+      polling: false,
+      retryAllowed: false
+    }
+  }
   const accepted: Record<DeliveryStatus, Omit<NotificationStatusLabel, 'retryAllowed'>> = {
     unsupported: {
       zh: '服务商已受理；此通道不提供送达回执',
