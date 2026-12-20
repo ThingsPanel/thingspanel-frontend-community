@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationClientError, registerNotificationSessionCleanup } from '@/service/api/notification-v2'
 import NotificationInstances from '@/views/management/notification/NotificationInstances.vue'
 
+vi.mock('@/views/notification-live/QuickSetup.vue', () => ({ default: { render: () => null } }))
+
 const testLocale = vi.hoisted(() => ({ value: 'en-us' }))
 
 const { api, authState } = vi.hoisted(() => ({
@@ -282,15 +284,82 @@ describe('notification instance page submit boundaries', () => {
     wrapper.unmount()
   })
 
+  it.each([true, false])('creates WeCom with an isolated config for simulation=%s', async simulate => {
+    testLocale.value = 'zh-cn'
+    api.listPlugins.mockResolvedValue({
+      data: {
+        items: [
+          {
+            ...plugin,
+            pluginId: 'thingspanel.wecom',
+            pluginVersion: '1.0.0',
+            manifest: {
+              ...plugin.manifest,
+              name: 'WeCom custom group robot',
+              channels: ['im'],
+              configSchema: {
+                type: 'object',
+                properties: { webhook: { type: 'string', format: 'uri' }, mock_mode: { type: 'boolean' } }
+              },
+              identityFields: ['webhook'],
+              secretFields: ['webhook'],
+              recipientSchema: {
+                type: 'object',
+                properties: { kind: { const: 'chat_id' }, address: { const: 'default' } }
+              }
+            }
+          }
+        ]
+      }
+    })
+    api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '配置企业微信群机器人')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[aria-label="服务账号标识（JSON）"]').exists()).toBe(false)
+    const mode = wrapper.get('[role="switch"][aria-label^="模拟模式"]')
+    expect(mode.attributes('aria-checked')).toBe('true')
+    if (!simulate) {
+      await mode.trigger('click')
+      await wrapper
+        .get('input[aria-label="Webhook 地址（保密）"]')
+        .setValue('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture')
+    }
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '保存')!
+      .trigger('click')
+    await flushPromises()
+    expect(api.createInstance.mock.calls[0][0]).toMatchObject({
+      channel: 'im',
+      providerIdentity: {},
+      config: simulate
+        ? { mock_mode: true }
+        : { webhook: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture' }
+    })
+    expect(Object.keys(api.createInstance.mock.calls[0][0].config)).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('lets the platform disable an account after its plugin grant disappears', async () => {
     api.listPlugins.mockResolvedValue({ data: { items: [] } })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
     await flushPromises()
-    await wrapper.findAll('button').find(button => button.text() === 'Disable account')!.trigger('click')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Disable account')!
+      .trigger('click')
     await flushPromises()
     expect(api.updateInstance).toHaveBeenCalledWith(
-      instance.id, { expectedVersion: 1, enabled: false }, 'fixture-idempotency-key', 'fixture-tenant'
+      instance.id,
+      { expectedVersion: 1, enabled: false },
+      'fixture-idempotency-key',
+      'fixture-tenant'
     )
     wrapper.unmount()
   })
@@ -299,10 +368,16 @@ describe('notification instance page submit boundaries', () => {
     const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
     await flushPromises()
     for (const name of ['First change', 'Second change']) {
-      await wrapper.findAll('button').find(button => button.text() === 'Configure')!.trigger('click')
+      await wrapper
+        .findAll('button')
+        .find(button => button.text() === 'Configure')!
+        .trigger('click')
       await flushPromises()
       await wrapper.get('input[aria-label="Channel name"]').setValue(name)
-      await wrapper.findAll('button').find(button => button.text() === 'Save')!.trigger('click')
+      await wrapper
+        .findAll('button')
+        .find(button => button.text() === 'Save')!
+        .trigger('click')
       await flushPromises()
       expect(api.updateInstance.mock.calls.at(-1)?.[1]).toMatchObject({ name })
     }

@@ -27,7 +27,7 @@ import type * as NotificationV2 from '@/service/api/notification-v2.types'
 import dayjs from 'dayjs'
 import { useNotificationTenants } from '@/views/management/notification/tenant-directory'
 
-import { aliyunVoice, aliyunSms, dingTalk, builtInPlugins } from '@/service/api/notification-kit'
+import { aliyunVoice, aliyunSms, dingTalk, weCom, builtInPlugins } from '@/service/api/notification-kit'
 import { notificationCatalog } from './notification-catalog'
 import ProviderSettings from './ProviderSettings.vue'
 
@@ -68,6 +68,7 @@ const installing = ref(false)
 const catalog = computed(() => [
   ...officialPlugins.value,
   { id: dingTalk.pluginId, label: tx('钉钉群机器人', 'DingTalk group bot') },
+  { id: weCom.pluginId, label: tx('企业微信群机器人', 'WeCom group bot') },
   { id: aliyunSms.pluginId, label: tx('阿里云短信', 'Alibaba Cloud SMS') },
   { id: aliyunVoice.pluginId, label: tx('阿里云语音', 'Alibaba Cloud Voice') }
 ])
@@ -75,13 +76,15 @@ const detailsId = ref('')
 const details = computed(() => notificationCatalog(tx).find(item => item.id === detailsId.value))
 const localPlugin = computed(() => rows.value.find(row => row.pluginId === detailsId.value))
 const availableVersion = computed(() =>
-  detailsId.value === aliyunVoice.pluginId
-    ? aliyunVoice.pluginVersion
-    : detailsId.value === aliyunSms.pluginId
-      ? aliyunSms.pluginVersion
-      : detailsId.value === dingTalk.pluginId
-        ? dingTalk.pluginVersion
-        : ''
+  detailsId.value === weCom.pluginId
+    ? weCom.pluginVersion
+    : detailsId.value === aliyunVoice.pluginId
+      ? aliyunVoice.pluginVersion
+      : detailsId.value === aliyunSms.pluginId
+        ? aliyunSms.pluginVersion
+        : detailsId.value === dingTalk.pluginId
+          ? dingTalk.pluginVersion
+          : ''
 )
 const upgradeSMS = (row: NotificationPlugin) => row.pluginId === aliyunSms.pluginId && row.pluginVersion === '1.0.1'
 function configureDetails() {
@@ -94,7 +97,28 @@ async function installFromDetails() {
   if (id === aliyunVoice.pluginId) await installAliyunVoice()
   else if (id === aliyunSms.pluginId) await installAliyunSms()
   else if (id === dingTalk.pluginId) await installDingTalk()
+  else if (id === weCom.pluginId) await installWeCom()
   else openRegistration(id)
+}
+async function installWeCom() {
+  if (installing.value || !capabilities.value.canManagePlugins) return
+  const generation = viewGeneration.value
+  installing.value = true
+  errorText.value = pageSuccessText.value = ''
+  try {
+    await notificationV2.installWeCom()
+    if (generation !== viewGeneration.value) return
+    pageSuccessText.value = tx(
+      '企业微信已登记。请授权租户，再新建模拟账号验证群通知。',
+      'WeCom registered. Grant tenant access, then create a simulation account to verify group notifications.'
+    )
+    await load()
+  } catch (error) {
+    if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
+      errorText.value = notificationErrorMessage(error, '安装失败，请重试。', 'Installation failed. Retry.')
+  } finally {
+    installing.value = false
+  }
 }
 async function installDingTalk() {
   if (installing.value || !capabilities.value.canManagePlugins) return
@@ -208,6 +232,57 @@ async function uninstallDingTalk(row: NotificationPlugin) {
     uninstalling.value = false
   }
 }
+async function uninstallWeCom(row: NotificationPlugin) {
+  if (
+    row.pluginId !== weCom.pluginId ||
+    row.pluginVersion !== weCom.pluginVersion ||
+    uninstalling.value ||
+    !capabilities.value.canManagePlugins
+  )
+    return
+  pageSuccessText.value = errorText.value = ''
+  if (row.enabled) {
+    errorText.value = tx('请先停用企业微信群机器人，再卸载。', 'Disable the WeCom bot before uninstalling.')
+    return
+  }
+  if (
+    !window.confirm(
+      tx(
+        '卸载企业微信群机器人会删除已停用的渠道账号。确认卸载？',
+        'Uninstall WeCom and remove disabled channel accounts?'
+      )
+    )
+  )
+    return
+  const generation = viewGeneration.value
+  uninstalling.value = true
+  try {
+    await notificationV2.uninstallWeCom()
+    if (generation !== viewGeneration.value) return
+    pageSuccessText.value = tx('企业微信群机器人已卸载。', 'WeCom uninstalled.')
+    await load()
+  } catch (error) {
+    if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
+    const hints: Record<string, string> = {
+      plugin_enabled: tx('请先停用企业微信群机器人，再卸载。', 'Disable the WeCom bot before uninstalling.'),
+      plugin_active_instances: tx(
+        '请先停用各租户的企业微信渠道账号，再卸载。',
+        'Disable all WeCom channel accounts first.'
+      ),
+      plugin_active_grants: tx('请先撤销各租户的企业微信授权，再卸载。', 'Revoke all tenant grants first.'),
+      plugin_in_use: tx(
+        '请解除通知策略中的企业微信账号绑定，等待发送完成后再卸载。',
+        'Remove policy bindings and wait for pending sends to finish.'
+      )
+    }
+    const reason = error instanceof NotificationClientError ? (error.details as { reason?: string })?.reason : undefined
+    errorText.value =
+      (reason && hints[reason]) ||
+      tx('卸载未确认，请刷新插件列表后重试。', 'Uninstall not confirmed. Refresh the plugin list before retrying.')
+  } finally {
+    uninstalling.value = false
+  }
+}
 async function uninstallAliyun(row: NotificationPlugin) {
   const voice = row.pluginId === aliyunVoice.pluginId
   const selected = voice ? aliyunVoice : aliyunSms
@@ -274,7 +349,7 @@ const missingPlugins = computed(() =>
   catalog.value.filter(
     plugin =>
       (props.hubMode ||
-        ![dingTalk.pluginId, aliyunSms.pluginId, aliyunVoice.pluginId].includes(
+        ![dingTalk.pluginId, weCom.pluginId, aliyunSms.pluginId, aliyunVoice.pluginId].includes(
           plugin.id as typeof dingTalk.pluginId
         )) &&
       !rows.value.some(row => row.pluginId === plugin.id)
@@ -892,10 +967,16 @@ const columns: DataTableColumns<NotificationPlugin> = [
           {row.enabled ? tx('停用', 'Disable') : tx('启用', 'Enable')}
         </NButton>
         {props.hubMode === 'local' &&
-          row.pluginId === dingTalk.pluginId &&
-          row.pluginVersion === dingTalk.pluginVersion &&
+          (row.pluginId === weCom.pluginId
+            ? row.pluginVersion === weCom.pluginVersion
+            : row.pluginId === dingTalk.pluginId && row.pluginVersion === dingTalk.pluginVersion) &&
           capabilities.value.canManagePlugins && (
-            <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallDingTalk(row)}>
+            <NButton
+              size="small"
+              type="error"
+              loading={uninstalling.value}
+              onClick={() => (row.pluginId === weCom.pluginId ? uninstallWeCom(row) : uninstallDingTalk(row))}
+            >
               {tx('卸载', 'Uninstall')}
             </NButton>
           )}
@@ -1121,19 +1202,22 @@ onMounted(load)
             </td>
             <td>
               {{
-                plugin.id === aliyunVoice.pluginId
-                  ? aliyunVoice.pluginVersion
-                  : plugin.id === dingTalk.pluginId
-                    ? dingTalk.pluginVersion
-                    : plugin.id === aliyunSms.pluginId
-                      ? aliyunSms.pluginVersion
-                      : tx('内置 · 未登记', 'Built in · Not registered')
+                plugin.id === weCom.pluginId
+                  ? weCom.pluginVersion
+                  : plugin.id === aliyunVoice.pluginId
+                    ? aliyunVoice.pluginVersion
+                    : plugin.id === dingTalk.pluginId
+                      ? dingTalk.pluginVersion
+                      : plugin.id === aliyunSms.pluginId
+                        ? aliyunSms.pluginVersion
+                        : tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </td>
             <td>
               <NButton
                 v-if="
                   plugin.id === dingTalk.pluginId ||
+                  plugin.id === weCom.pluginId ||
                   plugin.id === aliyunSms.pluginId ||
                   plugin.id === aliyunVoice.pluginId
                 "
@@ -1141,11 +1225,13 @@ onMounted(load)
                 size="small"
                 :loading="installing"
                 @click="
-                  plugin.id === dingTalk.pluginId
-                    ? installDingTalk()
-                    : plugin.id === aliyunVoice.pluginId
-                      ? installAliyunVoice()
-                      : installAliyunSms()
+                  plugin.id === weCom.pluginId
+                    ? installWeCom()
+                    : plugin.id === dingTalk.pluginId
+                      ? installDingTalk()
+                      : plugin.id === aliyunVoice.pluginId
+                        ? installAliyunVoice()
+                        : installAliyunSms()
                 "
               >
                 {{ tx('安装', 'Install') }}
@@ -1165,13 +1251,15 @@ onMounted(load)
           <template #status>
             <NTag size="small">
               {{
-                plugin.id === aliyunVoice.pluginId
-                  ? aliyunVoice.pluginVersion
-                  : plugin.id === dingTalk.pluginId
-                    ? dingTalk.pluginVersion
-                    : plugin.id === aliyunSms.pluginId
-                      ? aliyunSms.pluginVersion
-                      : tx('内置 · 未登记', 'Built in · Not registered')
+                plugin.id === weCom.pluginId
+                  ? weCom.pluginVersion
+                  : plugin.id === aliyunVoice.pluginId
+                    ? aliyunVoice.pluginVersion
+                    : plugin.id === dingTalk.pluginId
+                      ? dingTalk.pluginVersion
+                      : plugin.id === aliyunSms.pluginId
+                        ? aliyunSms.pluginVersion
+                        : tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </NTag>
           </template>
@@ -1179,18 +1267,20 @@ onMounted(load)
             {{
               plugin.id === aliyunVoice.pluginId
                 ? tx('向手机号播报语音文本或模板。', 'Call phone numbers with voice text or templates.')
-                : plugin.id === dingTalk.pluginId
-                  ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
-                  : plugin.id === aliyunSms.pluginId
-                    ? tx(
-                        '使用阿里云国内短信向手机号发送已审核模板。',
-                        'Send approved domestic Alibaba Cloud SMS templates to phone numbers.'
-                      )
-                    : plugin.id === 'thingspanel.legacywebhook'
-                      ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
-                      : plugin.id === 'thingspanel.smtp'
-                        ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
-                        : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
+                : plugin.id === weCom.pluginId
+                  ? tx('向企业微信群机器人绑定的群发送文本。', 'Send text to a WeCom bot group.')
+                  : plugin.id === dingTalk.pluginId
+                    ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
+                    : plugin.id === aliyunSms.pluginId
+                      ? tx(
+                          '使用阿里云国内短信向手机号发送已审核模板。',
+                          'Send approved domestic Alibaba Cloud SMS templates to phone numbers.'
+                        )
+                      : plugin.id === 'thingspanel.legacywebhook'
+                        ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
+                        : plugin.id === 'thingspanel.smtp'
+                          ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
+                          : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
             }}
           </p>
           <span class="text-gray-500">{{ plugin.id }}</span>
@@ -1199,6 +1289,7 @@ onMounted(load)
             <NButton
               v-if="
                 plugin.id === dingTalk.pluginId ||
+                plugin.id === weCom.pluginId ||
                 plugin.id === aliyunSms.pluginId ||
                 plugin.id === aliyunVoice.pluginId
               "
@@ -1206,11 +1297,13 @@ onMounted(load)
               size="small"
               :loading="installing"
               @click="
-                plugin.id === dingTalk.pluginId
-                  ? installDingTalk()
-                  : plugin.id === aliyunVoice.pluginId
-                    ? installAliyunVoice()
-                    : installAliyunSms()
+                plugin.id === weCom.pluginId
+                  ? installWeCom()
+                  : plugin.id === dingTalk.pluginId
+                    ? installDingTalk()
+                    : plugin.id === aliyunVoice.pluginId
+                      ? installAliyunVoice()
+                      : installAliyunSms()
               "
             >
               {{ tx('安装', 'Install') }}

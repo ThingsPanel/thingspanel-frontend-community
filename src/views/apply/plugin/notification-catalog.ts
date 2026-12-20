@@ -65,6 +65,22 @@ export function notificationCatalog(tx: (zh: string, en: string) => string) {
       ]
     },
     {
+      id: 'thingspanel.wecom',
+      repo: 'https://r.thingspanel.cn/marketplace/plugins/notification/wecom',
+      summary: tx(
+        '闭源通知插件，向企业微信群机器人绑定的群发送文本消息。',
+        'Closed-source notification plugin sending text to a WeCom bot group.'
+      ),
+      steps: [
+        tx('创建企业微信群机器人并复制 Webhook 地址。', 'Create a WeCom group bot and copy its webhook.'),
+        tx(
+          '新建账号默认使用模拟模式；正式使用请新建账号，关闭模拟模式并填写 Webhook。',
+          'New accounts default to simulation; create a new account, turn off simulation and enter its webhook for live delivery.'
+        ),
+        tx('接收群由机器人 Webhook 确定，范围仅限文本消息。', 'The webhook selects the group; text messages only.')
+      ]
+    },
+    {
       id: 'thingspanel.smtp',
       repo: repo + 'thingspanel-notification-smtp',
       summary: tx('通过 SMTP 向一个或多个邮箱发送通知。', 'Send email notifications via SMTP.'),

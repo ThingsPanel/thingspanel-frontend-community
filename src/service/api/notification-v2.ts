@@ -1,4 +1,4 @@
-import { aliyunVoice, aliyunSms, dingTalk } from './notification-kit'
+import { aliyunVoice, aliyunSms, dingTalk, weCom } from './notification-kit'
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { useAuthStore } from '@/store/modules/auth'
 import type * as NotificationV2 from './notification-v2.types'
@@ -586,6 +586,32 @@ export const notificationV2 = {
         url: '/api/v2/notification-plugin-installations/uninstall',
         timeout: 100000,
         data: dingTalk,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  installWeCom(idempotencyKey = key()) {
+    return send<typeof weCom & { status: 'registered' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: weCom,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  uninstallWeCom(idempotencyKey = key()) {
+    return send<typeof weCom & { status: 'uninstalled' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations/uninstall',
+        timeout: 100000,
+        data: weCom,
         headers: { 'Idempotency-Key': idempotencyKey }
       },
       [200],

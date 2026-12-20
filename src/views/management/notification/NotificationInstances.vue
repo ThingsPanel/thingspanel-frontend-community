@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import QuickSetup from '@/views/notification-live/QuickSetup.vue'
-import { aliyunSms, dingTalk, fixedGroup } from '@/service/api/notification-kit'
+import { aliyunSms, dingTalk, weCom, fixedGroup } from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -106,7 +106,9 @@ function instanceFieldAriaProps(name: string) {
   return {
     id: instanceFieldId(name),
     'aria-label':
-      dingTalkField(name) || String(schemaFields.value.find(([field]) => field === name)?.[1].title || name),
+      weComField(name) ||
+      dingTalkField(name) ||
+      String(schemaFields.value.find(([field]) => field === name)?.[1].title || name),
     'aria-invalid': invalid,
     'aria-describedby': localFieldErrors.value[name]
       ? instanceErrorId(name)
@@ -304,6 +306,8 @@ function defaultValue(schema: SchemaField): unknown {
 }
 
 function setSchemaDefaults(config: Record<string, unknown>) {
+  if (selectedPlugin.value?.pluginId === weCom.pluginId && editorMode.value === 'create' && !('mock_mode' in config))
+    config.mock_mode = true
   schemaFields.value.forEach(([name, schema]) => {
     if (secretFields.value.includes(name)) return
     if (!(name in config)) config[name] = defaultValue(schema)
@@ -315,6 +319,7 @@ function pluginLabel(plugin: NotificationPlugin) {
   if (plugin.pluginId === 'thingspanel.smtp') return tx('邮箱通知', 'Email notifications')
   if (plugin.pluginId === 'thingspanel.unipush') return tx('App 推送', 'App push')
   if (plugin.pluginId === dingTalk.pluginId) return tx('钉钉群机器人', 'DingTalk group bot')
+  if (plugin.pluginId === weCom.pluginId) return tx('企业微信群机器人', 'WeCom group bot')
   if (plugin.pluginId === 'thingspanel.aliyunvoice') return tx('阿里云语音', 'Alibaba Cloud Voice')
   if (plugin.pluginId === 'thingspanel.aliyunsms') return tx('阿里云短信', 'Alibaba Cloud SMS')
   return plugin.manifest.name
@@ -329,7 +334,18 @@ function dingTalkField(name: string) {
   if (name === 'secret') return tx('加签密钥', 'Signing secret')
   if (name === 'webhook') return tx('群机器人 Webhook 地址', 'Group bot Webhook URL')
 }
+function weComField(name: string) {
+  if (selectedPlugin.value?.pluginId !== weCom.pluginId) return
+  if (name === 'webhook') return tx('Webhook 地址（保密）', 'Webhook URL (keep private)')
+  if (name === 'mock_mode')
+    return tx(
+      '模拟模式（不向群发送；正式使用请新建账号并关闭）',
+      'Simulation (no group delivery; create a new account and turn off for live use)'
+    )
+}
 function fieldLabel(name: string, schema: SchemaField) {
+  const wecomLabel = weComField(name)
+  if (wecomLabel) return wecomLabel
   const label = dingTalkField(name)
   if (label) return label
   if (selectedPlugin.value?.pluginId === 'thingspanel.smtp') {
@@ -463,6 +479,10 @@ function mergeConfig(includeSecrets: boolean) {
       if (secretDraft[name]) result[name] = secretDraft[name]
     })
   }
+  if (selectedPlugin.value?.pluginId === weCom.pluginId) {
+    if (result.mock_mode === true) delete result.webhook
+    else delete result.mock_mode
+  }
   return result
 }
 
@@ -470,6 +490,13 @@ function changedConfigPatch() {
   const patch: Record<string, unknown> = {}
   Object.entries(configValues.value).forEach(([name, value]) => {
     if (secretFields.value.includes(name)) return
+    if (
+      selectedPlugin.value?.pluginId === weCom.pluginId &&
+      name === 'mock_mode' &&
+      originalConfig.value[name] === undefined &&
+      value === false
+    )
+      return
     if (JSON.stringify(value) !== JSON.stringify(originalConfig.value[name])) patch[name] = value
   })
   return omitReadOnlyNotificationIdentityFields(patch, identityFields.value, editorMode.value === 'edit')
@@ -488,7 +515,8 @@ function secretOperation(): NotificationV2.SecretPatch | undefined {
 }
 
 function parseProviderIdentity() {
-  if (selectedPlugin.value?.pluginId === dingTalk.pluginId) return {}
+  if (selectedPlugin.value?.pluginId === dingTalk.pluginId || selectedPlugin.value?.pluginId === weCom.pluginId)
+    return {}
   try {
     const value = JSON.parse(providerIdentityText.value)
     if (
@@ -1326,7 +1354,9 @@ onMounted(loadInstances)
           v-if="
             editorMode === 'create' &&
             selectedPlugin &&
-            !['thingspanel.smtp', 'thingspanel.unipush', dingTalk.pluginId].includes(selectedPlugin.pluginId)
+            !['thingspanel.smtp', 'thingspanel.unipush', dingTalk.pluginId, weCom.pluginId].includes(
+              selectedPlugin.pluginId
+            )
           "
           :label="tx('服务账号标识（JSON）', 'Provider account identity (JSON)')"
         >
