@@ -2,6 +2,28 @@ export function notificationCatalog(tx: (zh: string, en: string) => string) {
   const repo = 'https://github.com/ThingsPanel/'
   return [
     {
+      id: 'thingspanel.aliyunvoice',
+      repo: 'https://r.thingspanel.cn/marketplace/plugins/notification/aliyunvoice',
+      summary: tx(
+        '使用阿里云语音通知向手机号播报文本或模板内容。',
+        'Call phone numbers with Alibaba Cloud voice text or templates.'
+      ),
+      steps: [
+        tx(
+          '安装插件并授权租户，配置访问密钥、地域和语音模板。',
+          'Install, grant tenant access and configure credentials, region and TTS template.'
+        ),
+        tx(
+          '先用 simulate 模拟。公共和专属模式会实际外呼，专属模式需填写主叫号码。',
+          'Test with simulate. Public and dedicated modes make real calls. Dedicated mode requires a caller number.'
+        ),
+        tx(
+          '在通知策略选择语音、手机号及文本或模板内容，先试发再发布并绑定告警。',
+          'Choose voice, phone recipients and text or template content. Test before publishing and binding alarms.'
+        )
+      ]
+    },
+    {
       id: 'thingspanel.aliyunsms',
       repo: repo + 'thingspanel-notification-aliyun-sms',
       summary: tx(

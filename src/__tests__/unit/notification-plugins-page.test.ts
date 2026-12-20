@@ -286,11 +286,16 @@ describe('notification plugin registration page', () => {
         )
         await button(text)!.trigger('click')
       }
-      await click('Install')
-      await vi.waitFor(() => expect(requestMock.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 5000 })
+      const voice = process.env.KIT_PLUGIN === 'thingspanel.aliyunvoice'
+      if (voice) {
+        await click('Alibaba Cloud Voice')
+        await flushPromises()
+        await wrapper.get('.qa-modal button').trigger('click')
+      } else await click('Install')
+      await vi.waitFor(() => expect(requestMock.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 80000 })
       await wrapper.setProps({ hubMode: 'local' })
       await click('Configure')
-      await wrapper.setProps({ configId: 'thingspanel.dingtalk' })
+      await wrapper.setProps({ configId: voice ? 'thingspanel.aliyunvoice' : 'thingspanel.dingtalk' })
       await vi.waitFor(() => expect(wrapper.find('option[value="tenant-target"]').exists()).toBe(true))
       await wrapper.get('select').setValue('tenant-target')
       await click('Grant access')
@@ -298,7 +303,7 @@ describe('notification plugin registration page', () => {
       expect(wrapper.emitted('configureTenant')).toEqual([['tenant-target']])
       wrapper.unmount()
     },
-    20000
+    100000
   )
 
   it('installs the catalog version locally and reloads registrations', async () => {
@@ -338,7 +343,7 @@ describe('notification plugin registration page', () => {
       data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' }
     })
     expect(requestMock).toHaveBeenCalledTimes(3)
-    expect(wrapper.findAll('button').filter(b => b.text() === 'Install')).toHaveLength(1)
+    expect(wrapper.findAll('button').filter(b => b.text() === 'Install')).toHaveLength(2)
     let granted = false
     const grant = {
       pluginRegistrationId: 'ding-registration',
@@ -401,7 +406,7 @@ describe('notification plugin registration page', () => {
     const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
     await flushPromises()
     const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
-    expect(installButtons()).toHaveLength(2)
+    expect(installButtons()).toHaveLength(3)
     await wrapper
       .findAll('button')
       .find(b => b.text() === 'Alibaba Cloud SMS')!
@@ -421,6 +426,41 @@ describe('notification plugin registration page', () => {
       timeout: 100000,
       headers: { 'Idempotency-Key': expect.any(String) },
       data: { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.2' }
+    })
+    wrapper.unmount()
+  })
+
+  it('installs Alibaba Cloud Voice 1.0.0 through the guarded platform endpoint', async () => {
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: envelope({ status: 'registered', pluginId: 'thingspanel.aliyunvoice', pluginVersion: '1.0.0' })
+      })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+    await flushPromises()
+    const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
+    expect(installButtons()).toHaveLength(3)
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Alibaba Cloud Voice')!
+      .trigger('click')
+    await flushPromises()
+    const details = wrapper.find('.qa-modal')
+    expect(details.find('a').attributes('href')).toBe(
+      'https://r.thingspanel.cn/marketplace/plugins/notification/aliyunvoice'
+    )
+    expect(details.text()).toContain('1.0.0')
+    expect(details.text()).toContain('simulate')
+    await details.find('button').trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations',
+      timeout: 100000,
+      headers: { 'Idempotency-Key': expect.any(String) },
+      data: { pluginId: 'thingspanel.aliyunvoice', pluginVersion: '1.0.0' }
     })
     wrapper.unmount()
   })

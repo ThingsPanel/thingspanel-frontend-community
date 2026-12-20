@@ -315,6 +315,7 @@ function pluginLabel(plugin: NotificationPlugin) {
   if (plugin.pluginId === 'thingspanel.smtp') return tx('邮箱通知', 'Email notifications')
   if (plugin.pluginId === 'thingspanel.unipush') return tx('App 推送', 'App push')
   if (plugin.pluginId === dingTalk.pluginId) return tx('钉钉群机器人', 'DingTalk group bot')
+  if (plugin.pluginId === 'thingspanel.aliyunvoice') return tx('阿里云语音', 'Alibaba Cloud Voice')
   if (plugin.pluginId === 'thingspanel.aliyunsms') return tx('阿里云短信', 'Alibaba Cloud SMS')
   return plugin.manifest.name
 }
@@ -349,6 +350,22 @@ function fieldLabel(name: string, schema: SchemaField) {
       region: tx('阿里云地域 ID', 'Alibaba Cloud region ID'),
       sign_name: tx('短信签名', 'SMS sign name'),
       template_allowlist: tx('允许使用的模板代码', 'Approved template codes')
+    }
+    if (fields[name]) return fields[name]
+  }
+  if (selectedPlugin.value?.pluginId === 'thingspanel.aliyunvoice') {
+    const fields: Record<string, string> = {
+      access_key_id: 'AccessKey ID',
+      access_key_secret: 'AccessKey Secret',
+      security_token: tx('临时安全令牌（可选）', 'Security token (optional)'),
+      region: tx('地域（默认 cn-hangzhou）', 'Region (default cn-hangzhou)'),
+      tts_code: tx('语音模板代码', 'TTS template code'),
+      message_param: tx('语音模板参数', 'Template parameters'),
+      mode: tx(
+        '线路模式（public 公共 / dedicated 专属 / simulate 模拟不外呼）',
+        'Mode (public / dedicated / simulate without calling)'
+      ),
+      called_show_number: tx('主叫号码（专属模式必填）', 'Caller number (required in dedicated mode)')
     }
     if (fields[name]) return fields[name]
   }
