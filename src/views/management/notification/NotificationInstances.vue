@@ -1,6 +1,12 @@
 <script setup lang="tsx">
 import QuickSetup from '@/views/notification-live/QuickSetup.vue'
-import { aliyunSms, dingTalk, weCom, fixedGroup } from '@/service/api/notification-kit'
+import {
+  aliyunSms,
+  dingTalk,
+  weCom,
+  fixedGroup,
+  notificationEditableConfigSchema
+} from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -157,7 +163,7 @@ const schemaFields = computed(() => {
   })
 })
 const unsupportedSchemaFields = computed(() => {
-  const schema = selectedPlugin.value?.manifest.configSchema
+  const schema = notificationEditableConfigSchema(selectedPlugin.value)
   return schema ? unsupportedNotificationSchemaPaths(schema) : []
 })
 const requiredFields = computed(() => {

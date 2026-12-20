@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationClientError, registerNotificationSessionCleanup } from '@/service/api/notification-v2'
 import NotificationInstances from '@/views/management/notification/NotificationInstances.vue'
+import weComManifest from '../fixtures/wecom-manifest-1.0.0.json'
 
 vi.mock('@/views/notification-live/QuickSetup.vue', () => ({ default: { render: () => null } }))
 
@@ -80,6 +81,22 @@ const plugin = {
     recipientSchema: { type: 'object', properties: { email: { type: 'string', format: 'email' } } },
     secretFields: [],
     capabilities: { deliveryReceipts: false }
+  }
+}
+
+const actualWeComPlugin = {
+  ...plugin,
+  pluginId: weComManifest.plugin_id,
+  pluginVersion: weComManifest.plugin_version,
+  manifest: {
+    name: weComManifest.name,
+    channels: weComManifest.channels,
+    contentModes: weComManifest.content_modes,
+    configSchema: weComManifest.config_schema,
+    recipientSchema: weComManifest.recipient_schema,
+    identityFields: weComManifest.identity_fields,
+    secretFields: weComManifest.secret_fields,
+    capabilities: { deliveryReceipts: weComManifest.capabilities.delivery_receipts }
   }
 }
 
@@ -286,32 +303,7 @@ describe('notification instance page submit boundaries', () => {
 
   it.each([true, false])('creates WeCom with an isolated config for simulation=%s', async simulate => {
     testLocale.value = 'zh-cn'
-    api.listPlugins.mockResolvedValue({
-      data: {
-        items: [
-          {
-            ...plugin,
-            pluginId: 'thingspanel.wecom',
-            pluginVersion: '1.0.0',
-            manifest: {
-              ...plugin.manifest,
-              name: 'WeCom custom group robot',
-              channels: ['im'],
-              configSchema: {
-                type: 'object',
-                properties: { webhook: { type: 'string', format: 'uri' }, mock_mode: { type: 'boolean' } }
-              },
-              identityFields: ['webhook'],
-              secretFields: ['webhook'],
-              recipientSchema: {
-                type: 'object',
-                properties: { kind: { const: 'chat_id' }, address: { const: 'default' } }
-              }
-            }
-          }
-        ]
-      }
-    })
+    api.listPlugins.mockResolvedValue({ data: { items: [actualWeComPlugin] } })
     api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
     const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
     await flushPromises()
@@ -321,6 +313,8 @@ describe('notification instance page submit boundaries', () => {
       .trigger('click')
     await flushPromises()
     expect(wrapper.find('[aria-label="服务账号标识（JSON）"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('无法安全编辑')
+    expect((wrapper.get('input[aria-label="Webhook 地址（保密）"]').element as HTMLInputElement).value).toBe('')
     const mode = wrapper.get('[role="switch"][aria-label^="模拟模式"]')
     expect(mode.attributes('aria-checked')).toBe('true')
     if (!simulate) {
@@ -329,6 +323,21 @@ describe('notification instance page submit boundaries', () => {
         .get('input[aria-label="Webhook 地址（保密）"]')
         .setValue('https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture')
     }
+    const expectedConfig = simulate
+      ? { mock_mode: true }
+      : { webhook: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture' }
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '校验配置')!
+      .trigger('click')
+    await flushPromises()
+    expect(api.validateInstance).toHaveBeenCalledWith(
+      {
+        draft: { pluginRegistrationId: actualWeComPlugin.id, channel: 'im', config: expectedConfig }
+      },
+      'fixture-tenant'
+    )
+    expect(wrapper.text()).toContain('配置校验通过。')
     await wrapper
       .findAll('button')
       .find(button => button.text() === '保存')!
@@ -342,6 +351,34 @@ describe('notification instance page submit boundaries', () => {
         : { webhook: 'https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture' }
     })
     expect(Object.keys(api.createInstance.mock.calls[0][0].config)).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('blocks an unreviewed WeCom oneOf without calling validation or saving APIs', async () => {
+    testLocale.value = 'zh-cn'
+    const unreviewed = structuredClone(actualWeComPlugin)
+    unreviewed.manifest.configSchema.oneOf[0].required.push('mock_mode')
+    api.listPlugins.mockResolvedValue({ data: { items: [unreviewed] } })
+    api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '配置企业微信群机器人')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('无法安全编辑这些配置字段：oneOf')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '校验配置')!
+      .trigger('click')
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '保存')!
+      .trigger('click')
+    await flushPromises()
+    expect(api.validateInstance).not.toHaveBeenCalled()
+    expect(api.createInstance).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
