@@ -108,16 +108,18 @@ const details = computed(() =>
     : notificationCatalog(tx).find(item => item.id === detailsId.value)
 )
 const localPlugin = computed(() => rows.value.find(row => row.pluginId === detailsId.value))
-const availableVersion = computed(() =>
-  detailsId.value === weCom.pluginId
-    ? weCom.pluginVersion
-    : detailsId.value === aliyunVoice.pluginId
-      ? aliyunVoice.pluginVersion
-      : detailsId.value === aliyunSms.pluginId
-        ? aliyunSms.pluginVersion
-        : detailsId.value === dingTalk.pluginId
-          ? dingTalk.pluginVersion
-          : ''
+const availableVersion = computed(
+  () =>
+    genericRelease.value?.pluginVersion ||
+    (detailsId.value === weCom.pluginId
+      ? weCom.pluginVersion
+      : detailsId.value === aliyunVoice.pluginId
+        ? aliyunVoice.pluginVersion
+        : detailsId.value === aliyunSms.pluginId
+          ? aliyunSms.pluginVersion
+          : detailsId.value === dingTalk.pluginId
+            ? dingTalk.pluginVersion
+            : '')
 )
 const upgradeSMS = (row: NotificationPlugin) => row.pluginId === aliyunSms.pluginId && row.pluginVersion === '1.0.1'
 function configureDetails() {
@@ -169,6 +171,14 @@ function pollInstallation(entry: NotificationCatalogEntry, startedAt: number) {
     if (generation === progressGeneration) progressTimer = setTimeout(() => void poll(), 1000)
   }
   void poll()
+}
+function catalogRelease(id: string) {
+  return releases.value.find(item => item.pluginId === id)
+}
+function installAvailable(id: string) {
+  const entry = catalogRelease(id)
+  if (entry) return manageGeneric(entry)
+  openRegistration(id)
 }
 async function manageGeneric(entry: NotificationCatalogEntry, uninstall = false) {
   if (installing.value || !capabilities.value.canManagePlugins || (!uninstall && entry.disabled)) return
@@ -1384,7 +1394,7 @@ onMounted(load)
                       ? dingTalk.pluginVersion
                       : plugin.id === aliyunSms.pluginId
                         ? aliyunSms.pluginVersion
-                        : tx('内置 · 未登记', 'Built in · Not registered')
+                        : catalogRelease(plugin.id)?.pluginVersion || tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </td>
             <td>
@@ -1410,8 +1420,15 @@ onMounted(load)
               >
                 {{ tx('安装', 'Install') }}
               </NButton>
-              <NButton v-else type="primary" size="small" @click="openRegistration(plugin.id)">
-                {{ tx('登记', 'Register') }}
+              <NButton
+                v-else
+                type="primary"
+                size="small"
+                :loading="installing"
+                :disabled="installing || !capabilities.canManagePlugins || catalogRelease(plugin.id)?.disabled"
+                @click="installAvailable(plugin.id)"
+              >
+                {{ catalogRelease(plugin.id) ? tx('安装', 'Install') : tx('登记', 'Register') }}
               </NButton>
             </td>
           </tr>
@@ -1433,28 +1450,30 @@ onMounted(load)
                       ? dingTalk.pluginVersion
                       : plugin.id === aliyunSms.pluginId
                         ? aliyunSms.pluginVersion
-                        : tx('内置 · 未登记', 'Built in · Not registered')
+                        : catalogRelease(plugin.id)?.pluginVersion || tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </NTag>
           </template>
           <p>
             {{
-              plugin.id === aliyunVoice.pluginId
-                ? tx('向手机号播报语音文本或模板。', 'Call phone numbers with voice text or templates.')
-                : plugin.id === weCom.pluginId
-                  ? tx('向企业微信群机器人绑定的群发送文本。', 'Send text to a WeCom bot group.')
-                  : plugin.id === dingTalk.pluginId
-                    ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
-                    : plugin.id === aliyunSms.pluginId
-                      ? tx(
-                          '使用阿里云国内短信向手机号发送已审核模板。',
-                          'Send approved domestic Alibaba Cloud SMS templates to phone numbers.'
-                        )
-                      : plugin.id === 'thingspanel.legacywebhook'
-                        ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
-                        : plugin.id === 'thingspanel.smtp'
-                          ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
-                          : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
+              catalogRelease(plugin.id)
+                ? catalogRelease(plugin.id)?.summary
+                : plugin.id === aliyunVoice.pluginId
+                  ? tx('向手机号播报语音文本或模板。', 'Call phone numbers with voice text or templates.')
+                  : plugin.id === weCom.pluginId
+                    ? tx('向企业微信群机器人绑定的群发送文本。', 'Send text to a WeCom bot group.')
+                    : plugin.id === dingTalk.pluginId
+                      ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
+                      : plugin.id === aliyunSms.pluginId
+                        ? tx(
+                            '使用阿里云国内短信向手机号发送已审核模板。',
+                            'Send approved domestic Alibaba Cloud SMS templates to phone numbers.'
+                          )
+                        : plugin.id === 'thingspanel.legacywebhook'
+                          ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
+                          : plugin.id === 'thingspanel.smtp'
+                            ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
+                            : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
             }}
           </p>
           <span class="text-gray-500">{{ plugin.id }}</span>
@@ -1482,8 +1501,15 @@ onMounted(load)
             >
               {{ tx('安装', 'Install') }}
             </NButton>
-            <NButton v-else type="primary" size="small" @click="openRegistration(plugin.id)">
-              {{ tx('登记', 'Register') }}
+            <NButton
+              v-else
+              type="primary"
+              size="small"
+              :loading="installing"
+              :disabled="installing || !capabilities.canManagePlugins || catalogRelease(plugin.id)?.disabled"
+              @click="installAvailable(plugin.id)"
+            >
+              {{ catalogRelease(plugin.id) ? tx('安装', 'Install') : tx('登记', 'Register') }}
             </NButton>
           </template>
         </PluginTile>
@@ -1496,8 +1522,14 @@ onMounted(load)
       <div v-for="plugin in visibleMissing" :key="plugin.id" class="flex items-center gap-12px">
         <span>{{ plugin.label }}</span>
         <NTag size="small">{{ tx('未登记', 'Not registered') }}</NTag>
-        <NButton size="small" @click="openRegistration(plugin.id)">
-          {{ hubMode ? tx('添加插件', 'Add plugin') : tx('登记', 'Register') }}
+        <NButton size="small" @click="installAvailable(plugin.id)">
+          {{
+            catalogRelease(plugin.id)
+              ? tx('安装', 'Install')
+              : hubMode
+                ? tx('添加插件', 'Add plugin')
+                : tx('登记', 'Register')
+          }}
         </NButton>
       </div>
     </div>

@@ -224,6 +224,11 @@ describe('notification plugin registration page', () => {
     const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
     await flushPromises()
     expect(wrapper.text()).toContain('Unknown Robot')
+    expect(wrapper.text()).toContain('3.2.1')
+    const install = wrapper.findAll('button').find(button => button.text() === 'Install')!
+    expect(install).toBeDefined()
+    await install.trigger('click')
+    await flushPromises()
     const setup = (wrapper.vm as any).$.setupState
     await setup.manageGeneric({ pluginId: 'newvendor.robot', pluginVersion: '3.2.1' })
     expect(
