@@ -1,4 +1,5 @@
 export const dingTalk = { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' } as const
+export const aliyunSms = { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.1' } as const
 export const builtInPlugins = ['thingspanel.smtp', 'thingspanel.unipush', 'thingspanel.legacywebhook']
 
 export function fixedGroup(plugin?: { pluginId: string; manifest: { recipientSchema: Record<string, unknown> } }) {

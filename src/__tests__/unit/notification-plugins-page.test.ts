@@ -204,11 +204,17 @@ describe('notification plugin registration page', () => {
   })
 
   it('only uninstalls DingTalk and explains active tenant grants before retrying', async () => {
-    const bot = { id: 'ding-registration', pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1', enabled: false,
-      manifest: { name: 'DingTalk', channels: ['im'], capabilities: { deliveryReceipts: false } } }
+    const bot = {
+      id: 'ding-registration',
+      pluginId: 'thingspanel.dingtalk',
+      pluginVersion: '1.0.1',
+      enabled: false,
+      manifest: { name: 'DingTalk', channels: ['im'], capabilities: { deliveryReceipts: false } }
+    }
     const smtp = { ...bot, id: 'mail-registration', pluginId: 'thingspanel.smtp' }
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    requestMock.mockResolvedValueOnce({ status: 200, data: envelope({ items: [bot, smtp] }) })
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [bot, smtp] }) })
       .mockResolvedValueOnce({ status: 409, data: { details: { reason: 'plugin_active_grants' } } })
       .mockResolvedValueOnce({ status: 200, data: envelope({ status: 'uninstalled' }) })
       .mockResolvedValueOnce({ status: 200, data: envelope({ items: [smtp] }) })
@@ -219,8 +225,12 @@ describe('notification plugin registration page', () => {
     await buttons()[0].trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Revoke all tenant grants first.')
-    expect(requestMock.mock.calls[1][0]).toMatchObject({ method: 'POST', url: '/api/v2/notification-plugin-installations/uninstall',
-      data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' }, headers: { 'Idempotency-Key': expect.any(String) } })
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations/uninstall',
+      data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' },
+      headers: { 'Idempotency-Key': expect.any(String) }
+    })
     await buttons()[0].trigger('click')
     await flushPromises()
     expect(confirm).toHaveBeenCalledTimes(2)
@@ -328,7 +338,7 @@ describe('notification plugin registration page', () => {
       data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' }
     })
     expect(requestMock).toHaveBeenCalledTimes(3)
-    expect(wrapper.findAll('button').some(b => b.text() === 'Install')).toBe(false)
+    expect(wrapper.findAll('button').filter(b => b.text() === 'Install')).toHaveLength(1)
     let granted = false
     const grant = {
       pluginRegistrationId: 'ding-registration',
@@ -377,6 +387,30 @@ describe('notification plugin registration page', () => {
       .find(b => b.text() === 'Configure channels')!
       .trigger('click')
     expect(wrapper.emitted('configureTenant')).toEqual([['tenant-a']])
+    wrapper.unmount()
+  })
+
+  it('installs Alibaba Cloud SMS 1.0.1 through the guarded platform endpoint', async () => {
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: envelope({ status: 'registered', pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.1' })
+      })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+    await flushPromises()
+    const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
+    expect(installButtons()).toHaveLength(2)
+    await installButtons()[1].trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations',
+      timeout: 100000,
+      headers: { 'Idempotency-Key': expect.any(String) },
+      data: { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.1' }
+    })
     wrapper.unmount()
   })
 

@@ -1,4 +1,4 @@
-import { dingTalk } from './notification-kit'
+import { aliyunSms, dingTalk } from './notification-kit'
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { useAuthStore } from '@/store/modules/auth'
 import type * as NotificationV2 from './notification-v2.types'
@@ -586,6 +586,32 @@ export const notificationV2 = {
         url: '/api/v2/notification-plugin-installations/uninstall',
         timeout: 100000,
         data: dingTalk,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  installAliyunSms(idempotencyKey = key()) {
+    return send<typeof aliyunSms & { status: 'registered' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: aliyunSms,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  uninstallAliyunSms(idempotencyKey = key()) {
+    return send<typeof aliyunSms & { status: 'uninstalled' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations/uninstall',
+        timeout: 100000,
+        data: aliyunSms,
         headers: { 'Idempotency-Key': idempotencyKey }
       },
       [200],

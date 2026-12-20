@@ -27,7 +27,7 @@ import type * as NotificationV2 from '@/service/api/notification-v2.types'
 import dayjs from 'dayjs'
 import { useNotificationTenants } from '@/views/management/notification/tenant-directory'
 
-import { dingTalk, builtInPlugins } from '@/service/api/notification-kit'
+import { aliyunSms, dingTalk, builtInPlugins } from '@/service/api/notification-kit'
 import ProviderSettings from './ProviderSettings.vue'
 
 const props = defineProps<{
@@ -66,7 +66,8 @@ const officialPlugins = computed(() => [
 const installing = ref(false)
 const catalog = computed(() => [
   ...officialPlugins.value,
-  { id: dingTalk.pluginId, label: tx('钉钉群机器人', 'DingTalk group bot') }
+  { id: dingTalk.pluginId, label: tx('钉钉群机器人', 'DingTalk group bot') },
+  { id: aliyunSms.pluginId, label: tx('阿里云短信', 'Alibaba Cloud SMS') }
 ])
 async function installDingTalk() {
   if (installing.value || !capabilities.value.canManagePlugins) return
@@ -88,15 +89,49 @@ async function installDingTalk() {
     installing.value = false
   }
 }
+async function installAliyunSms() {
+  if (installing.value || !capabilities.value.canManagePlugins) return
+  const generation = viewGeneration.value
+  installing.value = true
+  errorText.value = pageSuccessText.value = ''
+  try {
+    await notificationV2.installAliyunSms()
+    if (generation !== viewGeneration.value) return
+    pageSuccessText.value = tx(
+      '阿里云短信已登记。请授权租户，再配置短信渠道和已审核模板。',
+      'Alibaba Cloud SMS registered. Grant tenant access, then configure an SMS channel and approved templates.'
+    )
+    await load()
+  } catch (error) {
+    if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
+      errorText.value = notificationErrorMessage(error, '安装失败，请重试。', 'Installation failed. Retry.')
+  } finally {
+    installing.value = false
+  }
+}
 const uninstalling = ref(false)
 async function uninstallDingTalk(row: NotificationPlugin) {
-  if (row.pluginId !== dingTalk.pluginId || row.pluginVersion !== dingTalk.pluginVersion || uninstalling.value || !capabilities.value.canManagePlugins) return
+  if (
+    row.pluginId !== dingTalk.pluginId ||
+    row.pluginVersion !== dingTalk.pluginVersion ||
+    uninstalling.value ||
+    !capabilities.value.canManagePlugins
+  )
+    return
   pageSuccessText.value = errorText.value = ''
   if (row.enabled) {
     errorText.value = tx('请先停用钉钉群机器人，再卸载。', 'Disable the DingTalk bot before uninstalling.')
     return
   }
-  if (!window.confirm(tx('卸载钉钉群机器人会删除已停用的渠道账号。确认卸载？', 'Uninstall DingTalk and remove disabled channel accounts?'))) return
+  if (
+    !window.confirm(
+      tx(
+        '卸载钉钉群机器人会删除已停用的渠道账号。确认卸载？',
+        'Uninstall DingTalk and remove disabled channel accounts?'
+      )
+    )
+  )
+    return
   const generation = viewGeneration.value
   uninstalling.value = true
   try {
@@ -108,12 +143,68 @@ async function uninstallDingTalk(row: NotificationPlugin) {
     if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
     const hints: Record<string, string> = {
       plugin_enabled: tx('请先停用钉钉群机器人，再卸载。', 'Disable the DingTalk bot before uninstalling.'),
-      plugin_active_instances: tx('请先停用各租户的钉钉渠道账号，再卸载。', 'Disable all DingTalk channel accounts first.'),
+      plugin_active_instances: tx(
+        '请先停用各租户的钉钉渠道账号，再卸载。',
+        'Disable all DingTalk channel accounts first.'
+      ),
       plugin_active_grants: tx('请先撤销各租户的钉钉授权，再卸载。', 'Revoke all tenant grants first.'),
-      plugin_in_use: tx('请解除通知策略中的钉钉账号绑定，等待发送完成后再卸载。', 'Remove policy bindings and wait for pending sends to finish.')
+      plugin_in_use: tx(
+        '请解除通知策略中的钉钉账号绑定，等待发送完成后再卸载。',
+        'Remove policy bindings and wait for pending sends to finish.'
+      )
     }
     const reason = error instanceof NotificationClientError ? (error.details as { reason?: string })?.reason : undefined
-    errorText.value = (reason && hints[reason]) || tx('卸载未确认，请刷新插件列表后重试。', 'Uninstall not confirmed. Refresh the plugin list before retrying.')
+    errorText.value =
+      (reason && hints[reason]) ||
+      tx('卸载未确认，请刷新插件列表后重试。', 'Uninstall not confirmed. Refresh the plugin list before retrying.')
+  } finally {
+    uninstalling.value = false
+  }
+}
+async function uninstallAliyunSms(row: NotificationPlugin) {
+  if (
+    row.pluginId !== aliyunSms.pluginId ||
+    row.pluginVersion !== aliyunSms.pluginVersion ||
+    uninstalling.value ||
+    !capabilities.value.canManagePlugins
+  )
+    return
+  pageSuccessText.value = errorText.value = ''
+  if (row.enabled) {
+    errorText.value = tx('请先停用阿里云短信，再卸载。', 'Disable Alibaba Cloud SMS before uninstalling.')
+    return
+  }
+  if (
+    !window.confirm(
+      tx(
+        '卸载阿里云短信会删除已停用的短信渠道账号。确认卸载？',
+        'Uninstall Alibaba Cloud SMS and remove disabled SMS accounts?'
+      )
+    )
+  )
+    return
+  const generation = viewGeneration.value
+  uninstalling.value = true
+  try {
+    await notificationV2.uninstallAliyunSms()
+    if (generation !== viewGeneration.value) return
+    pageSuccessText.value = tx('阿里云短信已卸载。', 'Alibaba Cloud SMS uninstalled.')
+    await load()
+  } catch (error) {
+    if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
+    const hints: Record<string, string> = {
+      plugin_enabled: tx('请先停用阿里云短信，再卸载。', 'Disable Alibaba Cloud SMS before uninstalling.'),
+      plugin_active_instances: tx('请先停用各租户的短信渠道账号，再卸载。', 'Disable all SMS channel accounts first.'),
+      plugin_active_grants: tx('请先撤销各租户的阿里云短信授权，再卸载。', 'Revoke all tenant grants first.'),
+      plugin_in_use: tx(
+        '请先解除通知策略中的短信账号绑定，等待发送完成后再卸载。',
+        'Remove policy bindings and wait for pending sends to finish.'
+      )
+    }
+    const reason = error instanceof NotificationClientError ? (error.details as { reason?: string })?.reason : undefined
+    errorText.value =
+      (reason && hints[reason]) ||
+      tx('卸载未确认，请刷新插件列表后重试。', 'Uninstall not confirmed. Refresh the plugin list before retrying.')
   } finally {
     uninstalling.value = false
   }
@@ -129,7 +220,9 @@ function pluginName(id: string, name: string) {
 }
 const missingPlugins = computed(() =>
   catalog.value.filter(
-    plugin => (props.hubMode || plugin.id !== dingTalk.pluginId) && !rows.value.some(row => row.pluginId === plugin.id)
+    plugin =>
+      (props.hubMode || ![dingTalk.pluginId, aliyunSms.pluginId].includes(plugin.id as typeof dingTalk.pluginId)) &&
+      !rows.value.some(row => row.pluginId === plugin.id)
   )
 )
 function openRegistration(id = '') {
@@ -726,11 +819,22 @@ const columns: DataTableColumns<NotificationPlugin> = [
         >
           {row.enabled ? tx('停用', 'Disable') : tx('启用', 'Enable')}
         </NButton>
-        {props.hubMode === 'local' && row.pluginId === dingTalk.pluginId && row.pluginVersion === dingTalk.pluginVersion && capabilities.value.canManagePlugins && (
-          <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallDingTalk(row)}>
-            {tx('卸载', 'Uninstall')}
-          </NButton>
-        )}
+        {props.hubMode === 'local' &&
+          row.pluginId === dingTalk.pluginId &&
+          row.pluginVersion === dingTalk.pluginVersion &&
+          capabilities.value.canManagePlugins && (
+            <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallDingTalk(row)}>
+              {tx('卸载', 'Uninstall')}
+            </NButton>
+          )}
+        {props.hubMode === 'local' &&
+          row.pluginId === aliyunSms.pluginId &&
+          row.pluginVersion === aliyunSms.pluginVersion &&
+          capabilities.value.canManagePlugins && (
+            <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallAliyunSms(row)}>
+              {tx('卸载', 'Uninstall')}
+            </NButton>
+          )}
         {props.hubMode !== 'local' && (
           <NButton size="small" disabled={!capabilities.value.canManagePlugins} onClick={() => openGrantDrawer(row)}>
             {tx('租户授权', 'Tenant grants')}
@@ -880,16 +984,18 @@ onMounted(load)
               {{
                 plugin.id === dingTalk.pluginId
                   ? dingTalk.pluginVersion
-                  : tx('内置 · 未登记', 'Built in · Not registered')
+                  : plugin.id === aliyunSms.pluginId
+                    ? aliyunSms.pluginVersion
+                    : tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </td>
             <td>
               <NButton
-                v-if="plugin.id === dingTalk.pluginId"
+                v-if="plugin.id === dingTalk.pluginId || plugin.id === aliyunSms.pluginId"
                 type="primary"
                 size="small"
                 :loading="installing"
-                @click="installDingTalk"
+                @click="plugin.id === dingTalk.pluginId ? installDingTalk() : installAliyunSms()"
               >
                 {{ tx('安装', 'Install') }}
               </NButton>
@@ -908,7 +1014,9 @@ onMounted(load)
               {{
                 plugin.id === dingTalk.pluginId
                   ? dingTalk.pluginVersion
-                  : tx('内置 · 未登记', 'Built in · Not registered')
+                  : plugin.id === aliyunSms.pluginId
+                    ? aliyunSms.pluginVersion
+                    : tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </NTag>
           </template>
@@ -916,21 +1024,26 @@ onMounted(load)
             {{
               plugin.id === dingTalk.pluginId
                 ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
-                : plugin.id === 'thingspanel.legacywebhook'
-                  ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
-                  : plugin.id === 'thingspanel.smtp'
-                    ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
-                    : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
+                : plugin.id === aliyunSms.pluginId
+                  ? tx(
+                      '使用阿里云国内短信向手机号发送已审核模板。',
+                      'Send approved domestic Alibaba Cloud SMS templates to phone numbers.'
+                    )
+                  : plugin.id === 'thingspanel.legacywebhook'
+                    ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
+                    : plugin.id === 'thingspanel.smtp'
+                      ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
+                      : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
             }}
           </p>
           <span class="text-gray-500">{{ plugin.id }}</span>
           <template #actions>
             <NButton
-              v-if="plugin.id === dingTalk.pluginId"
+              v-if="plugin.id === dingTalk.pluginId || plugin.id === aliyunSms.pluginId"
               type="primary"
               size="small"
               :loading="installing"
-              @click="installDingTalk"
+              @click="plugin.id === dingTalk.pluginId ? installDingTalk() : installAliyunSms()"
             >
               {{ tx('安装', 'Install') }}
             </NButton>
