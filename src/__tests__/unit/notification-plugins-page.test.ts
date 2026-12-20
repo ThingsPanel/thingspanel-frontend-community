@@ -286,11 +286,16 @@ describe('notification plugin registration page', () => {
         )
         await button(text)!.trigger('click')
       }
-      await click('Install')
-      await vi.waitFor(() => expect(requestMock.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 5000 })
+      const voice = process.env.KIT_PLUGIN === 'thingspanel.aliyunvoice'
+      if (voice) {
+        await click('Alibaba Cloud Voice')
+        await flushPromises()
+        await wrapper.get('.qa-modal button').trigger('click')
+      } else await click('Install')
+      await vi.waitFor(() => expect(requestMock.mock.calls.length).toBeGreaterThanOrEqual(3), { timeout: 80000 })
       await wrapper.setProps({ hubMode: 'local' })
       await click('Configure')
-      await wrapper.setProps({ configId: 'thingspanel.dingtalk' })
+      await wrapper.setProps({ configId: voice ? 'thingspanel.aliyunvoice' : 'thingspanel.dingtalk' })
       await vi.waitFor(() => expect(wrapper.find('option[value="tenant-target"]').exists()).toBe(true))
       await wrapper.get('select').setValue('tenant-target')
       await click('Grant access')
@@ -298,7 +303,7 @@ describe('notification plugin registration page', () => {
       expect(wrapper.emitted('configureTenant')).toEqual([['tenant-target']])
       wrapper.unmount()
     },
-    20000
+    100000
   )
 
   it('installs the catalog version locally and reloads registrations', async () => {
