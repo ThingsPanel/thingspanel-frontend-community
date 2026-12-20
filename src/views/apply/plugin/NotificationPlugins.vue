@@ -28,6 +28,7 @@ import dayjs from 'dayjs'
 import { useNotificationTenants } from '@/views/management/notification/tenant-directory'
 
 import { aliyunSms, dingTalk, builtInPlugins } from '@/service/api/notification-kit'
+import { notificationCatalog } from './notification-catalog'
 import ProviderSettings from './ProviderSettings.vue'
 
 const props = defineProps<{
@@ -69,6 +70,28 @@ const catalog = computed(() => [
   { id: dingTalk.pluginId, label: tx('钉钉群机器人', 'DingTalk group bot') },
   { id: aliyunSms.pluginId, label: tx('阿里云短信', 'Alibaba Cloud SMS') }
 ])
+const detailsId = ref('')
+const details = computed(() => notificationCatalog(tx).find(item => item.id === detailsId.value))
+const localPlugin = computed(() => rows.value.find(row => row.pluginId === detailsId.value))
+const availableVersion = computed(() =>
+  detailsId.value === aliyunSms.pluginId
+    ? aliyunSms.pluginVersion
+    : detailsId.value === dingTalk.pluginId
+      ? dingTalk.pluginVersion
+      : ''
+)
+const upgradeSMS = (row: NotificationPlugin) => row.pluginId === aliyunSms.pluginId && row.pluginVersion === '1.0.1'
+function configureDetails() {
+  emit('configure', detailsId.value)
+  detailsId.value = ''
+}
+async function installFromDetails() {
+  const id = detailsId.value
+  detailsId.value = ''
+  if (id === aliyunSms.pluginId) await installAliyunSms()
+  else if (id === dingTalk.pluginId) await installDingTalk()
+  else openRegistration(id)
+}
 async function installDingTalk() {
   if (installing.value || !capabilities.value.canManagePlugins) return
   const generation = viewGeneration.value
@@ -164,7 +187,7 @@ async function uninstallDingTalk(row: NotificationPlugin) {
 async function uninstallAliyunSms(row: NotificationPlugin) {
   if (
     row.pluginId !== aliyunSms.pluginId ||
-    row.pluginVersion !== aliyunSms.pluginVersion ||
+    (row.pluginVersion !== aliyunSms.pluginVersion && !upgradeSMS(row)) ||
     uninstalling.value ||
     !capabilities.value.canManagePlugins
   )
@@ -186,7 +209,7 @@ async function uninstallAliyunSms(row: NotificationPlugin) {
   const generation = viewGeneration.value
   uninstalling.value = true
   try {
-    await notificationV2.uninstallAliyunSms()
+    await notificationV2.uninstallAliyunSms(row.pluginVersion)
     if (generation !== viewGeneration.value) return
     pageSuccessText.value = tx('阿里云短信已卸载。', 'Alibaba Cloud SMS uninstalled.')
     await load()
@@ -739,7 +762,19 @@ const columns: DataTableColumns<NotificationPlugin> = [
     minWidth: props.hubMode ? 120 : 150,
     render: row => (
       <NSpace>
-        {pluginName(row.pluginId, row.manifest.name)}
+        {props.hubMode && catalog.value.some(p => p.id === row.pluginId) ? (
+          <NButton
+            text
+            type="primary"
+            onClick={() => {
+              detailsId.value = row.pluginId
+            }}
+          >
+            {pluginName(row.pluginId, row.manifest.name)}
+          </NButton>
+        ) : (
+          pluginName(row.pluginId, row.manifest.name)
+        )}
         {builtInPlugins.includes(row.pluginId) && <NTag size="small">{tx('内置', 'Built in')}</NTag>}
       </NSpace>
     )
@@ -787,9 +822,14 @@ const columns: DataTableColumns<NotificationPlugin> = [
   {
     title: tx('操作', 'Actions'),
     key: 'actions',
-    width: props.hubMode ? 250 : 240,
+    width: props.hubMode ? 300 : 240,
     render: row => (
       <NSpace justify={props.hubMode ? 'end' : 'start'}>
+        {props.hubMode === 'local' && upgradeSMS(row) && (
+          <NButton size="small" type="primary" loading={installing.value} onClick={installAliyunSms}>
+            {tx('升级', 'Upgrade')}
+          </NButton>
+        )}
         {props.hubMode === 'local' && (
           <NButton
             type="primary"
@@ -829,7 +869,7 @@ const columns: DataTableColumns<NotificationPlugin> = [
           )}
         {props.hubMode === 'local' &&
           row.pluginId === aliyunSms.pluginId &&
-          row.pluginVersion === aliyunSms.pluginVersion &&
+          (row.pluginVersion === aliyunSms.pluginVersion || upgradeSMS(row)) &&
           capabilities.value.canManagePlugins && (
             <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallAliyunSms(row)}>
               {tx('卸载', 'Uninstall')}
@@ -926,6 +966,70 @@ onMounted(load)
       </NButton>
     </div>
   </DefineGrant>
+  <NModal
+    :show="!!details"
+    preset="card"
+    :title="catalog.find(i => i.id === detailsId)?.label"
+    style="width: min(600px, 94vw)"
+    @update:show="
+      v => {
+        if (!v) detailsId = ''
+      }
+    "
+  >
+    <div v-if="details" class="flex flex-col gap-4 leading-relaxed">
+      <NSpace>
+        <NTag v-if="builtInPlugins.includes(details.id)" size="small">{{ tx('内置', 'Built in') }}</NTag>
+        <NTag size="small">
+          {{
+            localPlugin
+              ? localPlugin.enabled
+                ? tx('已启用', 'Enabled')
+                : tx('已停用', 'Disabled')
+              : tx('未安装', 'Not installed')
+          }}
+        </NTag>
+        <span v-if="localPlugin || availableVersion">
+          {{ tx('版本', 'Version') }} {{ localPlugin?.pluginVersion || availableVersion }}
+        </span>
+        <span v-if="localPlugin && upgradeSMS(localPlugin)">
+          {{ tx('可升级至', 'Upgrade to') }} {{ availableVersion }}
+        </span>
+      </NSpace>
+      <p>{{ details.summary }}</p>
+      <section>
+        <h3 class="mb-2 font-semibold">{{ tx('使用步骤', 'How to use') }}</h3>
+        <ol class="list-decimal pl-5">
+          <li v-for="step in details.steps" :key="step" class="mb-2">{{ step }}</li>
+        </ol>
+      </section>
+      <div class="border-t border-gray-200 pt-3">
+        <div>{{ tx('插件 ID', 'Plugin ID') }} · {{ details.id }}</div>
+        <a
+          class="break-all text-primary hover:underline"
+          :href="details.repo"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {{ details.repo }}
+        </a>
+      </div>
+      <NSpace justify="end">
+        <NButton
+          v-if="!localPlugin || upgradeSMS(localPlugin)"
+          type="primary"
+          :disabled="!capabilities.canManagePlugins"
+          :loading="installing"
+          @click="installFromDetails"
+        >
+          {{ localPlugin ? tx('升级', 'Upgrade') : availableVersion ? tx('安装', 'Install') : tx('登记', 'Register') }}
+        </NButton>
+        <NButton v-else type="primary" @click="configureDetails">
+          {{ tx('配置', 'Configure') }}
+        </NButton>
+      </NSpace>
+    </div>
+  </NModal>
   <NCard
     v-if="configId"
     :bordered="false"
@@ -979,7 +1083,9 @@ onMounted(load)
         </thead>
         <tbody>
           <tr v-for="plugin in visibleMissing" :key="plugin.id">
-            <td>{{ plugin.label }}</td>
+            <td>
+              <NButton text type="primary" @click="detailsId = plugin.id">{{ plugin.label }}</NButton>
+            </td>
             <td>
               {{
                 plugin.id === dingTalk.pluginId
@@ -1008,7 +1114,9 @@ onMounted(load)
       </NTable>
       <CardGrid v-else-if="directoryLoaded" variant="rich">
         <PluginTile v-for="plugin in visibleMissing" :key="plugin.id" kind="notification">
-          <template #title>{{ plugin.label }}</template>
+          <template #title>
+            <NButton text type="primary" @click="detailsId = plugin.id">{{ plugin.label }}</NButton>
+          </template>
           <template #status>
             <NTag size="small">
               {{
@@ -1038,6 +1146,7 @@ onMounted(load)
           </p>
           <span class="text-gray-500">{{ plugin.id }}</span>
           <template #actions>
+            <NButton size="small" @click="detailsId = plugin.id">{{ tx('详情', 'Details') }}</NButton>
             <NButton
               v-if="plugin.id === dingTalk.pluginId || plugin.id === aliyunSms.pluginId"
               type="primary"

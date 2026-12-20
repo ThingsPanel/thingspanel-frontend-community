@@ -118,7 +118,8 @@ watch(
       <div v-else-if="!item.deliveries.length">暂无目标投递记录</div>
       <div v-for="(d, i) in item.deliveries" :key="d.deliveryId" class="my-2">
         目标 {{ i + 1 }} {{ targets[d.deliveryId]?.recipient.display }} ·
-        {{ describeDeliveryStatus(d.dispatchStatus, d.deliveryStatus).zh }} · 尝试 {{ d.attemptCount }} 次
+        {{ describeDeliveryStatus(d.dispatchStatus, d.deliveryStatus, d.error?.code).zh }} · 尝试
+        {{ d.attemptCount }} 次
         <div v-if="!compact">
           投递 {{ d.deliveryId }} · 服务商编号 {{ d.providerMessageId || '暂无' }}
           {{ targets[d.deliveryId]?.error?.code }}

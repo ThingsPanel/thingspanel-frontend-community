@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { fixedGroup } from '@/service/api/notification-kit'
+import { fixedGroup, aliyunSms } from '@/service/api/notification-kit'
 import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 import { mode as policyMode } from '@/views/notification-live/PolicyApi'
 import PolicyVersions from './PolicyVersions.vue'
@@ -517,12 +517,36 @@ function groupTarget(binding: NotificationV2.GroupBinding) {
   const account = instances.value.find(item => item.id === binding.instanceId)
   return fixedGroup(plugins.value.find(item => item.id === account?.pluginRegistrationId))
 }
+function smsTemplates(binding: NotificationV2.GroupBinding): string[] | undefined {
+  const instance = instances.value.find(i => i.id === binding.instanceId)
+  if (
+    !instance ||
+    !plugins.value.some(p => p.id === instance.pluginRegistrationId && p.pluginId === aliyunSms.pluginId)
+  )
+    return
+  const codes = instance.config?.template_allowlist
+  return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : []
+}
+function prepareSMS(binding: NotificationV2.GroupBinding) {
+  const codes = smsTemplates(binding)
+  if (!codes) return
+  if (binding.contentBinding.kind !== 'template') {
+    binding.contentBinding = {
+      kind: 'template',
+      templateId: codes.length === 1 ? codes[0] : '',
+      locale: '',
+      paramsMapping: {}
+    }
+    templateMappings[binding.bindingId] = '{}'
+  } else binding.contentBinding.locale = ''
+}
 function changeInstance(binding: NotificationV2.GroupBinding) {
   if (isAppInstance(binding)) {
     useAppAlarm(binding)
     return
   }
   const instance = instances.value.find(item => item.id === binding.instanceId)
+  prepareSMS(binding)
   const fixed = groupTarget(binding)
   if (fixed) binding.recipientSource = { kind: 'literal', recipient: fixed }
   else if (
@@ -719,7 +743,17 @@ function validateBindings() {
     if (content.kind === 'text' && !content.text.trim())
       setBindingError(binding.bindingId, 'text', tx('请填写文本内容。', 'Enter text content.'))
     if (content.kind === 'template') {
-      if (!content.templateId.trim() || !content.locale.trim())
+      const codes = smsTemplates(binding)
+      if (codes && !codes.includes(content.templateId.trim()))
+        setBindingError(
+          binding.bindingId,
+          'template-id',
+          tx(
+            '该模板未获此渠道授权。请选择允许的模板代码，或联系平台管理员添加。',
+            'Choose an approved template code or ask your administrator to add it.'
+          )
+        )
+      else if (!content.templateId.trim() || (!codes && !content.locale.trim()))
         setBindingError(
           binding.bindingId,
           'template-id',
@@ -781,6 +815,7 @@ async function openEdit(row: NotificationV2.GroupView) {
     draftEnabled.value = group.enabled
     bindings.value = groupMemberBindings(cloneNotificationGroupBindings(group.bindings))
     bindings.value.forEach(binding => {
+      prepareSMS(binding)
       if (binding.contentBinding.kind === 'template') {
         templateMappings[binding.bindingId] = JSON.stringify(binding.contentBinding.paramsMapping, null, 2)
       }
@@ -816,7 +851,7 @@ function buildGroupBody(): NotificationV2.GroupCreate | NotificationV2.GroupUpda
       binding.contentBinding.text = binding.contentBinding.text.trim()
     } else {
       binding.contentBinding.templateId = binding.contentBinding.templateId.trim()
-      binding.contentBinding.locale = binding.contentBinding.locale.trim()
+      binding.contentBinding.locale = smsTemplates(binding) ? '' : binding.contentBinding.locale.trim()
     }
   })
   const base = {
@@ -908,13 +943,19 @@ async function saveGroup() {
         const fields =
           (error.details as { fields?: Array<{ field: string; reason: string }> } | undefined)?.fields || []
         fields.forEach(field => {
-          const binding = bindings.value.find(
-            item =>
-              field.field.includes(item.bindingId) ||
-              Object.values(memberBindingIds[item.bindingId] || {}).some(id => field.field.includes(id))
-          )
+          const index = /^bindings\[(\d+)\]/.exec(field.field)
+          const binding = index
+            ? bindings.value[Number(index[1])]
+            : bindings.value.find(
+                item =>
+                  field.field.includes(item.bindingId) ||
+                  Object.values(memberBindingIds[item.bindingId] || {}).some(id => field.field.includes(id))
+              )
           if (binding) {
-            bindingErrors.value[binding.bindingId] = field.reason
+            bindingErrors.value[binding.bindingId] =
+              field.reason === 'template_not_allowed'
+                ? tx('模板授权已变更，请刷新并选择允许的模板代码。', 'Reload and select an approved template code.')
+                : field.reason
             bindingErrorFields.value[binding.bindingId] = bindingControlForErrorPath(field.field)
           }
         })
@@ -1094,7 +1135,11 @@ onMounted(loadPage)
       <PolicyEditor
         v-if="policyId !== null"
         :id="policyId"
-        :instances="instances"
+        :instances="
+          instances.filter(
+            i => !plugins.some(p => p.id === i.pluginRegistrationId && p.pluginId === aliyunSms.pluginId)
+          )
+        "
         :manage="capabilities.canManage"
         :publish="isTenantAdmin && !pendingPublish"
         @close="policyId = null"
@@ -1372,7 +1417,10 @@ onMounted(loadPage)
                 </NButton>
               </div>
               <div v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]">
-                <NFormItem :label="tx('内容模式', 'Content mode')">
+                <NFormItem v-if="smsTemplates(binding)" :label="tx('内容模式', 'Content mode')">
+                  {{ tx('供应商模板', 'Provider template') }}
+                </NFormItem>
+                <NFormItem v-else :label="tx('内容模式', 'Content mode')">
                   <NSelect
                     :value="binding.contentBinding.kind"
                     :options="[
@@ -1418,13 +1466,20 @@ onMounted(loadPage)
                       :input-props="groupInputProps('template-id', binding.bindingId)"
                     />
                   </NFormItem>
-                  <NFormItem :label="tx('语言', 'Locale')">
+                  <NFormItem v-if="!smsTemplates(binding)" :label="tx('语言', 'Locale')">
                     <NInput
                       v-model:value="binding.contentBinding.locale"
                       :disabled="formReadOnly"
                       :input-props="groupInputProps('locale', binding.bindingId)"
                     />
                   </NFormItem>
+                  <p v-if="smsTemplates(binding)" class="mb-3 break-words text-sm">
+                    {{ tx('允许的模板代码', 'Approved template codes') }} ·
+                    {{ smsTemplates(binding)?.join('、') || tx('请联系平台管理员配置', 'Contact your administrator') }}
+                    <br />
+                    {{ tx('映射模板变量，例如', 'Map template variables, e.g.') }}
+                    <code v-text="`{&quot;event&quot;:&quot;subject&quot;,&quot;detail&quot;:&quot;text&quot;}`" />
+                  </p>
                   <NFormItem :label="tx('参数映射 JSON', 'Parameter mapping JSON')">
                     <NInput
                       v-model:value="templateMappings[binding.bindingId]"

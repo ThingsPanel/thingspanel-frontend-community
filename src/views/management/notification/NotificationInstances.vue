@@ -1,6 +1,6 @@
 <script setup lang="tsx">
 import QuickSetup from '@/views/notification-live/QuickSetup.vue'
-import { dingTalk, fixedGroup } from '@/service/api/notification-kit'
+import { aliyunSms, dingTalk, fixedGroup } from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -700,6 +700,12 @@ function updateEnum(name: string, schema: SchemaField, selected: string | null) 
   configValues.value[name] = schema.enum?.find(value => String(value) === selected)
 }
 
+const testPlugin = computed(() => plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
+const testSmsCodes = computed(() => {
+  if (testPlugin.value?.pluginId !== aliyunSms.pluginId) return
+  const codes = selectedInstance.value?.config?.template_allowlist
+  return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : []
+})
 const fixedTestTarget = computed(() =>
   fixedGroup(plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
 )
@@ -715,10 +721,10 @@ function openTest(row: NotificationInstance) {
   }
   selectedInstance.value = row
   testRecipient.value = fixedTestTarget.value?.address ?? ''
-  testContentMode.value = 'text'
+  testContentMode.value = testSmsCodes.value ? 'template' : 'text'
   testTitle.value = ''
   testText.value = ''
-  testTemplateId.value = ''
+  testTemplateId.value = testSmsCodes.value?.length === 1 ? testSmsCodes.value[0] : ''
   testLocale.value = ''
   testParamsText.value = '{}'
   testStateText.value = ''
@@ -739,6 +745,8 @@ function makeTestBody(): NotificationV2.TestSendRequest {
     content = { kind: 'text', title: testTitle.value || undefined, text: testText.value }
   } else {
     if (!testTemplateId.value.trim()) throw new Error(tx('请填写模板 ID。', 'Enter a template ID.'))
+    if (testSmsCodes.value && !testSmsCodes.value.includes(testTemplateId.value.trim()))
+      throw new Error(tx('请选择此渠道允许的模板代码。', 'Select an approved template code.'))
     let params: Record<string, unknown>
     try {
       params = JSON.parse(testParamsText.value)
@@ -1374,15 +1382,15 @@ onMounted(loadInstances)
         <span v-if="fixedTestTarget">{{ tx('所选账号绑定的钉钉群', 'Linked DingTalk group') }}</span>
         <NInput v-else v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
       </NFormItem>
-      <NFormItem :label="tx('内容模式', 'Content mode')">
+      <NFormItem v-if="!testSmsCodes" :label="tx('内容模式', 'Content mode')">
         <NSelect
           v-model:value="testContentMode"
-          :options="(selectedPlugin?.manifest.contentModes || ['text']).map(mode => ({ label: mode, value: mode }))"
+          :options="(testPlugin?.manifest.contentModes || ['text']).map(mode => ({ label: mode, value: mode }))"
           :input-props="{ id: 'notification-instance-test-content-mode', 'aria-label': tx('内容模式', 'Content mode') }"
           filterable
         />
       </NFormItem>
-      <NFormItem :label="tx('标题（可选）', 'Title (optional)')">
+      <NFormItem v-if="!testSmsCodes" :label="tx('标题（可选）', 'Title (optional)')">
         <NInput v-model:value="testTitle" :input-props="{ 'aria-label': tx('标题（可选）', 'Title (optional)') }" />
       </NFormItem>
       <NFormItem v-if="testContentMode === 'text'" :label="tx('测试文本', 'Test text')">
@@ -1390,9 +1398,15 @@ onMounted(loadInstances)
       </NFormItem>
       <template v-else>
         <NFormItem :label="tx('模板 ID', 'Template ID')">
-          <NInput v-model:value="testTemplateId" :input-props="{ 'aria-label': tx('模板 ID', 'Template ID') }" />
+          <NSelect
+            v-if="testSmsCodes"
+            v-model:value="testTemplateId"
+            filterable
+            :options="testSmsCodes.map(code => ({ label: code, value: code }))"
+          />
+          <NInput v-else v-model:value="testTemplateId" :input-props="{ 'aria-label': tx('模板 ID', 'Template ID') }" />
         </NFormItem>
-        <NFormItem :label="tx('语言', 'Locale')">
+        <NFormItem v-if="!testSmsCodes" :label="tx('语言', 'Locale')">
           <NInput v-model:value="testLocale" :input-props="{ 'aria-label': tx('语言', 'Locale') }" />
         </NFormItem>
         <NFormItem :label="tx('模板参数 JSON', 'Template params JSON')">

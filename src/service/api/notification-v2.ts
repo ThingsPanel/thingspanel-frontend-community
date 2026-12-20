@@ -605,13 +605,13 @@ export const notificationV2 = {
       true
     )
   },
-  uninstallAliyunSms(idempotencyKey = key()) {
-    return send<typeof aliyunSms & { status: 'uninstalled' }>(
+  uninstallAliyunSms(pluginVersion: string, idempotencyKey = key()) {
+    return send<{ pluginId: string; pluginVersion: string; status: 'uninstalled' }>(
       {
         method: 'POST',
         url: '/api/v2/notification-plugin-installations/uninstall',
         timeout: 100000,
-        data: aliyunSms,
+        data: { ...aliyunSms, pluginVersion },
         headers: { 'Idempotency-Key': idempotencyKey }
       },
       [200],

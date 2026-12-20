@@ -336,6 +336,82 @@ describe('notification group page failure and conflict flow', () => {
     wrapper.unmount()
   })
 
+  it('edits legacy Alibaba SMS with an empty locale and only saves approved templates', async () => {
+    const group = {
+      id: 'sms',
+      name: 'SMS',
+      enabled: true,
+      revision: 1,
+      version: 1,
+      migrationState: 'native',
+      bindings: [
+        {
+          bindingId: 'sms-item',
+          instanceId: 'sms-1',
+          recipientSource: { kind: 'literal', recipient: { kind: 'phone', address: '13800000000' } },
+          contentBinding: {
+            kind: 'template',
+            templateId: 'SMS_1234',
+            locale: 'zh-CN',
+            paramsMapping: { event: 'subject' }
+          }
+        }
+      ]
+    }
+    api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
+    api.getGroup.mockResolvedValue({ data: group })
+    api.updateGroup.mockResolvedValue({ data: group })
+    api.listInstances.mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 'sms-1',
+            name: 'SMS',
+            channel: 'sms',
+            enabled: true,
+            pluginRegistrationId: 'ali',
+            config: { template_allowlist: ['SMS_1234'] }
+          }
+        ]
+      }
+    })
+    api.listPlugins.mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 'ali',
+            pluginId: 'thingspanel.aliyunsms',
+            manifest: { name: 'Alibaba SMS', contentModes: ['template'] }
+          }
+        ]
+      }
+    })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    await flushPromises()
+    const clickButton = (name: string) =>
+      wrapper
+        .findAll('button')
+        .find(b => b.text() === name)!
+        .trigger('click')
+    await clickButton('Edit')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Locale')
+    const code = wrapper.findAll('input').find(i => i.element.value === 'SMS_1234')!
+    await code.setValue('SMS_REJECT')
+    await clickButton('Save group')
+    await flushPromises()
+    expect(api.updateGroup).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Choose an approved template code')
+    await code.setValue('SMS_1234')
+    await clickButton('Save group')
+    await flushPromises()
+    expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({
+      ...group.bindings[0].contentBinding,
+      locale: ''
+    })
+    wrapper.unmount()
+  })
+
   it.each(['email', 'dingtalk'])(
     'switches an App alarm binding to %s without keeping the App template',
     async target => {

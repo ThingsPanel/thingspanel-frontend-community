@@ -221,6 +221,7 @@ export interface ValidationResult {
 }
 
 export interface DeliverySummary {
+  error?: { code: string; message?: string; reason?: string }
   deliveryId: string
   dispatchStatus: DispatchStatus
   deliveryStatus: DeliveryStatus

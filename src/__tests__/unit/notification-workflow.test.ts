@@ -68,6 +68,10 @@ describe('notification workflow status mapping', () => {
     )
 
     expect(results.find(result => result.zh === '发送失败')).toMatchObject({ retryAllowed: false, polling: false })
+    expect(describeDeliveryStatus('failed', 'failed', 'unsupported_locale').zh).toContain('重新编辑')
+    expect(describeDeliveryStatus('failed', 'failed', 'template_not_allowed').zh).toContain('模板未授权')
+    expect(describeDeliveryStatus('failed', 'failed', 'provider_rate_limited').en).toContain('quota')
+    expect(describeDeliveryStatus('failed', 'failed', 'unknown').zh).toBe('发送失败')
     expect(describeDeliveryStatus('failed', 'pending')).toMatchObject({
       zh: '发送失败',
       en: 'Sending failed',
@@ -84,6 +88,14 @@ describe('notification workflow status mapping', () => {
       retryAllowed: false
     })
     expect(describeDeliveryStatus('accepted', 'delivered').zh).toBe('服务商报告已送达；不代表已读')
+    for (const code of ['UNDELIV', 'sms_delivery_failed']) {
+      const status = describeDeliveryStatus('accepted', 'failed', code)
+      expect(status.zh).toContain(code)
+      expect(status.zh).toContain('核对手机号、运营商拦截情况和阿里云发送记录')
+      expect(status.polling).toBe(false)
+      expect(status.retryAllowed).toBe(false)
+    }
+    expect(describeDeliveryStatus('accepted', 'failed', 'private-error').zh).not.toContain('private-error')
     expect(describeDeliveryStatus('accepted', 'failed').zh).toBe('服务商报告投递失败')
     expect(describeDeliveryStatus('unknown', 'pending').zh).toContain('是否受理未知')
     expect(results).toHaveLength(dispatchStatuses.length * deliveryStatuses.length)
