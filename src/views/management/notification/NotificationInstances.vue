@@ -1,6 +1,13 @@
 <script setup lang="tsx">
 import QuickSetup from '@/views/notification-live/QuickSetup.vue'
-import { aliyunSms, dingTalk, weCom, fixedGroup } from '@/service/api/notification-kit'
+import {
+  aliyunSms,
+  dingTalk,
+  weCom,
+  fixedGroup,
+  notificationMetadata,
+  notificationTemplateCodes
+} from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
@@ -344,6 +351,9 @@ function weComField(name: string) {
     )
 }
 function fieldLabel(name: string, schema: SchemaField) {
+  const translatedLabel = notificationMetadata(selectedPlugin.value)?.configFields?.[name]?.label
+  if (translatedLabel)
+    return tx(translatedLabel.zh || translatedLabel.en || name, translatedLabel.en || translatedLabel.zh || name)
   const wecomLabel = weComField(name)
   if (wecomLabel) return wecomLabel
   const label = dingTalkField(name)
@@ -401,6 +411,15 @@ const visibleSchemaFields = computed(() =>
   smtpPreset.value !== 'custom'
     ? schemaFields.value.filter(([name]) => !['host', 'port', 'ssl'].includes(name))
     : schemaFields.value
+        .filter(([name]) => {
+          const condition = notificationMetadata(selectedPlugin.value)?.configFields?.[name]?.showWhen
+          return !condition || configValues.value[condition.field] === condition.equals
+        })
+        .sort(
+          ([a], [b]) =>
+            (notificationMetadata(selectedPlugin.value)?.configFields?.[a]?.order ?? 0) -
+            (notificationMetadata(selectedPlugin.value)?.configFields?.[b]?.order ?? 0)
+        )
 )
 function openCreate() {
   if (!canEditAccounts.value) return
@@ -745,11 +764,14 @@ function updateEnum(name: string, schema: SchemaField, selected: string | null) 
   configValues.value[name] = schema.enum?.find(value => String(value) === selected)
 }
 
+void Promise.resolve(notificationV2.listCatalog()).catch(() => undefined)
 const testPlugin = computed(() => plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
+const isSimulation = computed(() => {
+  const declaration = notificationMetadata(testPlugin.value)?.simulation
+  return !!declaration && selectedInstance.value?.config?.[declaration.configField] === declaration.equals
+})
 const testSmsCodes = computed(() => {
-  if (testPlugin.value?.pluginId !== aliyunSms.pluginId) return
-  const codes = selectedInstance.value?.config?.template_allowlist
-  return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : []
+  return notificationTemplateCodes(testPlugin.value, selectedInstance.value?.config)
 })
 const fixedTestTarget = computed(() =>
   fixedGroup(plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
@@ -843,6 +865,14 @@ async function refreshTestStatus() {
   if (!acceptedNotificationId.value) return
   try {
     const response = await notificationV2.getNotification(acceptedNotificationId.value)
+    const simulation = notificationMetadata(testPlugin.value)?.simulation
+    if (simulation && selectedInstance.value?.config?.[simulation.configField] === simulation.equals) {
+      testStateText.value = tx(
+        '模拟结果：未实际外发，不代表真实送达。',
+        'Simulation: no external delivery. This does not indicate real delivery.'
+      )
+      return
+    }
     const delivery = response.data.deliveries[0]
     if (!delivery) {
       testStateText.value = tx('已接收，正在处理。', 'Accepted and processing.')
@@ -1226,6 +1256,14 @@ onMounted(loadInstances)
           :key="name"
           :label="fieldLabel(name, schema)"
           :path="name"
+          :feedback="
+            notificationMetadata(selectedPlugin)?.configFields?.[name]?.description
+              ? tx(
+                  notificationMetadata(selectedPlugin)?.configFields?.[name]?.description?.zh || '',
+                  notificationMetadata(selectedPlugin)?.configFields?.[name]?.description?.en || ''
+                )
+              : undefined
+          "
         >
           <NInput
             v-if="secretFields.includes(name)"
@@ -1421,12 +1459,19 @@ onMounted(loadInstances)
     :title="tx('发送测试通知', 'Send test notification')"
   >
     <NAlert type="warning" class="mb-12px">
-      {{ tx('将向接收人发送真实通知，可能产生费用。', 'Sends a real notification and may incur charges.') }}
+      {{
+        isSimulation
+          ? tx(
+              '模拟测试：不会实际外发，不代表真实送达。',
+              'Simulation: no external delivery; does not indicate real delivery.'
+            )
+          : tx('将向接收人发送真实通知，可能产生费用。', 'Sends a real notification and may incur charges.')
+      }}
     </NAlert>
     <div v-if="selectedInstance" class="mb-12px">{{ selectedInstance.name }}</div>
     <NForm label-placement="top">
       <NFormItem :label="tx('接收目标', 'Recipient')">
-        <span v-if="fixedTestTarget">{{ tx('所选账号绑定的钉钉群', 'Linked DingTalk group') }}</span>
+        <span v-if="fixedTestTarget">{{ tx('所选账号绑定的群', 'Account-bound group') }}</span>
         <NInput v-else v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
       </NFormItem>
       <NFormItem v-if="!testSmsCodes" :label="tx('内容模式', 'Content mode')">

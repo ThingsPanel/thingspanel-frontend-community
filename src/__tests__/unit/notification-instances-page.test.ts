@@ -11,6 +11,7 @@ const testLocale = vi.hoisted(() => ({ value: 'en-us' }))
 
 const { api, authState } = vi.hoisted(() => ({
   api: {
+    listCatalog: vi.fn().mockResolvedValue({ data: { items: [] } }),
     listPlugins: vi.fn(),
     listInstances: vi.fn(),
     validateInstance: vi.fn(),

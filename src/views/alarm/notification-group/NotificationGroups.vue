@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { fixedGroup, aliyunSms } from '@/service/api/notification-kit'
+import { fixedGroup, aliyunSms, notificationTemplateCodes } from '@/service/api/notification-kit'
 import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 import { mode as policyMode } from '@/views/notification-live/PolicyApi'
 import PolicyVersions from './PolicyVersions.vue'
@@ -517,15 +517,11 @@ function groupTarget(binding: NotificationV2.GroupBinding) {
   const account = instances.value.find(item => item.id === binding.instanceId)
   return fixedGroup(plugins.value.find(item => item.id === account?.pluginRegistrationId))
 }
+void Promise.resolve(notificationV2.listCatalog()).catch(() => undefined)
 function smsTemplates(binding: NotificationV2.GroupBinding): string[] | undefined {
   const instance = instances.value.find(i => i.id === binding.instanceId)
-  if (
-    !instance ||
-    !plugins.value.some(p => p.id === instance.pluginRegistrationId && p.pluginId === aliyunSms.pluginId)
-  )
-    return
-  const codes = instance.config?.template_allowlist
-  return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : []
+  const plugin = plugins.value.find(p => p.id === instance?.pluginRegistrationId)
+  return notificationTemplateCodes(plugin, instance?.config)
 }
 function prepareSMS(binding: NotificationV2.GroupBinding) {
   const codes = smsTemplates(binding)

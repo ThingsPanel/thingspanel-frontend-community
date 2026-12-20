@@ -1,10 +1,17 @@
+import { reactive } from 'vue'
 export const aliyunVoice = { pluginId: 'thingspanel.aliyunvoice', pluginVersion: '1.0.0' } as const
 export const dingTalk = { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' } as const
 export const weCom = { pluginId: 'thingspanel.wecom', pluginVersion: '1.0.0' } as const
 export const aliyunSms = { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.2' } as const
 export const builtInPlugins = ['thingspanel.smtp', 'thingspanel.unipush', 'thingspanel.legacywebhook']
 
-export function fixedGroup(plugin?: { pluginId: string; manifest: { recipientSchema: Record<string, unknown> } }) {
+export function fixedGroup(plugin?: {
+  pluginId: string
+  pluginVersion?: string
+  manifest: { recipientSchema: Record<string, unknown> }
+}) {
+  const declared = notificationMetadata(plugin)?.recipient?.fixed
+  if (declared) return declared
   if (plugin?.pluginId !== dingTalk.pluginId && plugin?.pluginId !== weCom.pluginId) return
   const fields = plugin.manifest.recipientSchema?.properties as Record<string, { const?: unknown }> | undefined
   if (fields?.kind?.const === 'chat_id' && fields?.address?.const === 'default')
@@ -23,4 +30,47 @@ export function webhookOrigins(input: string) {
     }
   }
   return origins.join(',')
+}
+
+export interface NotificationCatalogEntry {
+  pluginId: string
+  pluginVersion: string
+  name: string
+  summary: string
+  instructions: string[]
+  channel: string
+  disabled?: boolean
+  ui?: {
+    configFields?: Record<
+      string,
+      {
+        label?: { zh?: string; en?: string }
+        description?: { zh?: string; en?: string }
+        order?: number
+        showWhen?: { field: string; equals: unknown }
+      }
+    >
+    recipient?: { fixed?: { kind: string; address: string } }
+    templates?: { configField: string }
+    simulation?: { configField: string; equals: unknown }
+  }
+}
+const metadata = reactive(new Map<string, NotificationCatalogEntry>())
+export function cacheNotificationCatalog(items: NotificationCatalogEntry[]) {
+  metadata.clear()
+  items.forEach(item => metadata.set(`${item.pluginId}@${item.pluginVersion}`, item))
+}
+export function notificationMetadata(plugin?: { pluginId: string; pluginVersion?: string }) {
+  return plugin ? metadata.get(`${plugin.pluginId}@${plugin.pluginVersion}`)?.ui : undefined
+}
+export function notificationTemplateCodes(
+  plugin: { pluginId: string; pluginVersion?: string } | undefined,
+  config?: Record<string, unknown>
+) {
+  const field =
+    notificationMetadata(plugin)?.templates?.configField ||
+    (plugin?.pluginId === aliyunSms.pluginId ? 'template_allowlist' : undefined)
+  if (!field) return
+  const codes = config?.[field]
+  return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : []
 }

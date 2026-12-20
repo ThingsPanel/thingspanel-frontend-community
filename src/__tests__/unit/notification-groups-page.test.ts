@@ -9,6 +9,7 @@ const { api, getUserListMock, getPublishStatusMock, publishNativeGroupMock, auth
   api: {
     listGroups: vi.fn(),
     listInstances: vi.fn(),
+    listCatalog: vi.fn().mockResolvedValue({ data: { items: [] } }),
     listPlugins: vi.fn(),
     getGroup: vi.fn(),
     createGroup: vi.fn(),

@@ -1,3 +1,4 @@
+import { notificationV2 } from '@/service/api/notification-v2'
 import { defineComponent, h } from 'vue'
 import type { VNodeChild } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -174,6 +175,7 @@ describe('notification plugin registration page', () => {
   })
 
   beforeEach(() => {
+    vi.spyOn(notificationV2, 'listCatalog').mockResolvedValue({ data: { items: [] } } as any)
     vi.stubEnv('VITE_NOTIFICATION_API_BASE_URL', 'https://encore.example.test')
     requestMock.mockReset()
     directoryMock.mockReset().mockResolvedValue({
@@ -201,6 +203,39 @@ describe('notification plugin registration page', () => {
       createElement: (type: Parameters<typeof h>[0], props: Parameters<typeof h>[1], ...children: unknown[]) =>
         h(type, props, () => children)
     })
+  })
+
+  it('renders an unknown signed catalog entry in the Vue directory', async () => {
+    vi.mocked(notificationV2.listCatalog).mockResolvedValue({
+      data: {
+        items: [
+          {
+            pluginId: 'newvendor.robot',
+            pluginVersion: '3.2.1',
+            name: 'Unknown Robot',
+            summary: 'Signed robot',
+            instructions: ['Configure'],
+            channel: 'im'
+          }
+        ]
+      }
+    } as any)
+    requestMock.mockResolvedValue({ status: 200, data: envelope({ items: [] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Unknown Robot')
+    const setup = (wrapper.vm as any).$.setupState
+    await setup.manageGeneric({ pluginId: 'newvendor.robot', pluginVersion: '3.2.1' })
+    expect(
+      requestMock.mock.calls.some(
+        ([request]) =>
+          request.method === 'POST' &&
+          request.url === '/api/v2/notification-plugin-installations' &&
+          request.data.pluginId === 'newvendor.robot' &&
+          request.data.pluginVersion === '3.2.1'
+      )
+    ).toBe(true)
+    wrapper.unmount()
   })
 
   it('only uninstalls DingTalk and explains active tenant grants before retrying', async () => {

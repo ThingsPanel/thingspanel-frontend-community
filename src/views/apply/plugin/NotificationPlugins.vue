@@ -27,7 +27,14 @@ import type * as NotificationV2 from '@/service/api/notification-v2.types'
 import dayjs from 'dayjs'
 import { useNotificationTenants } from '@/views/management/notification/tenant-directory'
 
-import { aliyunVoice, aliyunSms, dingTalk, weCom, builtInPlugins } from '@/service/api/notification-kit'
+import {
+  aliyunVoice,
+  aliyunSms,
+  dingTalk,
+  weCom,
+  builtInPlugins,
+  type NotificationCatalogEntry
+} from '@/service/api/notification-kit'
 import { notificationCatalog } from './notification-catalog'
 import ProviderSettings from './ProviderSettings.vue'
 
@@ -64,8 +71,14 @@ const officialPlugins = computed(() => [
   { id: 'thingspanel.legacywebhook', label: 'Webhook' },
   { id: 'thingspanel.unipush', label: tx('App 推送', 'App push') }
 ])
+const releases = ref<NotificationCatalogEntry[]>([])
+const releaseVersion = ref('')
+const catalogError = ref('')
 const installing = ref(false)
 const catalog = computed(() => [
+  ...releases.value
+    .filter((item, index, all) => all.findIndex(other => other.pluginId === item.pluginId) === index)
+    .map(item => ({ id: item.pluginId, label: item.name })),
   ...officialPlugins.value,
   { id: dingTalk.pluginId, label: tx('钉钉群机器人', 'DingTalk group bot') },
   { id: weCom.pluginId, label: tx('企业微信群机器人', 'WeCom group bot') },
@@ -73,7 +86,24 @@ const catalog = computed(() => [
   { id: aliyunVoice.pluginId, label: tx('阿里云语音', 'Alibaba Cloud Voice') }
 ])
 const detailsId = ref('')
-const details = computed(() => notificationCatalog(tx).find(item => item.id === detailsId.value))
+const genericRelease = computed(() =>
+  releases.value.find(
+    item => item.pluginId === detailsId.value && (!releaseVersion.value || item.pluginVersion === releaseVersion.value)
+  )
+)
+watch(detailsId, () => {
+  releaseVersion.value = ''
+})
+const details = computed(() =>
+  genericRelease.value
+    ? {
+        id: genericRelease.value.pluginId,
+        summary: genericRelease.value.summary,
+        steps: genericRelease.value.instructions,
+        repo: ''
+      }
+    : notificationCatalog(tx).find(item => item.id === detailsId.value)
+)
 const localPlugin = computed(() => rows.value.find(row => row.pluginId === detailsId.value))
 const availableVersion = computed(() =>
   detailsId.value === weCom.pluginId
@@ -93,12 +123,41 @@ function configureDetails() {
 }
 async function installFromDetails() {
   const id = detailsId.value
+  if (genericRelease.value) {
+    await manageGeneric(genericRelease.value)
+    return
+  }
   detailsId.value = ''
   if (id === aliyunVoice.pluginId) await installAliyunVoice()
   else if (id === aliyunSms.pluginId) await installAliyunSms()
   else if (id === dingTalk.pluginId) await installDingTalk()
   else if (id === weCom.pluginId) await installWeCom()
   else openRegistration(id)
+}
+async function manageGeneric(entry: NotificationCatalogEntry, uninstall = false) {
+  if (installing.value || !capabilities.value.canManagePlugins || (!uninstall && entry.disabled)) return
+  if (
+    uninstall &&
+    !window.confirm(
+      tx(
+        '卸载前请停用账号、撤销授权并解除策略绑定。确认卸载？',
+        'Disable accounts, revoke grants and remove policy bindings before uninstalling. Continue?'
+      )
+    )
+  )
+    return
+  installing.value = true
+  errorText.value = ''
+  try {
+    await notificationV2.installPlugin(entry.pluginId, entry.pluginVersion, uninstall)
+    pageSuccessText.value = tx('操作已完成，请检查本地插件状态。', 'Operation completed. Check local plugin status.')
+    detailsId.value = ''
+    await load()
+  } catch (error) {
+    errorText.value = notificationErrorMessage(error, '操作失败，请重试。', 'Operation failed. Retry.')
+  } finally {
+    installing.value = false
+  }
 }
 async function installWeCom() {
   if (installing.value || !capabilities.value.canManagePlugins) return
@@ -452,6 +511,15 @@ async function load() {
   loading.value = true
   directoryLoaded.value = false
   try {
+    try {
+      releases.value = (await notificationV2.listCatalog()).data.items
+      catalogError.value = ''
+    } catch {
+      catalogError.value = tx(
+        '目录暂不可用，已安装插件可继续使用。',
+        'Catalog unavailable. Installed plugins remain available.'
+      )
+    }
     const response = await notificationV2.listPlugins()
     if (generation === viewGeneration.value) {
       rows.value = response.data.items
@@ -932,6 +1000,16 @@ const columns: DataTableColumns<NotificationPlugin> = [
     width: props.hubMode ? 300 : 240,
     render: row => (
       <NSpace justify={props.hubMode ? 'end' : 'start'}>
+        {releases.value.some(item => item.pluginId === row.pluginId) && (
+          <NButton
+            size="small"
+            onClick={() => {
+              detailsId.value = row.pluginId
+            }}
+          >
+            {tx('版本管理', 'Versions')}
+          </NButton>
+        )}
         {props.hubMode === 'local' && upgradeSMS(row) && (
           <NButton size="small" type="primary" loading={installing.value} onClick={installAliyunSms}>
             {tx('升级', 'Upgrade')}
@@ -1017,6 +1095,7 @@ onMounted(load)
 </script>
 
 <template>
+  <NAlert v-if="catalogError" type="warning">{{ catalogError }}</NAlert>
   <DefineGrant>
     <p class="mb-20px text-secondary">
       {{ tx('为租户开通插件后，继续配置通知渠道。', 'Grant plugin access, then configure the tenant’s channels.') }}
@@ -1111,6 +1190,45 @@ onMounted(load)
         </span>
       </NSpace>
       <p>{{ details.summary }}</p>
+      <NSelect
+        v-if="genericRelease"
+        v-model:value="releaseVersion"
+        :placeholder="genericRelease.pluginVersion"
+        :options="
+          releases
+            .filter(item => item.pluginId === detailsId)
+            .map(item => ({
+              label: item.pluginVersion + (item.disabled ? tx('（不可安装）', ' (unavailable)') : ''),
+              value: item.pluginVersion,
+              disabled: item.disabled
+            }))
+        "
+      />
+      <NSpace v-if="genericRelease">
+        <NButton
+          :loading="installing"
+          :disabled="
+            genericRelease.disabled ||
+            !capabilities.canManagePlugins ||
+            localPlugin?.pluginVersion === genericRelease.pluginVersion
+          "
+          @click="manageGeneric(genericRelease)"
+        >
+          {{
+            localPlugin
+              ? tx('切换至所选版本（升级或回滚）', 'Switch version (upgrade or rollback)')
+              : tx('安装', 'Install')
+          }}
+        </NButton>
+        <NButton
+          v-if="localPlugin"
+          :loading="installing"
+          :disabled="!capabilities.canManagePlugins || localPlugin.enabled"
+          @click="manageGeneric({ ...genericRelease, pluginVersion: localPlugin.pluginVersion }, true)"
+        >
+          {{ tx('卸载', 'Uninstall') }}
+        </NButton>
+      </NSpace>
       <section>
         <h3 class="mb-2 font-semibold">{{ tx('使用步骤', 'How to use') }}</h3>
         <ol class="list-decimal pl-5">
@@ -1130,7 +1248,7 @@ onMounted(load)
       </div>
       <NSpace justify="end">
         <NButton
-          v-if="!localPlugin || upgradeSMS(localPlugin)"
+          v-if="!genericRelease && (!localPlugin || upgradeSMS(localPlugin))"
           type="primary"
           :disabled="!capabilities.canManagePlugins"
           :loading="installing"

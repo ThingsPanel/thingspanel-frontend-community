@@ -1,3 +1,4 @@
+import { cacheNotificationCatalog, type NotificationCatalogEntry } from './notification-kit'
 import { aliyunVoice, aliyunSms, dingTalk, weCom } from './notification-kit'
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { useAuthStore } from '@/store/modules/auth'
@@ -559,6 +560,27 @@ export const notificationV2 = {
   saveProviderSettings(id: string, data: { address: string; version: number; secret?: string }) {
     return send<ProviderSettings>(
       { method: 'PUT', url: `/api/v2/notification-plugins/${encodeURIComponent(id)}/settings`, data },
+      [200],
+      true
+    )
+  },
+  async listCatalog() {
+    const response = await send<{ items: NotificationCatalogEntry[] }>(
+      { method: 'GET', url: '/api/v2/notification-plugin-catalog' },
+      [200]
+    )
+    cacheNotificationCatalog(response.data.items)
+    return response
+  },
+  installPlugin(pluginId: string, pluginVersion: string, uninstall = false, idempotencyKey = key()) {
+    return send<{ status: string }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations' + (uninstall ? '/uninstall' : ''),
+        timeout: 100000,
+        data: { pluginId, pluginVersion },
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
       [200],
       true
     )
