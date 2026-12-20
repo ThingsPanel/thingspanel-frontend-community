@@ -487,7 +487,7 @@ describe('notification group page failure and conflict flow', () => {
         .trigger('click')
     await clickButton('Edit')
     await flushPromises()
-    expect(wrapper.text()).not.toContain('Locale')
+    expect(wrapper.text()).toContain('Locale')
     const code = wrapper.findAll('input').find(i => i.element.value === 'SMS_1234')!
     await code.setValue('SMS_REJECT')
     await clickButton('Save group')
@@ -501,7 +501,7 @@ describe('notification group page failure and conflict flow', () => {
     await flushPromises()
     expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({
       ...group.bindings[0].contentBinding,
-      locale: ''
+      locale: 'zh-CN'
     })
     expect(api.updateGroup.mock.calls[0][1].bindings[0].recipientSource).toEqual({
       kind: 'literal',
