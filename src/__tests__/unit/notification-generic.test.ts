@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import {
+  currentInstallationStage,
   cacheNotificationCatalog,
   fixedGroup,
   notificationMetadata,
@@ -26,4 +27,19 @@ it('uses version-bound metadata for unknown plugin IDs without changing manifest
   expect(notificationMetadata(plugin)?.configFields?.token.label?.en).toBe('Token')
   expect(notificationMetadata({ ...plugin, pluginVersion: '8.0.0' })).toBeUndefined()
   cacheNotificationCatalog([])
+})
+
+it('only accepts progress for the active ID, version and time window', () => {
+  const started = Date.now()
+  const plugin = { pluginId: 'unknown.robot', pluginVersion: '1.0.0' }
+  const progress = { ...plugin, stage: 'routed', updatedAt: Math.floor(started / 1000) }
+  expect(currentInstallationStage(progress, plugin, started)).toBe('routed')
+  for (const patch of [
+    { pluginId: 'other.robot' },
+    { pluginVersion: '2.0.0' },
+    { updatedAt: Math.floor(started / 1000) - 1 },
+    { updatedAt: '' },
+    { stage: '' }
+  ])
+    expect(currentInstallationStage({ ...progress, ...patch }, plugin, started)).toBe('')
 })

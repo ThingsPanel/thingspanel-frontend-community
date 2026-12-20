@@ -238,6 +238,40 @@ describe('notification plugin registration page', () => {
     wrapper.unmount()
   })
 
+  it('shows intermediate progress without treating routed as installation success', async () => {
+    requestMock.mockResolvedValue({ status: 200, data: envelope({ items: [] }) })
+    let finish!: () => void
+    vi.spyOn(notificationV2, 'installPlugin').mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish = () => resolve({ data: { status: 'registered' } } as any)
+        })
+    )
+    vi.spyOn(notificationV2, 'installationProgress').mockResolvedValue({
+      data: {
+        pluginId: 'unknown.robot',
+        pluginVersion: '1.0.0',
+        stage: 'routed',
+        updatedAt: Math.floor(Date.now() / 1000)
+      }
+    } as any)
+    const wrapper = mount(NotificationPlugins, { global: { stubs } })
+    await flushPromises()
+    const operation = (wrapper.vm as any).$.setupState.manageGeneric({
+      pluginId: 'unknown.robot',
+      pluginVersion: '1.0.0'
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Route ready; awaiting local registration')
+    expect(wrapper.text()).not.toContain('Operation completed.')
+    finish()
+    await operation
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Route ready; awaiting local registration')
+    expect(wrapper.text()).toContain('Operation completed.')
+    wrapper.unmount()
+  })
+
   it('only uninstalls DingTalk and explains active tenant grants before retrying', async () => {
     const bot = {
       id: 'ding-registration',

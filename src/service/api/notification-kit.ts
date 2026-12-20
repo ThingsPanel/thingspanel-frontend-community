@@ -74,3 +74,27 @@ export function notificationTemplateCodes(
   const codes = config?.[field]
   return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : []
 }
+
+export interface NotificationInstallationProgress {
+  pluginId: string
+  pluginVersion: string
+  stage: string
+  updatedAt: number | string
+}
+export function currentInstallationStage(
+  progress: NotificationInstallationProgress,
+  plugin: { pluginId: string; pluginVersion: string },
+  startedAt: number
+) {
+  if (
+    progress.pluginId !== plugin.pluginId ||
+    progress.pluginVersion !== plugin.pluginVersion ||
+    !Number.isFinite(Number(progress.updatedAt)) ||
+    Number(progress.updatedAt) < Math.floor(startedAt / 1000) ||
+    Number(progress.updatedAt) > Math.floor(Date.now() / 1000) + 5
+  )
+    return ''
+  return ['verifying', 'starting', 'routed', 'removing', 'removed', 'failed', 'interrupted'].includes(progress.stage)
+    ? progress.stage
+    : ''
+}

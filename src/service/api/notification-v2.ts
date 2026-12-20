@@ -564,6 +564,12 @@ export const notificationV2 = {
       true
     )
   },
+  installationProgress() {
+    return send<import('./notification-kit').NotificationInstallationProgress>(
+      { method: 'GET', url: '/api/v2/notification-plugin-catalog?progress=1' },
+      [200]
+    )
+  },
   async listCatalog() {
     const response = await send<{ items: NotificationCatalogEntry[] }>(
       { method: 'GET', url: '/api/v2/notification-plugin-catalog' },

@@ -34,6 +34,7 @@ import {
   dingTalk,
   weCom,
   builtInPlugins,
+  currentInstallationStage,
   type NotificationCatalogEntry
 } from '@/service/api/notification-kit'
 import { notificationCatalog } from './notification-catalog'
@@ -136,6 +137,39 @@ async function installFromDetails() {
   else if (id === weCom.pluginId) await installWeCom()
   else openRegistration(id)
 }
+const installationStage = ref('')
+let progressGeneration = 0
+let progressTimer: ReturnType<typeof setTimeout> | undefined
+function stopInstallationProgress() {
+  progressGeneration++
+  clearTimeout(progressTimer)
+  installationStage.value = ''
+}
+onBeforeUnmount(stopInstallationProgress)
+function pollInstallation(entry: NotificationCatalogEntry, startedAt: number) {
+  const generation = ++progressGeneration
+  const poll = async () => {
+    try {
+      const response = await notificationV2.installationProgress()
+      if (generation !== progressGeneration) return
+      const stage = currentInstallationStage(response.data, entry, startedAt)
+      const labels: Record<string, [string, string]> = {
+        verifying: ['正在下载并验证签名', 'Downloading and verifying signatures'],
+        starting: ['正在启动插件', 'Starting plugin'],
+        routed: ['路由已就绪，等待本地登记确认', 'Route ready; awaiting local registration'],
+        removing: ['正在卸载插件', 'Removing plugin'],
+        removed: ['运行程序已移除，等待本地登记确认', 'Runtime removed; awaiting local registration'],
+        failed: ['运行步骤失败，等待操作结果', 'Runtime step failed; awaiting operation result'],
+        interrupted: ['运行步骤中断，等待操作结果', 'Runtime step interrupted; awaiting operation result']
+      }
+      if (stage) installationStage.value = tx(...labels[stage])
+    } catch {
+      /* Progress is advisory; the original operation owns the result. */
+    }
+    if (generation === progressGeneration) progressTimer = setTimeout(() => void poll(), 1000)
+  }
+  void poll()
+}
 async function manageGeneric(entry: NotificationCatalogEntry, uninstall = false) {
   if (installing.value || !capabilities.value.canManagePlugins || (!uninstall && entry.disabled)) return
   if (
@@ -149,15 +183,29 @@ async function manageGeneric(entry: NotificationCatalogEntry, uninstall = false)
   )
     return
   installing.value = true
-  errorText.value = ''
+  errorText.value = pageSuccessText.value = ''
+  const operationGeneration = viewGeneration.value
+  pollInstallation(entry, Date.now())
   try {
     await notificationV2.installPlugin(entry.pluginId, entry.pluginVersion, uninstall)
+    if (operationGeneration !== viewGeneration.value) return
     pageSuccessText.value = tx('操作已完成，请检查本地插件状态。', 'Operation completed. Check local plugin status.')
     detailsId.value = ''
     await load()
   } catch (error) {
-    errorText.value = notificationErrorMessage(error, '操作失败，请重试。', 'Operation failed. Retry.')
+    if (operationGeneration !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
+    errorText.value =
+      notificationErrorMessage(
+        error,
+        '操作结果未确认，请刷新本地插件检查；不会自动重试。',
+        'Result unconfirmed. Refresh local plugins to check; no automatic retry.'
+      ) +
+      tx(
+        ' 如请求超时，请刷新本地插件检查最终状态。',
+        ' If the request timed out, refresh local plugins to check the final state.'
+      )
   } finally {
+    stopInstallationProgress()
     installing.value = false
   }
 }
@@ -482,6 +530,7 @@ function clearGrantState() {
 }
 
 const unregisterCleanup = registerNotificationSessionCleanup(() => {
+  stopInstallationProgress()
   setupPlugin.value = ''
   rows.value = []
   directoryLoaded.value = false
@@ -1100,6 +1149,7 @@ onMounted(load)
 </script>
 
 <template>
+  <NAlert v-if="installationStage" type="info" role="status">{{ installationStage }}</NAlert>
   <NAlert v-if="catalogError" type="warning">{{ catalogError }}</NAlert>
   <DefineGrant>
     <p class="mb-20px text-secondary">
