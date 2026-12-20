@@ -338,7 +338,7 @@ describe('notification plugin registration page', () => {
       data: { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' }
     })
     expect(requestMock).toHaveBeenCalledTimes(3)
-    expect(wrapper.findAll('button').filter(b => b.text() === 'Install')).toHaveLength(1)
+    expect(wrapper.findAll('button').filter(b => b.text() === 'Install')).toHaveLength(2)
     let granted = false
     const grant = {
       pluginRegistrationId: 'ding-registration',
@@ -401,7 +401,7 @@ describe('notification plugin registration page', () => {
     const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
     await flushPromises()
     const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
-    expect(installButtons()).toHaveLength(2)
+    expect(installButtons()).toHaveLength(3)
     await wrapper
       .findAll('button')
       .find(b => b.text() === 'Alibaba Cloud SMS')!
