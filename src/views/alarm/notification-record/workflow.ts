@@ -7,12 +7,36 @@ export interface NotificationStatusLabel {
   retryAllowed: false
 }
 
+const failureHints: Record<string, [string, string]> = {
+  unsupported_locale: [
+    '短信模板不支持语言参数，请重新编辑并发布策略。',
+    'Edit and republish the SMS policy without a locale.'
+  ],
+  unsupported_request: ['渠道不支持此内容，请检查接收地址和模板类型。', 'Check the recipient and template type.'],
+  invalid_recipient: ['接收地址无效，请核对手机号或目标地址。', 'Verify the recipient address.'],
+  invalid_configuration: [
+    '渠道配置无效，请联系平台管理员重新校验账号。',
+    'Ask the administrator to validate the channel account.'
+  ],
+  template_not_allowed: ['模板未授权，请选择该渠道允许的模板代码。', 'Select an approved template code.'],
+  invalid_template_params: ['模板参数无效，请核对变量名与参数映射。', 'Check template variable names and mappings.'],
+  provider_rejected: [
+    '服务商拒绝请求，请核对签名、模板审核状态及账号余额。',
+    'Verify the signature, template approval and account balance.'
+  ],
+  provider_rate_limited: ['服务商限流，请检查发送频率与配额。', 'Review the provider rate limits and quota.']
+}
 export function describeDeliveryStatus(
   dispatchStatus: DispatchStatus,
-  deliveryStatus: DeliveryStatus
+  deliveryStatus: DeliveryStatus,
+  code?: string
 ): NotificationStatusLabel {
   if (dispatchStatus === 'queued') return { zh: '已排队', en: 'Queued', polling: true, retryAllowed: false }
   if (dispatchStatus === 'sending') return { zh: '提交中', en: 'Submitting', polling: true, retryAllowed: false }
+  if (dispatchStatus === 'failed' && code && Object.hasOwn(failureHints, code)) {
+    const [zh, en] = failureHints[code]
+    return { zh, en, polling: false, retryAllowed: false }
+  }
   if (dispatchStatus === 'failed') return { zh: '发送失败', en: 'Sending failed', polling: false, retryAllowed: false }
   if (dispatchStatus === 'unknown') {
     return {

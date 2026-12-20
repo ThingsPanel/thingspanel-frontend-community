@@ -348,7 +348,8 @@ const deliveryOptions = computed(() => [
   { label: tx('送达状态未知', 'Delivery unknown'), value: 'unknown' }
 ])
 const dispatchLabel = (value: string) => dispatchOptions.value.find(option => option.value === value)?.label || value
-const statusLabel = (row: NotificationV2.DeliveryView) => describeDeliveryStatus(row.dispatchStatus, row.deliveryStatus)
+const statusLabel = (row: NotificationV2.DeliveryView) =>
+  describeDeliveryStatus(row.dispatchStatus, row.deliveryStatus, row.error?.code)
 const dateText = (value: string) => new Date(value).toLocaleString()
 const sourceOptions = computed<SelectOption[]>(() => [
   { label: tx('告警', 'Alarm'), value: 'alarm' },
@@ -412,7 +413,9 @@ const requestColumns: DataTableColumns<NotificationV2.NotificationView> = [
   }
 ]
 const visibleRequests = computed(() =>
-  compact.value ? requestColumns.filter(c => !('key' in c) || (c.key !== 'actionId' && c.key !== 'policyId')) : requestColumns
+  compact.value
+    ? requestColumns.filter(c => !('key' in c) || (c.key !== 'actionId' && c.key !== 'policyId'))
+    : requestColumns
 )
 const columns: DataTableColumns<NotificationV2.DeliveryView> = [
   { title: tx('时间', 'Created'), key: 'createdAt', minWidth: 170, render: row => dateText(row.createdAt) },
@@ -481,9 +484,18 @@ onMounted(() => {
         <span class="handoff-action">{{ tx('查看原因', 'Details') }}</span>
       </summary>
       <div class="handoff-body">
-        <p>{{ tx('这些通知在自动化环节提交失败，不计入下方发送记录。', 'Automation could not submit these notifications. They are excluded from the records below.') }}</p>
+        <p>
+          {{
+            tx(
+              '这些通知在自动化环节提交失败，不计入下方发送记录。',
+              'Automation could not submit these notifications. They are excluded from the records below.'
+            )
+          }}
+        </p>
         <article v-for="item in failures" :key="item.id">
-          <time :datetime="item.created_at">{{ new Date(item.created_at).toLocaleString(tx('zh-CN', 'en-GB'), { hour12: false }) }}</time>
+          <time :datetime="item.created_at">
+            {{ new Date(item.created_at).toLocaleString(tx('zh-CN', 'en-GB'), { hour12: false }) }}
+          </time>
           <strong>{{ item.source }}</strong>
           <span>{{ item.reason }}</span>
           <details class="handoff-ids">
@@ -492,8 +504,14 @@ onMounted(() => {
             <div>{{ tx('事件 ID', 'Event ID') }} · {{ item.id }}</div>
           </details>
         </article>
-        <NPagination v-if="failureTotal > 10" :page="failurePage" :page-size="10" :item-count="failureTotal"
-          :page-slot="5" @update:page="loadFailures" />
+        <NPagination
+          v-if="failureTotal > 10"
+          :page="failurePage"
+          :page-size="10"
+          :item-count="failureTotal"
+          :page-slot="5"
+          @update:page="loadFailures"
+        />
       </div>
     </details>
 
@@ -639,8 +657,15 @@ onMounted(() => {
           {{ isZh ? intakeLabel(selectedNotification).zh : intakeLabel(selectedNotification).en }}
         </div>
         <div v-if="selectedNotification" class="mt-8px break-all text-sm">
-          <div v-if="selectedNotification.source">{{ tx('业务来源', 'Source') }} · {{ sourceLabel(selectedNotification.source.type) }} · {{ selectedNotification.source.id }}</div>
-          <div v-if="selectedNotification.policyId">{{ tx('策略与版本', 'Policy and version') }} · {{ selectedNotification.policyId }} · v{{ selectedNotification.policyRevision }}</div>
+          <div v-if="selectedNotification.source">
+            {{ tx('业务来源', 'Source') }} · {{ sourceLabel(selectedNotification.source.type) }} ·
+            {{ selectedNotification.source.id }}
+          </div>
+          <div v-if="selectedNotification.policyId">
+            {{ tx('策略与版本', 'Policy and version') }} · {{ selectedNotification.policyId }} · v{{
+              selectedNotification.policyRevision
+            }}
+          </div>
           <RouterLink :to="{ path: '/alarm/notification-record', query: { requestId: selectedNotification.id } }">
             {{ selectedNotification.actionId || tx('逐目标明细', 'Targets') }}
           </RouterLink>
@@ -652,7 +677,12 @@ onMounted(() => {
               : describeIntakeStatus(selectedNotification.intakeStatus, selectedNotification.blockedReason).en
           }}
           <span v-if="selectedNotification.blockedReason === 'group_revision_unavailable'">
-            {{ tx('通知策略版本不可用，请重新选择已发布的策略。', 'Policy version unavailable. Select a published policy.') }}
+            {{
+              tx(
+                '通知策略版本不可用，请重新选择已发布的策略。',
+                'Policy version unavailable. Select a published policy.'
+              )
+            }}
           </span>
           {{ selectedNotification.blockedReason || tx('未提供具体原因', 'No reason provided') }}
         </NAlert>
@@ -663,8 +693,8 @@ onMounted(() => {
               {{ delivery.deliveryId }} · {{ dispatchLabel(delivery.dispatchStatus) }} ·
               {{
                 isZh
-                  ? describeDeliveryStatus(delivery.dispatchStatus, delivery.deliveryStatus).zh
-                  : describeDeliveryStatus(delivery.dispatchStatus, delivery.deliveryStatus).en
+                  ? describeDeliveryStatus(delivery.dispatchStatus, delivery.deliveryStatus, delivery.error?.code).zh
+                  : describeDeliveryStatus(delivery.dispatchStatus, delivery.deliveryStatus, delivery.error?.code).en
               }}
             </li>
           </ul>
@@ -699,15 +729,25 @@ onMounted(() => {
   content: '▸';
   color: #c38116;
 }
-.handoff[open] > summary::before { transform: rotate(90deg); }
-.handoff-action { margin-left: auto; }
-.handoff[open] .handoff-action { display: none; }
+.handoff[open] > summary::before {
+  transform: rotate(90deg);
+}
+.handoff-action {
+  margin-left: auto;
+}
+.handoff[open] .handoff-action {
+  display: none;
+}
 .handoff-body {
   max-height: min(40vh, 340px);
   overflow: auto;
   padding: 10px 14px;
 }
-.handoff-body p, .handoff-body time { font-size: 13px; opacity: 0.8; }
+.handoff-body p,
+.handoff-body time {
+  font-size: 13px;
+  opacity: 0.8;
+}
 .handoff-body article {
   display: flex;
   flex-wrap: wrap;
@@ -715,10 +755,21 @@ onMounted(() => {
   padding: 10px 0;
   border-top: 1px solid rgba(128, 128, 128, 0.2);
 }
-.handoff-body article > span { flex: 1 1 260px; }
-.handoff-ids summary, .handoff-action { cursor: pointer; color: var(--primary-color, #5465dc); }
-.handoff-ids[open] { width: 100%; }
-.handoff-ids div { font-size: 13px; user-select: text; }
+.handoff-body article > span {
+  flex: 1 1 260px;
+}
+.handoff-ids summary,
+.handoff-action {
+  cursor: pointer;
+  color: var(--primary-color, #5465dc);
+}
+.handoff-ids[open] {
+  width: 100%;
+}
+.handoff-ids div {
+  font-size: 13px;
+  user-select: text;
+}
 
 .record-heading {
   margin-bottom: 20px;

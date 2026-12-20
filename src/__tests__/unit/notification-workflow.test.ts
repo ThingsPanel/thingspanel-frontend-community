@@ -68,6 +68,10 @@ describe('notification workflow status mapping', () => {
     )
 
     expect(results.find(result => result.zh === '发送失败')).toMatchObject({ retryAllowed: false, polling: false })
+    expect(describeDeliveryStatus('failed', 'failed', 'unsupported_locale').zh).toContain('重新编辑')
+    expect(describeDeliveryStatus('failed', 'failed', 'template_not_allowed').zh).toContain('模板未授权')
+    expect(describeDeliveryStatus('failed', 'failed', 'provider_rate_limited').en).toContain('quota')
+    expect(describeDeliveryStatus('failed', 'failed', 'unknown').zh).toBe('发送失败')
     expect(describeDeliveryStatus('failed', 'pending')).toMatchObject({
       zh: '发送失败',
       en: 'Sending failed',
