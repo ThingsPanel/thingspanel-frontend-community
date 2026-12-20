@@ -315,6 +315,7 @@ function pluginLabel(plugin: NotificationPlugin) {
   if (plugin.pluginId === 'thingspanel.smtp') return tx('邮箱通知', 'Email notifications')
   if (plugin.pluginId === 'thingspanel.unipush') return tx('App 推送', 'App push')
   if (plugin.pluginId === dingTalk.pluginId) return tx('钉钉群机器人', 'DingTalk group bot')
+  if (plugin.pluginId === 'thingspanel.aliyunsms') return tx('阿里云短信', 'Alibaba Cloud SMS')
   return plugin.manifest.name
 }
 function startChannel(plugin: NotificationPlugin) {
@@ -337,6 +338,17 @@ function fieldLabel(name: string, schema: SchemaField) {
       from_email: tx('发件邮箱', 'Sender email'),
       from_password: tx('邮箱授权码或密码', 'App password or password'),
       ssl: tx('使用隐式 TLS', 'Use implicit TLS')
+    }
+    if (fields[name]) return fields[name]
+  }
+  if (selectedPlugin.value?.pluginId === 'thingspanel.aliyunsms') {
+    const fields: Record<string, string> = {
+      access_key_id: tx('访问密钥 ID', 'AccessKey ID'),
+      access_key_secret: tx('访问密钥 Secret', 'AccessKey Secret'),
+      security_token: tx('临时安全令牌（可选）', 'Security token (optional)'),
+      region: tx('阿里云地域 ID', 'Alibaba Cloud region ID'),
+      sign_name: tx('短信签名', 'SMS sign name'),
+      template_allowlist: tx('允许使用的模板代码', 'Approved template codes')
     }
     if (fields[name]) return fields[name]
   }
@@ -821,18 +833,34 @@ function unavailable(row: NotificationInstance) {
 async function disableUnavailable(row: NotificationInstance) {
   const tenant = accountTarget.value
   if (!tenant || !canEditAccounts.value || !row.enabled || !unavailable(row) || disabling.value) return
-  if (!window.confirm(tx('停用渠道账号“' + row.name + '”？停用后将无法发送通知。', 'Disable channel account “' + row.name + '”? It will stop sending notifications.'))) return
+  if (
+    !window.confirm(
+      tx(
+        '停用渠道账号“' + row.name + '”？停用后将无法发送通知。',
+        'Disable channel account “' + row.name + '”? It will stop sending notifications.'
+      )
+    )
+  )
+    return
   const generation = viewGeneration.value
   disabling.value = true
   errorText.value = successText.value = ''
   try {
-    await notificationV2.updateInstance(row.id, { expectedVersion: row.version, enabled: false }, notificationV2.createIdempotencyKey(), tenant)
+    await notificationV2.updateInstance(
+      row.id,
+      { expectedVersion: row.version, enabled: false },
+      notificationV2.createIdempotencyKey(),
+      tenant
+    )
     if (generation !== viewGeneration.value) return
     successText.value = tx('渠道账号已停用。', 'Channel account disabled.')
     await loadInstances()
   } catch (error) {
     if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
-      errorText.value = tx('未能确认停用结果，请刷新后检查渠道状态。', 'Refresh the list to check whether the account was disabled.')
+      errorText.value = tx(
+        '未能确认停用结果，请刷新后检查渠道状态。',
+        'Refresh the list to check whether the account was disabled.'
+      )
   } finally {
     disabling.value = false
   }
