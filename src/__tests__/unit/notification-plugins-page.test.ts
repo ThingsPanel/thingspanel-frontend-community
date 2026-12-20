@@ -425,6 +425,41 @@ describe('notification plugin registration page', () => {
     wrapper.unmount()
   })
 
+  it('installs Alibaba Cloud Voice 1.0.0 through the guarded platform endpoint', async () => {
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: envelope({ status: 'registered', pluginId: 'thingspanel.aliyunvoice', pluginVersion: '1.0.0' })
+      })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+    await flushPromises()
+    const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
+    expect(installButtons()).toHaveLength(3)
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Alibaba Cloud Voice')!
+      .trigger('click')
+    await flushPromises()
+    const details = wrapper.find('.qa-modal')
+    expect(details.find('a').attributes('href')).toBe(
+      'https://r.thingspanel.cn/marketplace/plugins/notification/aliyunvoice'
+    )
+    expect(details.text()).toContain('1.0.0')
+    expect(details.text()).toContain('simulate')
+    await details.find('button').trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations',
+      timeout: 100000,
+      headers: { 'Idempotency-Key': expect.any(String) },
+      data: { pluginId: 'thingspanel.aliyunvoice', pluginVersion: '1.0.0' }
+    })
+    wrapper.unmount()
+  })
+
   it('sends only plugin credentials to the manifest origin and registers the exact-byte digest through Encore', async () => {
     const realDigest = webcrypto.subtle.digest.bind(webcrypto.subtle)
     let finishDigest!: () => void

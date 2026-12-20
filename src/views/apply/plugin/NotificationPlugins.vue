@@ -146,7 +146,7 @@ async function installAliyunVoice() {
     if (generation !== viewGeneration.value) return
     pageSuccessText.value = tx(
       '阿里云语音已登记。请授权租户，再配置语音渠道和已审核模板。',
-      'Alibaba Cloud Voice registered. Grant tenant access, then configure an Voice channel and approved templates.'
+      'Alibaba Cloud Voice registered. Grant tenant access, then configure a voice channel and approved templates.'
     )
     await load()
   } catch (error) {
@@ -208,24 +208,26 @@ async function uninstallDingTalk(row: NotificationPlugin) {
     uninstalling.value = false
   }
 }
-async function uninstallAliyunSms(row: NotificationPlugin) {
+async function uninstallAliyun(row: NotificationPlugin) {
+  const voice = row.pluginId === aliyunVoice.pluginId
+  const selected = voice ? aliyunVoice : aliyunSms
   if (
-    row.pluginId !== aliyunSms.pluginId ||
-    (row.pluginVersion !== aliyunSms.pluginVersion && !upgradeSMS(row)) ||
+    row.pluginId !== selected.pluginId ||
+    (row.pluginVersion !== selected.pluginVersion && !upgradeSMS(row)) ||
     uninstalling.value ||
     !capabilities.value.canManagePlugins
   )
     return
   pageSuccessText.value = errorText.value = ''
   if (row.enabled) {
-    errorText.value = tx('请先停用阿里云短信，再卸载。', 'Disable Alibaba Cloud SMS before uninstalling.')
+    errorText.value = tx('请先停用该插件，再卸载。', 'Disable this plugin before uninstalling.')
     return
   }
   if (
     !window.confirm(
       tx(
-        '卸载阿里云短信会删除已停用的短信渠道账号。确认卸载？',
-        'Uninstall Alibaba Cloud SMS and remove disabled SMS accounts?'
+        '卸载该插件会删除已停用的通知渠道账号。确认卸载？',
+        'Uninstall this plugin and remove disabled notification accounts?'
       )
     )
   )
@@ -233,18 +235,21 @@ async function uninstallAliyunSms(row: NotificationPlugin) {
   const generation = viewGeneration.value
   uninstalling.value = true
   try {
-    await notificationV2.uninstallAliyunSms(row.pluginVersion)
+    await notificationV2.uninstallAliyun(row.pluginVersion, voice)
     if (generation !== viewGeneration.value) return
-    pageSuccessText.value = tx('阿里云短信已卸载。', 'Alibaba Cloud SMS uninstalled.')
+    pageSuccessText.value = tx('插件已卸载。', 'Plugin uninstalled.')
     await load()
   } catch (error) {
     if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
     const hints: Record<string, string> = {
-      plugin_enabled: tx('请先停用阿里云短信，再卸载。', 'Disable Alibaba Cloud SMS before uninstalling.'),
-      plugin_active_instances: tx('请先停用各租户的短信渠道账号，再卸载。', 'Disable all SMS channel accounts first.'),
-      plugin_active_grants: tx('请先撤销各租户的阿里云短信授权，再卸载。', 'Revoke all tenant grants first.'),
+      plugin_enabled: tx('请先停用该插件，再卸载。', 'Disable this plugin before uninstalling.'),
+      plugin_active_instances: tx(
+        '请先停用各租户的通知渠道账号，再卸载。',
+        'Disable all notification channel accounts first.'
+      ),
+      plugin_active_grants: tx('请先撤销各租户的该插件授权，再卸载。', 'Revoke all tenant grants first.'),
       plugin_in_use: tx(
-        '请先解除通知策略中的短信账号绑定，等待发送完成后再卸载。',
+        '请先解除通知策略中的通知账号绑定，等待发送完成后再卸载。',
         'Remove policy bindings and wait for pending sends to finish.'
       )
     }
@@ -895,10 +900,11 @@ const columns: DataTableColumns<NotificationPlugin> = [
             </NButton>
           )}
         {props.hubMode === 'local' &&
-          row.pluginId === aliyunSms.pluginId &&
-          (row.pluginVersion === aliyunSms.pluginVersion || upgradeSMS(row)) &&
+          ((row.pluginId === aliyunSms.pluginId &&
+            (row.pluginVersion === aliyunSms.pluginVersion || upgradeSMS(row))) ||
+            (row.pluginId === aliyunVoice.pluginId && row.pluginVersion === aliyunVoice.pluginVersion)) &&
           capabilities.value.canManagePlugins && (
-            <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallAliyunSms(row)}>
+            <NButton size="small" type="error" loading={uninstalling.value} onClick={() => uninstallAliyun(row)}>
               {tx('卸载', 'Uninstall')}
             </NButton>
           )}
