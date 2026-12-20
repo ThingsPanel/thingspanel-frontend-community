@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { fixedGroup, aliyunSms, notificationTemplateCodes } from '@/service/api/notification-kit'
+import { fixedGroup, notificationTemplateCodes } from '@/service/api/notification-kit'
 import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 import { mode as policyMode } from '@/views/notification-live/PolicyApi'
 import PolicyVersions from './PolicyVersions.vue'

@@ -60,7 +60,7 @@ export function cacheNotificationCatalog(items: NotificationCatalogEntry[]) {
   metadata.clear()
   items.forEach(item => metadata.set(`${item.pluginId}@${item.pluginVersion}`, item))
 }
-export function notificationMetadata(plugin?: { pluginId: string; pluginVersion?: string }) {
+export function notificationMetadata(plugin?: { pluginId: string; pluginVersion?: string } | null) {
   return plugin ? metadata.get(`${plugin.pluginId}@${plugin.pluginVersion}`)?.ui : undefined
 }
 export function notificationTemplateCodes(

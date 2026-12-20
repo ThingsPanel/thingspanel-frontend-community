@@ -1,7 +1,6 @@
 <script setup lang="tsx">
 import QuickSetup from '@/views/notification-live/QuickSetup.vue'
 import {
-  aliyunSms,
   dingTalk,
   weCom,
   fixedGroup,
