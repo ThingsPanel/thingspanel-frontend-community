@@ -50,7 +50,7 @@ export interface NotificationCatalogEntry {
         showWhen?: { field: string; equals: unknown }
       }
     >
-    recipient?: { fixed?: { kind: string; address: string } }
+    recipient?: { fixed?: { kind: 'email' | 'phone' | 'chat_id' | 'user_id' | 'webhook'; address: string } }
     templates?: { configField: string }
     simulation?: { configField: string; equals: unknown }
   }

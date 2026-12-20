@@ -803,7 +803,7 @@ function makeTestBody(): NotificationV2.TestSendRequest {
   const instance = selectedInstance.value
   if (!instance || !testRecipient.value.trim()) throw new Error(tx('请填写接收目标。', 'Enter a recipient.'))
   const recipient: NotificationV2.Recipient = {
-    kind: defaultRecipientKind(instance.channel),
+    kind: fixedTestTarget.value?.kind || defaultRecipientKind(instance.channel),
     address: testRecipient.value.trim()
   }
   let content: NotificationV2.Content
