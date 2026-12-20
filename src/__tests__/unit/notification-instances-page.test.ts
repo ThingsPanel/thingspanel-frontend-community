@@ -12,6 +12,7 @@ const testLocale = vi.hoisted(() => ({ value: 'en-us' }))
 
 const { api, authState } = vi.hoisted(() => ({
   api: {
+    listCatalog: vi.fn().mockResolvedValue({ data: { items: [] } }),
     listPlugins: vi.fn(),
     listInstances: vi.fn(),
     validateInstance: vi.fn(),
@@ -868,6 +869,43 @@ describe('notification instance page submit boundaries', () => {
     expect(wrapper.text()).not.toContain('Tenant B channel')
     expect(wrapper.find('.qa-modal').exists()).toBe(false)
     expect(api.listInstances.mock.calls.map(call => call[1])).toEqual(['tenant-a', 'tenant-b'])
+    wrapper.unmount()
+  })
+
+  it('renders an unknown account enum mode and secret token without vendor branches', async () => {
+    const generic = {
+      ...plugin,
+      pluginId: 'unknown.robot',
+      manifest: {
+        ...plugin.manifest,
+        name: 'Unknown Robot',
+        configSchema: {
+          type: 'object',
+          properties: {
+            mode: { type: 'string', enum: ['simulate', 'real'], default: 'simulate' },
+            token: { type: 'string' }
+          },
+          required: ['mode', 'token']
+        },
+        secretFields: ['token'],
+        identityFields: []
+      }
+    }
+    api.listPlugins.mockResolvedValue({ data: { items: [generic] } })
+    api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === 'Set up Unknown Robot')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('cannot be edited safely')
+    expect(
+      wrapper.findAllComponents(SelectStub).some(select => JSON.stringify(select.props('options')).includes('simulate'))
+    ).toBe(true)
+    await wrapper.get('input[aria-label="token"]').setValue('test-secret')
+    expect((wrapper.get('input[aria-label="token"]').element as HTMLInputElement).value).toBe('test-secret')
     wrapper.unmount()
   })
 

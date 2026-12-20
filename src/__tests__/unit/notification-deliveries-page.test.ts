@@ -254,7 +254,11 @@ describe('notification delivery page async lifecycle', () => {
 
   it('shows historical failures separately and clears them on session invalidation', async () => {
     const items = Array.from({ length: 7 }, (_, i) => ({
-      id: 'event-' + i, source: '告警', source_id: 'episode-1', created_at: '2025-01-01T00:00:00Z', reason: '策略解析失败'
+      id: 'event-' + i,
+      source: '告警',
+      source_id: 'episode-1',
+      created_at: '2025-01-01T00:00:00Z',
+      reason: '策略解析失败'
     }))
     api.failures.mockResolvedValue({ items, total: 7 })
     const wrapper = mount(NotificationDeliveries, { global: { stubs } })
@@ -308,6 +312,20 @@ describe('notification delivery page async lifecycle', () => {
     expect(wrapper.text()).toContain('Provider accepted; this channel has no delivery receipt')
     expect(wrapper.text()).toContain('Acceptance is unknown; the system will not retry automatically')
     expect(wrapper.findAll('button').some(button => /retry|resend/i.test(button.text()))).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('labels a simulated delivered record without claiming real delivery', async () => {
+    api.listDeliveries.mockResolvedValue({
+      data: {
+        items: [{ ...delivery('simulated'), simulated: true, dispatchStatus: 'accepted', deliveryStatus: 'delivered' }],
+        total: 1
+      }
+    })
+    const wrapper = mount(NotificationDeliveries, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Simulation: no external delivery; does not indicate real delivery')
+    expect(wrapper.text()).not.toContain('Provider reports delivered')
     wrapper.unmount()
   })
 

@@ -257,7 +257,12 @@ function stopDetail() {
 function schedulePoll(generation: number) {
   clearPoll()
   if (document.hidden || generation !== detailGeneration.value || !selectedDelivery.value) return
-  const status = describeDeliveryStatus(selectedDelivery.value.dispatchStatus, selectedDelivery.value.deliveryStatus)
+  const status = describeDeliveryStatus(
+    selectedDelivery.value.dispatchStatus,
+    selectedDelivery.value.deliveryStatus,
+    selectedDelivery.value.error?.code,
+    selectedDelivery.value.simulated
+  )
   if (!status.polling) return
   pollTimer.value = setTimeout(() => void refreshSelectedDelivery(generation), 3000)
 }
@@ -349,7 +354,7 @@ const deliveryOptions = computed(() => [
 ])
 const dispatchLabel = (value: string) => dispatchOptions.value.find(option => option.value === value)?.label || value
 const statusLabel = (row: NotificationV2.DeliveryView) =>
-  describeDeliveryStatus(row.dispatchStatus, row.deliveryStatus, row.error?.code)
+  describeDeliveryStatus(row.dispatchStatus, row.deliveryStatus, row.error?.code, row.simulated)
 const dateText = (value: string) => new Date(value).toLocaleString()
 const sourceOptions = computed<SelectOption[]>(() => [
   { label: tx('告警', 'Alarm'), value: 'alarm' },
@@ -693,8 +698,18 @@ onMounted(() => {
               {{ delivery.deliveryId }} · {{ dispatchLabel(delivery.dispatchStatus) }} ·
               {{
                 isZh
-                  ? describeDeliveryStatus(delivery.dispatchStatus, delivery.deliveryStatus, delivery.error?.code).zh
-                  : describeDeliveryStatus(delivery.dispatchStatus, delivery.deliveryStatus, delivery.error?.code).en
+                  ? describeDeliveryStatus(
+                      delivery.dispatchStatus,
+                      delivery.deliveryStatus,
+                      delivery.error?.code,
+                      delivery.simulated
+                    ).zh
+                  : describeDeliveryStatus(
+                      delivery.dispatchStatus,
+                      delivery.deliveryStatus,
+                      delivery.error?.code,
+                      delivery.simulated
+                    ).en
               }}
             </li>
           </ul>

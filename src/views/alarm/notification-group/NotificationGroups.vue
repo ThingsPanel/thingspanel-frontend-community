@@ -1,5 +1,5 @@
 <script setup lang="tsx">
-import { fixedGroup, aliyunSms } from '@/service/api/notification-kit'
+import { fixedGroup, aliyunSms, notificationTemplateCodes } from '@/service/api/notification-kit'
 import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 import { mode as policyMode } from '@/views/notification-live/PolicyApi'
 import PolicyVersions from './PolicyVersions.vue'
@@ -517,15 +517,17 @@ function groupTarget(binding: NotificationV2.GroupBinding) {
   const account = instances.value.find(item => item.id === binding.instanceId)
   return fixedGroup(plugins.value.find(item => item.id === account?.pluginRegistrationId))
 }
+void Promise.resolve(notificationV2.listCatalog()).catch(() => undefined)
 function smsTemplates(binding: NotificationV2.GroupBinding): string[] | undefined {
   const instance = instances.value.find(i => i.id === binding.instanceId)
-  if (
-    !instance ||
-    !plugins.value.some(p => p.id === instance.pluginRegistrationId && p.pluginId === aliyunSms.pluginId)
+  const plugin = plugins.value.find(p => p.id === instance?.pluginRegistrationId)
+  return notificationTemplateCodes(plugin, instance?.config)
+}
+function legacySms(binding: NotificationV2.GroupBinding) {
+  const instance = instances.value.find(item => item.id === binding.instanceId)
+  return plugins.value.some(
+    plugin => plugin.id === instance?.pluginRegistrationId && plugin.pluginId === aliyunSms.pluginId
   )
-    return
-  const codes = instance.config?.template_allowlist
-  return Array.isArray(codes) ? codes.filter((code): code is string => typeof code === 'string' && !!code.trim()) : []
 }
 function prepareSMS(binding: NotificationV2.GroupBinding) {
   const codes = smsTemplates(binding)
@@ -534,11 +536,11 @@ function prepareSMS(binding: NotificationV2.GroupBinding) {
     binding.contentBinding = {
       kind: 'template',
       templateId: codes.length === 1 ? codes[0] : '',
-      locale: '',
+      locale: legacySms(binding) ? '' : 'zh-CN',
       paramsMapping: {}
     }
     templateMappings[binding.bindingId] = '{}'
-  } else binding.contentBinding.locale = ''
+  } else if (legacySms(binding)) binding.contentBinding.locale = ''
 }
 function changeInstance(binding: NotificationV2.GroupBinding) {
   if (isAppInstance(binding)) {
@@ -857,7 +859,7 @@ function buildGroupBody(): NotificationV2.GroupCreate | NotificationV2.GroupUpda
       binding.contentBinding.text = binding.contentBinding.text.trim()
     } else {
       binding.contentBinding.templateId = binding.contentBinding.templateId.trim()
-      binding.contentBinding.locale = smsTemplates(binding) ? '' : binding.contentBinding.locale.trim()
+      binding.contentBinding.locale = legacySms(binding) ? '' : binding.contentBinding.locale.trim()
     }
   })
   const base = {
@@ -1473,7 +1475,7 @@ onMounted(loadPage)
                       @update:value="recheckSmsTemplate(binding)"
                     />
                   </NFormItem>
-                  <NFormItem v-if="!smsTemplates(binding)" :label="tx('语言', 'Locale')">
+                  <NFormItem v-if="!legacySms(binding)" :label="tx('语言', 'Locale')">
                     <NInput
                       v-model:value="binding.contentBinding.locale"
                       :disabled="formReadOnly"
