@@ -390,6 +390,30 @@ describe('notification plugin registration page', () => {
     wrapper.unmount()
   })
 
+  it('installs Alibaba Cloud SMS 1.0.1 through the guarded platform endpoint', async () => {
+    requestMock
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+      .mockResolvedValueOnce({
+        status: 200,
+        data: envelope({ status: 'registered', pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.1' })
+      })
+      .mockResolvedValueOnce({ status: 200, data: envelope({ items: [] }) })
+    const wrapper = mount(NotificationPlugins, { props: { hubMode: 'available' }, global: { stubs } })
+    await flushPromises()
+    const installButtons = () => wrapper.findAll('button').filter(button => button.text() === 'Install')
+    expect(installButtons()).toHaveLength(2)
+    await installButtons()[1].trigger('click')
+    await flushPromises()
+    expect(requestMock.mock.calls[1][0]).toMatchObject({
+      method: 'POST',
+      url: '/api/v2/notification-plugin-installations',
+      timeout: 100000,
+      headers: { 'Idempotency-Key': expect.any(String) },
+      data: { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.1' }
+    })
+    wrapper.unmount()
+  })
+
   it('sends only plugin credentials to the manifest origin and registers the exact-byte digest through Encore', async () => {
     const realDigest = webcrypto.subtle.digest.bind(webcrypto.subtle)
     let finishDigest!: () => void
