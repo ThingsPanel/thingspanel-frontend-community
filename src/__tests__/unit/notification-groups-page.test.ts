@@ -1,3 +1,4 @@
+import { cacheNotificationCatalog } from '@/service/api/notification-kit'
 import { defineComponent, Fragment, h } from 'vue'
 import type { VNodeChild } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -413,6 +414,101 @@ describe('notification group page failure and conflict flow', () => {
       locale: ''
     })
     wrapper.unmount()
+  })
+
+  it('uses unknown fixed-group template metadata and only saves approved templates', async () => {
+    cacheNotificationCatalog([
+      {
+        pluginId: 'unknown.robot',
+        pluginVersion: '1.0.0',
+        name: 'Robot',
+        summary: '',
+        instructions: [],
+        channel: 'im',
+        ui: { recipient: { fixed: { kind: 'chat_id', address: 'bound-room' } }, templates: { configField: 'approved' } }
+      }
+    ])
+    const group = {
+      id: 'sms',
+      name: 'SMS',
+      enabled: true,
+      revision: 1,
+      version: 1,
+      migrationState: 'native',
+      bindings: [
+        {
+          bindingId: 'sms-item',
+          instanceId: 'sms-1',
+          recipientSource: { kind: 'literal', recipient: { kind: 'chat_id', address: 'bound-room' } },
+          contentBinding: {
+            kind: 'template',
+            templateId: 'SMS_1234',
+            locale: 'zh-CN',
+            paramsMapping: { event: 'subject' }
+          }
+        }
+      ]
+    }
+    api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
+    api.getGroup.mockResolvedValue({ data: group })
+    api.updateGroup.mockResolvedValue({ data: group })
+    api.listInstances.mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 'sms-1',
+            name: 'SMS',
+            channel: 'im',
+            enabled: true,
+            pluginRegistrationId: 'ali',
+            config: { approved: ['SMS_1234'] }
+          }
+        ]
+      }
+    })
+    api.listPlugins.mockResolvedValue({
+      data: {
+        items: [
+          {
+            id: 'ali',
+            pluginId: 'unknown.robot',
+            pluginVersion: '1.0.0',
+            manifest: { name: 'Robot', contentModes: ['template'], recipientSchema: {} }
+          }
+        ]
+      }
+    })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    await flushPromises()
+    const clickButton = (name: string) =>
+      wrapper
+        .findAll('button')
+        .find(b => b.text() === name)!
+        .trigger('click')
+    await clickButton('Edit')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Locale')
+    const code = wrapper.findAll('input').find(i => i.element.value === 'SMS_1234')!
+    await code.setValue('SMS_REJECT')
+    await clickButton('Save group')
+    await flushPromises()
+    expect(api.updateGroup).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Choose an approved template code')
+    await code.setValue('SMS_1234')
+    expect(wrapper.text()).not.toContain('Choose an approved template code')
+    expect(wrapper.text()).not.toContain('Fix the policy configuration errors.')
+    await clickButton('Save group')
+    await flushPromises()
+    expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({
+      ...group.bindings[0].contentBinding,
+      locale: ''
+    })
+    expect(api.updateGroup.mock.calls[0][1].bindings[0].recipientSource).toEqual({
+      kind: 'literal',
+      recipient: { kind: 'chat_id', address: 'bound-room' }
+    })
+    wrapper.unmount()
+    cacheNotificationCatalog([])
   })
 
   it.each(['email', 'dingtalk'])(

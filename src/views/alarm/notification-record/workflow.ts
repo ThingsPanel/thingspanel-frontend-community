@@ -29,8 +29,16 @@ const failureHints: Record<string, [string, string]> = {
 export function describeDeliveryStatus(
   dispatchStatus: DispatchStatus,
   deliveryStatus: DeliveryStatus,
-  code?: string
+  code?: string,
+  simulated = false
 ): NotificationStatusLabel {
+  if (simulated)
+    return {
+      zh: '模拟记录：未实际外发，不代表真实送达',
+      en: 'Simulation: no external delivery; does not indicate real delivery',
+      polling: false,
+      retryAllowed: false
+    }
   if (dispatchStatus === 'queued') return { zh: '已排队', en: 'Queued', polling: true, retryAllowed: false }
   if (dispatchStatus === 'sending') return { zh: '提交中', en: 'Submitting', polling: true, retryAllowed: false }
   if (dispatchStatus === 'failed' && code && Object.hasOwn(failureHints, code)) {

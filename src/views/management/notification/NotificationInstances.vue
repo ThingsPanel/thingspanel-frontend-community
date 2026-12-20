@@ -864,15 +864,14 @@ async function refreshTestStatus() {
   if (!acceptedNotificationId.value) return
   try {
     const response = await notificationV2.getNotification(acceptedNotificationId.value)
-    const simulation = notificationMetadata(testPlugin.value)?.simulation
-    if (simulation && selectedInstance.value?.config?.[simulation.configField] === simulation.equals) {
+    const delivery = response.data.deliveries[0]
+    if (delivery?.simulated) {
       testStateText.value = tx(
         '模拟结果：未实际外发，不代表真实送达。',
         'Simulation: no external delivery. This does not indicate real delivery.'
       )
       return
     }
-    const delivery = response.data.deliveries[0]
     if (!delivery) {
       testStateText.value = tx('已接收，正在处理。', 'Accepted and processing.')
       return
