@@ -1,3 +1,4 @@
+export const aliyunVoice = { pluginId: 'thingspanel.aliyunvoice', pluginVersion: '1.0.0' } as const
 export const dingTalk = { pluginId: 'thingspanel.dingtalk', pluginVersion: '1.0.1' } as const
 export const aliyunSms = { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.2' } as const
 export const builtInPlugins = ['thingspanel.smtp', 'thingspanel.unipush', 'thingspanel.legacywebhook']

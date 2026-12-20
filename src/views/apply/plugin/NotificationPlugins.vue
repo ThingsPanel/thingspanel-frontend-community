@@ -27,7 +27,7 @@ import type * as NotificationV2 from '@/service/api/notification-v2.types'
 import dayjs from 'dayjs'
 import { useNotificationTenants } from '@/views/management/notification/tenant-directory'
 
-import { aliyunSms, dingTalk, builtInPlugins } from '@/service/api/notification-kit'
+import { aliyunVoice, aliyunSms, dingTalk, builtInPlugins } from '@/service/api/notification-kit'
 import { notificationCatalog } from './notification-catalog'
 import ProviderSettings from './ProviderSettings.vue'
 
@@ -68,17 +68,20 @@ const installing = ref(false)
 const catalog = computed(() => [
   ...officialPlugins.value,
   { id: dingTalk.pluginId, label: tx('钉钉群机器人', 'DingTalk group bot') },
-  { id: aliyunSms.pluginId, label: tx('阿里云短信', 'Alibaba Cloud SMS') }
+  { id: aliyunSms.pluginId, label: tx('阿里云短信', 'Alibaba Cloud SMS') },
+  { id: aliyunVoice.pluginId, label: tx('阿里云语音', 'Alibaba Cloud Voice') }
 ])
 const detailsId = ref('')
 const details = computed(() => notificationCatalog(tx).find(item => item.id === detailsId.value))
 const localPlugin = computed(() => rows.value.find(row => row.pluginId === detailsId.value))
 const availableVersion = computed(() =>
-  detailsId.value === aliyunSms.pluginId
-    ? aliyunSms.pluginVersion
-    : detailsId.value === dingTalk.pluginId
-      ? dingTalk.pluginVersion
-      : ''
+  detailsId.value === aliyunVoice.pluginId
+    ? aliyunVoice.pluginVersion
+    : detailsId.value === aliyunSms.pluginId
+      ? aliyunSms.pluginVersion
+      : detailsId.value === dingTalk.pluginId
+        ? dingTalk.pluginVersion
+        : ''
 )
 const upgradeSMS = (row: NotificationPlugin) => row.pluginId === aliyunSms.pluginId && row.pluginVersion === '1.0.1'
 function configureDetails() {
@@ -88,7 +91,8 @@ function configureDetails() {
 async function installFromDetails() {
   const id = detailsId.value
   detailsId.value = ''
-  if (id === aliyunSms.pluginId) await installAliyunSms()
+  if (id === aliyunVoice.pluginId) await installAliyunVoice()
+  else if (id === aliyunSms.pluginId) await installAliyunSms()
   else if (id === dingTalk.pluginId) await installDingTalk()
   else openRegistration(id)
 }
@@ -123,6 +127,26 @@ async function installAliyunSms() {
     pageSuccessText.value = tx(
       '阿里云短信已登记。请授权租户，再配置短信渠道和已审核模板。',
       'Alibaba Cloud SMS registered. Grant tenant access, then configure an SMS channel and approved templates.'
+    )
+    await load()
+  } catch (error) {
+    if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
+      errorText.value = notificationErrorMessage(error, '安装失败，请重试。', 'Installation failed. Retry.')
+  } finally {
+    installing.value = false
+  }
+}
+async function installAliyunVoice() {
+  if (installing.value || !capabilities.value.canManagePlugins) return
+  const generation = viewGeneration.value
+  installing.value = true
+  errorText.value = pageSuccessText.value = ''
+  try {
+    await notificationV2.installAliyunVoice()
+    if (generation !== viewGeneration.value) return
+    pageSuccessText.value = tx(
+      '阿里云语音已登记。请授权租户，再配置语音渠道和已审核模板。',
+      'Alibaba Cloud Voice registered. Grant tenant access, then configure an Voice channel and approved templates.'
     )
     await load()
   } catch (error) {
@@ -244,7 +268,10 @@ function pluginName(id: string, name: string) {
 const missingPlugins = computed(() =>
   catalog.value.filter(
     plugin =>
-      (props.hubMode || ![dingTalk.pluginId, aliyunSms.pluginId].includes(plugin.id as typeof dingTalk.pluginId)) &&
+      (props.hubMode ||
+        ![dingTalk.pluginId, aliyunSms.pluginId, aliyunVoice.pluginId].includes(
+          plugin.id as typeof dingTalk.pluginId
+        )) &&
       !rows.value.some(row => row.pluginId === plugin.id)
   )
 )
@@ -1088,20 +1115,32 @@ onMounted(load)
             </td>
             <td>
               {{
-                plugin.id === dingTalk.pluginId
-                  ? dingTalk.pluginVersion
-                  : plugin.id === aliyunSms.pluginId
-                    ? aliyunSms.pluginVersion
-                    : tx('内置 · 未登记', 'Built in · Not registered')
+                plugin.id === aliyunVoice.pluginId
+                  ? aliyunVoice.pluginVersion
+                  : plugin.id === dingTalk.pluginId
+                    ? dingTalk.pluginVersion
+                    : plugin.id === aliyunSms.pluginId
+                      ? aliyunSms.pluginVersion
+                      : tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </td>
             <td>
               <NButton
-                v-if="plugin.id === dingTalk.pluginId || plugin.id === aliyunSms.pluginId"
+                v-if="
+                  plugin.id === dingTalk.pluginId ||
+                  plugin.id === aliyunSms.pluginId ||
+                  plugin.id === aliyunVoice.pluginId
+                "
                 type="primary"
                 size="small"
                 :loading="installing"
-                @click="plugin.id === dingTalk.pluginId ? installDingTalk() : installAliyunSms()"
+                @click="
+                  plugin.id === dingTalk.pluginId
+                    ? installDingTalk()
+                    : plugin.id === aliyunVoice.pluginId
+                      ? installAliyunVoice()
+                      : installAliyunSms()
+                "
               >
                 {{ tx('安装', 'Install') }}
               </NButton>
@@ -1120,39 +1159,53 @@ onMounted(load)
           <template #status>
             <NTag size="small">
               {{
-                plugin.id === dingTalk.pluginId
-                  ? dingTalk.pluginVersion
-                  : plugin.id === aliyunSms.pluginId
-                    ? aliyunSms.pluginVersion
-                    : tx('内置 · 未登记', 'Built in · Not registered')
+                plugin.id === aliyunVoice.pluginId
+                  ? aliyunVoice.pluginVersion
+                  : plugin.id === dingTalk.pluginId
+                    ? dingTalk.pluginVersion
+                    : plugin.id === aliyunSms.pluginId
+                      ? aliyunSms.pluginVersion
+                      : tx('内置 · 未登记', 'Built in · Not registered')
               }}
             </NTag>
           </template>
           <p>
             {{
-              plugin.id === dingTalk.pluginId
-                ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
-                : plugin.id === aliyunSms.pluginId
-                  ? tx(
-                      '使用阿里云国内短信向手机号发送已审核模板。',
-                      'Send approved domestic Alibaba Cloud SMS templates to phone numbers.'
-                    )
-                  : plugin.id === 'thingspanel.legacywebhook'
-                    ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
-                    : plugin.id === 'thingspanel.smtp'
-                      ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
-                      : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
+              plugin.id === aliyunVoice.pluginId
+                ? tx('向手机号播报语音文本或模板。', 'Call phone numbers with voice text or templates.')
+                : plugin.id === dingTalk.pluginId
+                  ? tx('向账号绑定的钉钉群发送文本通知。', 'Send text to the linked DingTalk group.')
+                  : plugin.id === aliyunSms.pluginId
+                    ? tx(
+                        '使用阿里云国内短信向手机号发送已审核模板。',
+                        'Send approved domestic Alibaba Cloud SMS templates to phone numbers.'
+                      )
+                    : plugin.id === 'thingspanel.legacywebhook'
+                      ? tx('向 Webhook 地址发送通知。', 'Send notifications to a webhook.')
+                      : plugin.id === 'thingspanel.smtp'
+                        ? tx('通过 SMTP 邮件服务发送通知。', 'Send email notifications via SMTP.')
+                        : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
             }}
           </p>
           <span class="text-gray-500">{{ plugin.id }}</span>
           <template #actions>
             <NButton size="small" @click="detailsId = plugin.id">{{ tx('详情', 'Details') }}</NButton>
             <NButton
-              v-if="plugin.id === dingTalk.pluginId || plugin.id === aliyunSms.pluginId"
+              v-if="
+                plugin.id === dingTalk.pluginId ||
+                plugin.id === aliyunSms.pluginId ||
+                plugin.id === aliyunVoice.pluginId
+              "
               type="primary"
               size="small"
               :loading="installing"
-              @click="plugin.id === dingTalk.pluginId ? installDingTalk() : installAliyunSms()"
+              @click="
+                plugin.id === dingTalk.pluginId
+                  ? installDingTalk()
+                  : plugin.id === aliyunVoice.pluginId
+                    ? installAliyunVoice()
+                    : installAliyunSms()
+              "
             >
               {{ tx('安装', 'Install') }}
             </NButton>
