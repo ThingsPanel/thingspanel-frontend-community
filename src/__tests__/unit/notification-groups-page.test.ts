@@ -403,6 +403,8 @@ describe('notification group page failure and conflict flow', () => {
     expect(api.updateGroup).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Choose an approved template code')
     await code.setValue('SMS_1234')
+    expect(wrapper.text()).not.toContain('Choose an approved template code')
+    expect(wrapper.text()).not.toContain('Fix the policy configuration errors.')
     await clickButton('Save group')
     await flushPromises()
     expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({

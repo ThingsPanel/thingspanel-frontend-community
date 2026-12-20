@@ -679,6 +679,12 @@ const canClearBindings = computed(() => {
   )
 })
 
+function recheckSmsTemplate(binding: NotificationV2.GroupBinding) {
+  if (bindingErrorFields.value[binding.bindingId] !== 'template-id' || !smsTemplates(binding)) return
+  if (validateBindings() && errorText.value === tx('请修正策略配置中的错误。', 'Fix the policy configuration errors.'))
+    errorText.value = ''
+}
+
 function validateBindings() {
   const errors: Record<string, string> = {}
   const errorFields: Record<string, string> = {}
@@ -1464,6 +1470,7 @@ onMounted(loadPage)
                       v-model:value="binding.contentBinding.templateId"
                       :disabled="formReadOnly"
                       :input-props="groupInputProps('template-id', binding.bindingId)"
+                      @update:value="recheckSmsTemplate(binding)"
                     />
                   </NFormItem>
                   <NFormItem v-if="!smsTemplates(binding)" :label="tx('语言', 'Locale')">
