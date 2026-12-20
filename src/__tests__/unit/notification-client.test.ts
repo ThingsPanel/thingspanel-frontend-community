@@ -32,6 +32,9 @@ import {
   validateNotificationConfigValue
 } from '@/service/api/notification-v2'
 
+import { notificationEditableConfigSchema, weCom } from '@/service/api/notification-kit'
+import weComManifest from '../fixtures/wecom-manifest-1.0.0.json'
+
 const envelope = <T>(data: T) => ({ code: 200, message: 'ok', requestId: 'request-1', data })
 
 describe('notification v2 client', () => {
@@ -210,6 +213,21 @@ describe('notification v2 client', () => {
       'stable-malformed-registration-key'
     ])
     expect(requestMock.mock.calls.map(([config]) => config.data)).toEqual([body, body])
+  })
+
+  it('keeps oneOf unsupported except for the reviewed WeCom editor projection', () => {
+    const schema = weComManifest.config_schema
+    expect(unsupportedNotificationSchemaPaths(schema)).toContain('oneOf')
+    expect(
+      unsupportedNotificationSchemaPaths(
+        notificationEditableConfigSchema({ ...weCom, manifest: { configSchema: schema } })
+      )
+    ).toEqual([])
+    expect(
+      unsupportedNotificationSchemaPaths(
+        notificationEditableConfigSchema({ ...weCom, pluginId: 'other', manifest: { configSchema: schema } })
+      )
+    ).toContain('oneOf')
   })
 
   it('edits and validates the Alibaba SMS template allowlist JSON schema', () => {

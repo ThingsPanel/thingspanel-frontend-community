@@ -1,6 +1,7 @@
 <script setup lang="tsx">
 import QuickSetup from '@/views/notification-live/QuickSetup.vue'
 import {
+  notificationEditableConfigSchema,
   dingTalk,
   weCom,
   fixedGroup,
@@ -163,7 +164,7 @@ const schemaFields = computed(() => {
   })
 })
 const unsupportedSchemaFields = computed(() => {
-  const schema = selectedPlugin.value?.manifest.configSchema
+  const schema = notificationEditableConfigSchema(selectedPlugin.value)
   return schema ? unsupportedNotificationSchemaPaths(schema) : []
 })
 const requiredFields = computed(() => {

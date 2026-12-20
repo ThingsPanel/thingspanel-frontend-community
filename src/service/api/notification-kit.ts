@@ -5,6 +5,56 @@ export const weCom = { pluginId: 'thingspanel.wecom', pluginVersion: '1.0.0' } a
 export const aliyunSms = { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.2' } as const
 export const builtInPlugins = ['thingspanel.smtp', 'thingspanel.unipush', 'thingspanel.legacywebhook']
 
+function hasExactSchemaKeys(value: unknown, keys: string[]): value is Record<string, unknown> {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      Object.keys(value).length === keys.length &&
+      Object.keys(value).every(key => keys.includes(key))
+  )
+}
+
+// Only the reviewed WeCom 1.0.0 choice can pass the editor capability check.
+// The original manifest and its oneOf remain authoritative on the server.
+export function notificationEditableConfigSchema(
+  plugin?: { pluginId: string; pluginVersion: string; manifest: { configSchema?: unknown } } | null
+) {
+  const schema = plugin?.manifest.configSchema
+  if (
+    plugin?.pluginId !== weCom.pluginId ||
+    plugin.pluginVersion !== weCom.pluginVersion ||
+    !hasExactSchemaKeys(schema, ['type', 'oneOf', 'properties', 'additionalProperties']) ||
+    schema.type !== 'object' ||
+    schema.additionalProperties !== false ||
+    !hasExactSchemaKeys(schema.properties, ['webhook', 'mock_mode'])
+  )
+    return schema
+  const { webhook, mock_mode: mockMode } = schema.properties
+  if (
+    !hasExactSchemaKeys(webhook, ['type', 'format', 'description']) ||
+    webhook.type !== 'string' ||
+    webhook.format !== 'uri' ||
+    typeof webhook.description !== 'string' ||
+    !hasExactSchemaKeys(mockMode, ['type', 'description']) ||
+    mockMode.type !== 'boolean' ||
+    typeof mockMode.description !== 'string' ||
+    !Array.isArray(schema.oneOf) ||
+    schema.oneOf.length !== 2 ||
+    !schema.oneOf.every(
+      (branch, index) =>
+        hasExactSchemaKeys(branch, ['required']) &&
+        Array.isArray(branch.required) &&
+        branch.required.length === 1 &&
+        branch.required[0] === ['webhook', 'mock_mode'][index]
+    )
+  )
+    return schema
+  const editorSchema = { ...schema }
+  delete editorSchema.oneOf
+  return editorSchema
+}
+
 export function fixedGroup(plugin?: {
   pluginId: string
   pluginVersion?: string
