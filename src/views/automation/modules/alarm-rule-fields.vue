@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { NButton, NFlex, NSelect, NRadio, NRadioGroup, NRadioButton, NCard, NForm } from 'naive-ui'
+import { computed, ref, watch } from 'vue'
+import { NButton, NFlex, NSelect, NRadioGroup, NRadioButton, NCard, NForm } from 'naive-ui'
 import type { RuleDefinition } from '@/service/api/automation-rules'
 import { deviceNative } from '@/service/api/device-native'
 import { templateNative } from '@/service/api/template-native'
 import { thingModelNative } from '@/service/api/thingmodel-native'
 import type { ModelField } from '@/service/api/thingmodel-native-transport'
-import { getNotificationDefaultPolicy, type NotificationDefaultPolicyView } from '@/service/api/notification'
-import { notificationV2 } from '@/service/api/notification-v2'
 import { newAlarmTrigger, reverseAlarmThreshold } from '@/utils/automation/device-alarm'
-import QuickSetup from '@/views/notification-live/QuickSetup.vue'
+import RuleNotification from '@/views/notification-live/RuleNotification.vue'
 import AutomationFields from './automation-fields.vue'
 import AlarmTriggerFields from './alarm-trigger-fields.vue'
 const definition = defineModel<RuleDefinition>({ required: true })
@@ -125,95 +123,26 @@ watch(
   },
   { immediate: true }
 )
-const directory = ref<NotificationDefaultPolicyView | null>(null)
-const policyError = ref('')
-let policyGeneration = 0
-async function loadPolicies() {
-  const generation = ++policyGeneration
-  try {
-    const res = await getNotificationDefaultPolicy()
-    if (generation !== policyGeneration) return
-    if (!res.data || res.error) throw Error()
-    directory.value = res.data
-    policyError.value = ''
-  } catch {
-    if (generation === policyGeneration) policyError.value = '通知策略读取失败'
+const notification = computed({
+  get: () =>
+    alarm.value.notify_alias_id
+      ? 'needs-selection'
+      : alarm.value.notify_use_default
+        ? ''
+        : alarm.value.notify_policy_id || 'record-only',
+  set: (id: string | null) => {
+    delete alarm.value.notify_alias_id
+    delete alarm.value.notify_policy_id
+    delete alarm.value.notify_revision
+    alarm.value.notify_use_default = id === ''
+    if (id && id !== 'record-only') alarm.value.notify_policy_id = id
   }
-}
-onMounted(() => void loadPolicies())
-const notifyMode = ref('none')
-watch(
-  () => [alarm.value.notify_use_default, alarm.value.notify_policy_id, alarm.value.notify_alias_id],
-  () => {
-    if (alarm.value.notify_use_default) notifyMode.value = 'default'
-    else if (alarm.value.notify_policy_id || alarm.value.notify_alias_id) notifyMode.value = 'policy'
-  },
-  { immediate: true }
-)
-function mode(value: string) {
-  notifyMode.value = value
-  delete alarm.value.notify_alias_id
-  delete alarm.value.notify_policy_id
-  delete alarm.value.notify_revision
-  alarm.value.notify_use_default = value === 'default'
-}
-const policies = computed(() => directory.value?.availablePolicies.filter(item => item.eventType !== 'direct') ?? [])
-const selected = computed(() =>
-  notifyMode.value === 'default'
-    ? directory.value?.selected
-    : policies.value.find(p => p.nativeGroupId === alarm.value.notify_policy_id)
-)
-function choosePolicy(id: string) {
-  const policy = policies.value.find(p => p.nativeGroupId === id)
-  if (!policy) return
-  mode('policy')
-  alarm.value.notify_policy_id = id
-}
-const recipients = ref('')
-watch(
-  () => [selected.value?.nativeGroupId, selected.value?.groupRevision],
-  async (_, __, cleanup) => {
-    let current = true
-    cleanup(() => {
-      current = false
-    })
-    recipients.value = ''
-    const policy = selected.value
-    if (!policy) return
-    try {
-      const { data } = await notificationV2.getGroup(policy.nativeGroupId)
-      if (!current) return
-      if (data.revision !== policy.groupRevision) {
-        recipients.value = '按生效版本发送'
-        return
-      }
-      recipients.value = [
-        ...new Set(
-          data.bindings.map(b => {
-            const r = b.recipientSource
-            if (r.kind !== 'literal') return '策略指定成员'
-            const address = r.recipient.address
-            return address.includes('@') ? address.slice(0, 1) + '***@' + address.split('@').pop() : '策略指定地址'
-          })
-        )
-      ].join('、')
-    } catch {
-      if (current) recipients.value = '收件对象暂不可见'
-    }
-  },
-  { immediate: true }
-)
-function usePublished(policy: { nativeGroupId: string; groupRevision: number }) {
-  mode('policy')
-  alarm.value.notify_policy_id = policy.nativeGroupId
-  void loadPolicies()
-}
+})
 function validation() {
   delete alarm.value.notify_revision
   if (!name.value.trim()) return '请填写规则名称'
   if (detector.value && !props.editing && !devices.value.length && !templates.value.length)
     return '请选择适用设备或模板'
-  if (notifyMode.value === 'policy' && !alarm.value.notify_policy_id) return '请选择通知策略'
   for (const [label, t] of [
     ['触发', definition.value.trigger],
     ['恢复', definition.value.recovery]
@@ -340,41 +269,8 @@ defineExpose({ validation, names })
               <NRadioButton value="H">高</NRadioButton>
             </NRadioGroup>
           </NFlex>
-          <NFlex align="center">
-            <strong>通知</strong>
-            <QuickSetup @published="usePublished" />
-          </NFlex>
-          <NRadioGroup :value="notifyMode" aria-label="通知方式" @update:value="mode">
-            <NFlex align="center" :size="[16, 8]">
-              <NRadio value="none">仅记录告警</NRadio>
-              <NRadio value="default">使用租户默认策略</NRadio>
-              <NRadio value="policy">指定通知策略</NRadio>
-            </NFlex>
-          </NRadioGroup>
-          <div v-if="notifyMode !== 'none'" class="policy">
-            <NSelect
-              v-if="notifyMode === 'policy'"
-              :value="selected?.nativeGroupId || alarm.notify_policy_id || null"
-              :options="policies.filter(p => p.ready).map(p => ({ label: p.name, value: p.nativeGroupId }))"
-              :fallback-option="(id: string) => ({ value: id, label: '原策略（当前不可选）' })"
-              filterable
-              placeholder="选择通知策略"
-              @update:value="choosePolicy"
-            />
-            <span v-else-if="selected">{{ selected.name }}</span>
-            <span v-if="recipients">收件对象 {{ recipients }}</span>
-          </div>
-          <p v-if="notifyMode === 'default' && directory && !directory.selected">
-            尚未设置默认策略，当前只记录告警。设置后自动使用。
-          </p>
-          <p v-else-if="notifyMode === 'default' && directory?.selected && !directory.selected.ready">
-            默认策略不可用，通知会被阻断。
-          </p>
-          <p v-if="notifyMode === 'policy' && !policies.some(p => p.ready)">暂无可用策略，可快速配置或联系管理员。</p>
-          <p v-if="policyError && notifyMode !== 'none'">
-            {{ policyError }}
-            <NButton text @click="loadPolicies">重试</NButton>
-          </p>
+          <strong>通知</strong>
+          <RuleNotification v-model:policy="notification" />
         </NFlex>
       </NCard>
     </AutomationFields>
@@ -384,17 +280,7 @@ defineExpose({ validation, names })
 .alarm-editor .recovery-warning {
   color: var(--n-warning-color, #a4540b);
 }
-.policy {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.policy .n-select {
-  max-width: 400px;
-}
-.alarm-editor p,
-.policy span {
+.alarm-editor p {
   font-size: 13px;
 }
 </style>

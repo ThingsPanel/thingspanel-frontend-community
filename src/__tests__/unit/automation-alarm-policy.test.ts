@@ -35,15 +35,19 @@ describe('alarm notification selection', () => {
   })
 
   it('shows native notification choices without copying native IDs into the alias field', async () => {
-    const rules = [{ notify_use_default: true }, { notify_policy_id: 'group-a', notify_revision: 3 }, {}].map(
-      alarm => ({ definition: { alarm } })
-    )
+    const rules = [
+      { notify_use_default: true },
+      { notify_policy_id: 'group-a', notify_revision: 3 },
+      {},
+      { notify_policy_id: 'rule-test' }
+    ].map(alarm => ({ definition: { alarm } }))
     listRules.mockResolvedValue({ rules, total: rules.length })
     const { data } = await warningMessageList({})
     expect(data.list.map((row: { notification_group_name: string }) => row.notification_group_name)).toEqual([
       '跟随租户默认策略',
       '邮件通知',
-      '仅记录告警'
+      '仅记录告警',
+      '规则专属通知'
     ])
     expect(data.list[1].notification_group_id).toBe('group-a')
     expect(data.list[2].notification_use_default).toBe(false)

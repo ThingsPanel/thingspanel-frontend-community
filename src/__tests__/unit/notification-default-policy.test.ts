@@ -35,7 +35,8 @@ vi.mock('@/hooks/common/form', async () => {
     useNaiveForm: () => ({ formRef: ref({ validate: (callback: (...args: [null]) => void) => callback(null) }) })
   }
 })
-vi.mock('naive-ui', async () => ({
+vi.mock('naive-ui', async importOriginal => ({
+  ...(await importOriginal<typeof import('naive-ui')>()),
   useMessage: () => ({ success: vi.fn(), error: vi.fn() })
 }))
 vi.mock('@/locales', () => ({ $t: (key: string) => key }))
@@ -94,13 +95,13 @@ const InputStub = defineComponent({
   }
 })
 const stubs = {
-  QuickSetup: true,
   NCard: PassStub,
   NAlert: PassStub,
   NSpace: PassStub,
   NFormItem: PassStub,
   NButton: ButtonStub,
   NSelect: SelectStub,
+  Select: SelectStub,
   NForm: NFormStub,
   NModal: PassStub,
   NInput: InputStub
@@ -213,15 +214,18 @@ describe('tenant default notification policy', () => {
     await flushPromises()
     expect(addAlarm).toHaveBeenCalledWith(expect.objectContaining({ notification_group_id: 'native-1' }))
     expect(addAlarm.mock.calls[0][0]).not.toHaveProperty('send')
-    wrapper.findAllComponents(SelectStub).at(-1)!.vm.$emit('update:value', null)
+    expect(wrapper.text()).toContain('A stopped policy never falls back')
+    wrapper.findAllComponents(SelectStub).at(-1)!.vm.$emit('update:value', '')
     await flushPromises()
     await wrapper
       .findAll('button')
       .find(button => button.text() === 'common.save')!
       .trigger('click')
     await flushPromises()
-    expect(addAlarm).toHaveBeenNthCalledWith(2, expect.objectContaining({ notification_group_id: '' }))
-    expect(wrapper.text()).toContain('A stopped policy never falls back')
+    expect(addAlarm).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ notification_group_id: '', notification_use_default: true })
+    )
     wrapper.unmount()
   })
 

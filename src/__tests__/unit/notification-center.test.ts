@@ -33,25 +33,17 @@ describe('notification center', () => {
       notificationRoutes(menu(group), 'tenant')
         .at(-1)
         ?.children?.map(x => x.name)
-    ).toEqual([
-      'notification-center_channels',
-      'notification-center_people',
-      'notification-center_templates',
-      'notification-center_policies'
-    ])
+    ).toEqual(['notification-center_channels', 'notification-center_policies'])
     expect(notificationRoutes(menu(group), 'platform')).toEqual(menu(group))
   })
   it('routes old bookmarks with filters through the real router', async () => {
-    const views = Object.fromEntries(
-      [
-        group,
-        record,
-        'notification-channels',
-        'notification-people',
-        'notification-templates',
-        'notification-policies'
-      ].map(k => [k, {}])
-    )
+    const children = notificationRoutes(menu(group, record), 'tenant').at(-1)?.children
+    expect(children?.map(c => c.component)).toEqual([
+      'view.notification-channels',
+      'view.alarm_notification-group',
+      'view.alarm_notification-record'
+    ])
+    const views = Object.fromEntries([group, record, 'notification-channels'].map(k => [k, {}]))
     const routes = transformElegantRoutesToVueRoutes(
       notificationRoutes(menu(group, record), 'tenant'),
       { base: {} },

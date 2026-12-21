@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { actionKey, useRuleNotifications } from '@/views/notification-live/rule-notification'
 import NotificationActionFields from '@/views/automation/modules/notification-action-fields.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -435,9 +436,9 @@ const deleteIfGroupsSubItem = (actionGroupIndex: any, ifIndex: any) => {
 
 const tabStore = useTabStore()
 // 表单提交
-const submitData = async () => {
-  await configFormRef.value?.validate()
-  const actionsData = configForm.value.actions.flatMap((item: any) => {
+const prepareNotifications = useRuleNotifications()
+const collectActions = () =>
+  configForm.value.actions.flatMap((item: any) => {
     if (item.actionType === '1') {
       return item.actionInstructList.map((instructItem: any) => {
         const actionItem = { ...instructItem }
@@ -469,15 +470,23 @@ const submitData = async () => {
     }
     return [{ ...item, action_type: item.actionType }]
   })
+
+const submitData = async () => {
+  await configFormRef.value?.validate()
   dialog.warning({
     title: $t('common.tip'),
     content: $t('common.saveSceneInfo'),
     positiveText: $t('device_template.confirm'),
     negativeText: $t('common.cancel'),
     onPositiveClick: async () => {
-      // configForm.value.actions = actionsData;
+      try {
+        await prepareNotifications(configForm.value.name)
+      } catch (error) {
+        window.$message?.error((error as Error).message)
+        return
+      }
       const configFormData = JSON.parse(JSON.stringify(configForm.value))
-      configFormData.actions = actionsData
+      configFormData.actions = collectActions()
       if (configId.value) {
         const res = await sceneEdit(configFormData)
         if (!res.error) {
@@ -602,7 +611,7 @@ onMounted(() => {
           <NFlex vertical class="scene-actions mt-1 w-100%">
             <NFlex
               v-for="(actionGroupItem, actionGroupIndex) in configForm.actions"
-              :key="actionGroupIndex"
+              :key="actionKey(actionGroupItem)"
               class="action-group mt-1 w-100%"
             >
               <NFormItem

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { actionKey, updateAction } from '@/views/notification-live/rule-notification'
 /**
  * The THEN part, including one level of if/else.
  *
@@ -51,7 +52,7 @@ const deviceRefOptions = [
 ]
 
 function update(index: number, patch: Partial<FormStep>) {
-  steps.value = steps.value.map((step, position) => (position === index ? { ...step, ...patch } : step))
+  steps.value = steps.value.map((step, position) => (position === index ? updateAction(step, patch) : step))
 }
 
 function changeKind(index: number, kind: string) {
@@ -76,7 +77,14 @@ function errorAt(index: number, field: string) {
 
 <template>
   <div class="steps">
-    <NCard v-for="(step, index) in steps" :key="index" size="small" :bordered="false" embedded class="steps__card">
+    <NCard
+      v-for="(step, index) in steps"
+      :key="actionKey(step)"
+      size="small"
+      :bordered="false"
+      embedded
+      class="steps__card"
+    >
       <div class="steps__head">
         <NTag size="small" :bordered="false">{{ index + 1 }}</NTag>
         <NSelect

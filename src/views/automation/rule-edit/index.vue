@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRuleNotifications } from '@/views/notification-live/rule-notification'
 /**
  * Rule editor.
  *
@@ -360,6 +361,7 @@ function handleSaveError(apiError: AutomationApiError, options: { force?: boolea
   formError.value = apiError.message || '保存失败'
 }
 
+const prepareNotifications = useRuleNotifications()
 async function save() {
   if (saving.value) return
   fieldErrors.value = {}
@@ -381,6 +383,16 @@ async function save() {
     return
   }
 
+  saving.value = true
+  try {
+    await prepareNotifications(form.value.name)
+  } catch (error) {
+    formError.value = (error as Error).message
+    message.error(formError.value)
+    return
+  } finally {
+    saving.value = false
+  }
   const definition = buildDefinition()
 
   saving.value = true

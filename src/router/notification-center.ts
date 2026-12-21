@@ -25,9 +25,7 @@ export function notificationRoutes(routes: ElegantConstRoute[], scope?: 'platfor
   }
   if (policies.length) {
     add('channels', 'notification-channels', 'mdi:email-outline')
-    add('people', 'notification-people', 'mdi:account-group-outline')
-    add('templates', 'notification-templates', 'mdi:file-document-outline')
-    add('policies', 'notification-policies', 'mdi:clipboard-list-outline')
+    add('policies', 'alarm_notification-group', 'mdi:clipboard-list-outline')
   }
   if (records.length) add('records', 'alarm_notification-record', 'mdi:history')
   for (const page of [...policies, ...records]) {

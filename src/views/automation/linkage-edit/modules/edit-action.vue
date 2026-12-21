@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { actionKey } from '@/views/notification-live/rule-notification'
 import NotificationActionFields from '@/views/automation/modules/notification-action-fields.vue'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -441,7 +442,7 @@ onMounted(() => {
       <NFlex vertical class="mt-1 w-100%">
         <NFlex
           v-for="(actionGroupItem, actionGroupIndex) in actionForm.actionGroups"
-          :key="actionGroupIndex"
+          :key="actionKey(actionGroupItem)"
           class="mt-1 w-100%"
         >
           <NFormItem

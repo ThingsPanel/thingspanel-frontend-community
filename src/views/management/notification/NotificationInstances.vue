@@ -1,5 +1,4 @@
 <script setup lang="tsx">
-import QuickSetup from '@/views/notification-live/QuickSetup.vue'
 import {
   notificationEditableConfigSchema,
   needsNotificationCatalog,
@@ -1043,7 +1042,6 @@ onMounted(loadInstances)
           }}
         </div>
         <NSpace>
-          <QuickSetup v-if="!capabilities.canManageAccounts" center />
           <template v-if="canEditAccounts && !loading">
             <NButton
               v-for="plugin in plugins.filter(p => p.enabled && !instances.some(i => i.pluginRegistrationId === p.id))"

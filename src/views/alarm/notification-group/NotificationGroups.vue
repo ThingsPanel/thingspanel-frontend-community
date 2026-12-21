@@ -1143,8 +1143,16 @@ onMounted(loadPage)
   <NCard>
     <div class="flex flex-wrap items-center justify-between gap-12px mb-12px">
       <div>
-        <div class="text-lg font-600">{{ tx('通知策略', 'Notification policies') }}</div>
+        <div class="text-lg font-600">{{ tx('公共通知方案', 'Shared notification policies') }}</div>
       </div>
+      <small>
+        {{
+          tx(
+            '更新并发布公共方案后，所有引用它的规则都会使用新版本。',
+            'Publishing a change affects every rule using this policy.'
+          )
+        }}
+      </small>
       <PolicyEditor
         v-if="policyId !== null"
         :id="policyId"
@@ -1162,7 +1170,7 @@ onMounted(loadPage)
         按接收组和模板新建
       </NButton>
       <NButton type="primary" :disabled="!capabilities.canManage" @click="openCreate">
-        {{ tx('新建通知策略', 'Create policy') }}
+        {{ tx('新建通知方案', 'Create policy') }}
       </NButton>
     </div>
     <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>

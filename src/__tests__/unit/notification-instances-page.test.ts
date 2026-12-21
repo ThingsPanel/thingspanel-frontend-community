@@ -6,8 +6,6 @@ import { NotificationClientError, registerNotificationSessionCleanup } from '@/s
 import NotificationInstances from '@/views/management/notification/NotificationInstances.vue'
 import weComManifest from '../fixtures/wecom-manifest-1.0.0.json'
 
-vi.mock('@/views/notification-live/QuickSetup.vue', () => ({ default: { render: () => null } }))
-
 const testLocale = vi.hoisted(() => ({ value: 'en-us' }))
 
 const { api, authState } = vi.hoisted(() => ({
@@ -219,7 +217,6 @@ const SlotStub = defineComponent({
   }
 })
 const stubs = {
-  QuickSetup: true,
   NButton: ButtonStub,
   NInput: InputStub,
   NSelect: SelectStub,

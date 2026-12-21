@@ -1,33 +1,23 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useI18n } from 'vue-i18n'
+import { defineAsyncComponent, ref } from 'vue'
+import { NTabs, NTabPane } from 'naive-ui'
+import { $t } from '@/locales'
 import NotificationGroups from './NotificationGroups.vue'
 import NotificationDefaultPolicy from './NotificationDefaultPolicy.vue'
-import NotificationInstances from '~/src/views/management/notification/NotificationInstances.vue'
-import NotificationRecords from '../notification-record/index.vue'
-
-const { locale } = useI18n()
-const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
-const activeTab = ref('policies')
-const policyRefresh = ref(0)
+const People = defineAsyncComponent(() => import('@/views/notification-live/People.vue'))
+const Templates = defineAsyncComponent(() => import('@/views/notification-live/Templates.vue'))
+const refresh = ref(0)
 </script>
 
 <template>
-  <div>
-    <div class="mb-16px">
-      <div class="text-xl font-600">{{ tx('通知管理', 'Notification management') }}</div>
-    </div>
-    <NTabs v-model:value="activeTab" type="line">
-      <NTabPane name="policies" :tab="tx('通知策略', 'Notification policies')">
-        <NotificationDefaultPolicy :key="policyRefresh" />
-        <NotificationGroups @published="policyRefresh++" />
-      </NTabPane>
-      <NTabPane name="accounts" :tab="tx('通知渠道', 'Notification channels')">
-        <NotificationInstances />
-      </NTabPane>
-      <NTabPane name="records" :tab="tx('发送记录', 'Delivery records')">
-        <NotificationRecords />
-      </NTabPane>
-    </NTabs>
-  </div>
+  <NTabs type="line" class="px-12px">
+    <NTabPane name="policies" :tab="$t('route.notification-center_policies')">
+      <NotificationDefaultPolicy :key="refresh" />
+      <NotificationGroups :key="'groups-' + refresh" @published="refresh++" />
+    </NTabPane>
+    <NTabPane name="people" :tab="$t('route.notification-center_people')" display-directive="if"><People /></NTabPane>
+    <NTabPane name="templates" :tab="$t('route.notification-center_templates')" display-directive="if">
+      <Templates />
+    </NTabPane>
+  </NTabs>
 </template>

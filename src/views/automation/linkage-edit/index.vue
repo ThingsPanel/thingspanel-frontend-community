@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRuleNotifications } from '@/views/notification-live/rule-notification'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FormInst } from 'naive-ui'
@@ -94,6 +95,7 @@ const submitData = async () => {
     saving.value = false
   }
 }
+const prepareNotifications = useRuleNotifications()
 const prepareSave = async () => {
   // 处理条件的数据保存
   configForm.value.trigger_condition_groups = handleIfData()
@@ -104,7 +106,7 @@ const prepareSave = async () => {
   const error = recoveryError(configForm.value)
   if (error) return window.$message?.error(error)
   const isTimeRangeError = configForm.value.trigger_condition_groups.some((item: any) => {
-    return item.every((subItem) => {
+    return item.every(subItem => {
       return subItem.trigger_conditions_type === '22'
     })
   })
@@ -115,7 +117,7 @@ const prepareSave = async () => {
 
   const isAlarmError =
     configForm.value.trigger_condition_groups.some((item: any) => {
-      return item.some((subItem) => {
+      return item.some(subItem => {
         return ['20', '21'].includes(subItem.trigger_conditions_type)
       })
     }) &&
@@ -129,7 +131,7 @@ const prepareSave = async () => {
   await configFormRef?.value?.validate()
   await editPremise.value.premiseFormRefReturn()?.validate()
   await editAction.value.actionFormRefReturn()?.validate()
-  await new Promise<void>((resolve) => {
+  await new Promise<void>(resolve => {
     let submitting = false
     dialog.warning({
       onAfterLeave: () => {
@@ -143,6 +145,14 @@ const prepareSave = async () => {
         if (submitting) return false
         submitting = true
         try {
+          await prepareNotifications(configForm.value.name || '')
+        } catch (error) {
+          window.$message?.error((error as Error).message)
+          resolve()
+          return
+        }
+        try {
+          configForm.value.actions = handleActionData()
           if (configId.value) {
             const res = await sceneAutomationsEdit(configForm.value)
             if (!res.error) {
@@ -230,7 +240,7 @@ const handleIfData = () => {
                   ? condition.value
                   : String(condition.value || '')
                       .split(',')
-                      .map((item) => item.trim())
+                      .map(item => item.trim())
                       .filter(Boolean)
               } else if (operator === 'exists') {
                 value = condition.value !== false
@@ -478,11 +488,11 @@ if (configId.value) {
           </template>
           <EditAction ref="editAction" :conditions-type="conditionsType" :action-data="actionData" />
         </AutomationFields>
-        <div v-if="(recovering || actions.some((a: any) => a.action_type === '30'))" class="ml-20 mt-3">
+        <div v-if="recovering || actions.some((a: any) => a.action_type === '30')" class="ml-20 mt-3">
           <NCheckbox
             :checked="recovering"
             :disabled="configForm.unsupportedRecovery || (!reverse && !recovering)"
-            @update:checked="(v) => (optedIn = v)"
+            @update:checked="v => (optedIn = v)"
           >
             自动恢复告警
           </NCheckbox>
@@ -491,6 +501,7 @@ if (configId.value) {
           <NFlex v-else-if="recovering" align="center" class="mt-2">
             同一设备满足以下条件时恢复
             <ConditionRow
+              v-model:value="threshold"
               fixed-comparison
               compare
               :metric="first.trigger_param"
@@ -499,7 +510,6 @@ if (configId.value) {
               :operators="editPremise?.determineOptions || []"
               :unit="recoveryField?.unit"
               :choices="[]"
-              v-model:value="threshold"
             />
           </NFlex>
         </div>
@@ -509,8 +519,8 @@ if (configId.value) {
         :enabled="configForm.enabled === 'Y'"
         subject="联动"
         :save-label="$t('generate.save-scene-linkage')"
-        @enabled="(v) => (configForm.enabled = v ? 'Y' : 'N')"
         :saving="saving"
+        @enabled="v => (configForm.enabled = v ? 'Y' : 'N')"
         @save="submitData"
       >
         <NButton v-if="!configId" :disabled="saving" @click="router.back()">取消</NButton>

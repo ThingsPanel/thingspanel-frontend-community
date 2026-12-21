@@ -111,7 +111,7 @@ function toPolicyRow(
   const display = alarm?.notify_use_default
     ? '跟随租户默认策略'
     : groupId
-      ? groupNames[groupId] || '指定通知策略'
+      ? groupNames[groupId] || (groupId.startsWith('rule-') ? '规则专属通知' : '指定通知策略')
       : alarm?.notify_alias_id
         ? '原策略需重新选择'
         : '仅记录告警'

@@ -519,7 +519,7 @@ export async function notificationRequest<T>(
       data: options.body,
       headers: writing ? { 'Idempotency-Key': options.idempotencyKey || key() } : {}
     },
-    writing ? [200, 201] : [200],
+    path === '/api/v2/notification-groups/test' ? [202] : writing ? [200, 201] : [200],
     writing,
     options.signal
   )
