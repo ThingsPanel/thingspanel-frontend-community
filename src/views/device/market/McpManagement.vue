@@ -18,7 +18,9 @@ async function refresh() {
   loading.value = true
   errorText.value = ''
   try {
-    status.value = (await getMcpStatus()).data
+    const result = await getMcpStatus()
+    if (result.error || !result.data) throw new Error('无法读取 MCP 状态')
+    status.value = result.data
   } catch (error) {
     status.value = null
     errorText.value = error instanceof Error ? error.message : '无法读取 MCP 状态'
@@ -31,7 +33,9 @@ async function install() {
   actionLoading.value = true
   errorText.value = ''
   try {
-    status.value = (await installMcp()).data
+    const result = await installMcp()
+    if (result.error || !result.data?.installed) throw new Error('安装失败，请检查 MCP 服务和镜像版本')
+    status.value = result.data
     window.$message?.success('MCP 安装请求已完成')
     await refresh()
   } catch (error) {
@@ -51,7 +55,9 @@ function confirmUninstall() {
       actionLoading.value = true
       errorText.value = ''
       try {
-        status.value = (await uninstallMcp()).data
+        const result = await uninstallMcp()
+        if (result.error || result.data?.installed !== false) throw new Error('卸载失败，请刷新状态后重试')
+        status.value = result.data
         window.$message?.success('MCP 卸载请求已完成')
         await refresh()
       } catch (error) {
@@ -83,7 +89,8 @@ onMounted(() => {
       <NCard title="安装状态" size="small" class="mb-4">
         <NSpin :show="loading">
           <div class="mcp-status">
-            <NTag v-if="status?.installed" type="success">已安装</NTag>
+            <NTag v-if="status?.installed && status.available" type="success">已安装</NTag>
+            <NTag v-else-if="status?.installed" type="warning">已安装，服务不可用</NTag>
             <NTag v-else-if="status && !status.available" type="warning">当前版本不可用</NTag>
             <NTag v-else-if="status" type="default">未安装</NTag>
             <span v-if="status?.version">版本 {{ status.version }}</span>
