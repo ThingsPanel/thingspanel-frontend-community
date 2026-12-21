@@ -6,7 +6,15 @@ import SvgIcon from '@/components/custom/svg-icon.vue'
 import { useBoolean, useSvgIconRender } from '@sa/hooks'
 import type { CustomRoute, ElegantConstRoute, LastLevelRouteKey, RouteKey, RouteMap } from '@elegant-router/types'
 import { request } from '@/service/request'
-import { applicationMenus, canLaunch, safeEditorUrl, editorLink, type NodeRedStatus } from './node-red'
+import { getToken } from '../auth/shared'
+import {
+  confirmNodeRedInstall,
+  applicationMenus,
+  canLaunch,
+  safeEditorUrl,
+  editorLink,
+  type NodeRedStatus
+} from './node-red'
 import { router } from '@/router'
 import { SetupStoreId } from '@/enum'
 import { ROOT_ROUTE, createRoutes, getAuthVueRoutes } from '@/router/routes'
@@ -61,29 +69,60 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   const { SvgIconVNode } = useSvgIconRender(SvgIcon)
   const editorIcon = SvgIconVNode({ localIcon: 'nodered', fontSize: 20 })
   const menus = computed(() => applicationMenus(routeMenus.value, nodeRed.value, editorIcon))
+  const nodeRedInstall = ref<'idle' | 'installing' | 'unknown'>('idle')
   let generation = 0
 
   async function syncNodeRed(enabled?: boolean | 'install' | 'upgrade' | 'uninstall') {
-    if (updatingNodeRed.value) return
+    if (updatingNodeRed.value || (nodeRedInstall.value === 'unknown' && enabled !== undefined)) return
     const current = ++generation
     updatingNodeRed.value = true
     const path = '/applications/node-red'
+    const token = getToken()
+    const active = () => generation === current && token === getToken()
+    const quiet = { silentError: true, 'axios-retry': { retries: 0 } }
     try {
-      const { data, error } =
-        typeof enabled === 'string'
-          ? await request.post<NodeRedStatus>(path + '/' + enabled, enabled === 'uninstall' ? { keepData: true } : {}, {
-              timeout: 180000
-            })
-          : enabled === undefined
-            ? await request.get<NodeRedStatus>(path)
-            : await request.put<NodeRedStatus>(path, { enabled }, { timeout: 180000 })
-      if (generation === current && !error && data) {
-        nodeRed.value = data
-        if (!data.canManage) managingNodeRed.value = false
-        return data
+      let status: NodeRedStatus | null | undefined
+      if (enabled === 'install') {
+        nodeRedInstall.value = 'installing'
+        status = await confirmNodeRedInstall(
+          async () => (await request.post<NodeRedStatus>(path + '/install', {}, { ...quiet, timeout: 180000 })).data,
+          async () => (await request.get<NodeRedStatus>(path, { ...quiet, timeout: 10000 })).data,
+          active
+        )
+        if (active() && !status) nodeRedInstall.value = 'unknown'
+      } else {
+        const response =
+          typeof enabled === 'string'
+            ? await request.post<NodeRedStatus>(
+                path + '/' + enabled,
+                enabled === 'uninstall' ? { keepData: true } : {},
+                {
+                  timeout: 180000
+                }
+              )
+            : enabled === undefined
+              ? await request.get<NodeRedStatus>(path)
+              : await request.put<NodeRedStatus>(path, { enabled }, { timeout: 180000 })
+        status = response.data
       }
+      if (active() && status) {
+        nodeRedInstall.value = 'idle'
+        nodeRed.value = status
+        if (!status.canManage) managingNodeRed.value = false
+        return status
+      }
+    } catch {
+      // Other actions use the shared request error message.
+      return
     } finally {
-      if (generation === current) updatingNodeRed.value = false
+      if (generation === current) {
+        updatingNodeRed.value = false
+        if (!active()) {
+          nodeRed.value = undefined
+          nodeRedInstall.value = 'idle'
+          managingNodeRed.value = false
+        }
+      }
     }
   }
 
@@ -359,6 +398,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     nodeRed,
     managingNodeRed,
     updatingNodeRed,
+    nodeRedInstall,
     syncNodeRed,
     handleNodeRed,
     nodeRedSession,

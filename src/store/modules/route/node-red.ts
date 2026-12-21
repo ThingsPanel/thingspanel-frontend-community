@@ -48,3 +48,29 @@ export function applicationMenus(
     return { ...menu, children: [...(menu.children || []), action] }
   })
 }
+
+// The host agent can finish loading the image after the HTTP request times out.
+// Never replay the mutation. Only a fresh status can confirm the outcome.
+export async function confirmNodeRedInstall(
+  install: () => Promise<NodeRedStatus | null>,
+  read: () => Promise<NodeRedStatus | null>,
+  current: () => boolean,
+  pause = () => new Promise<void>(resolve => setTimeout(resolve, 5000))
+) {
+  for (let attempt = 0; attempt <= 60; attempt++) {
+    if (attempt) await pause()
+    if (!current()) return
+    try {
+      const status = await (attempt ? read() : install())
+      if (!current() || !status) return
+      if (!status.managed || !status.canManage || status.state !== 'uninstalled') return status
+      if (attempt === 60) return status
+    } catch (cause) {
+      const error = (cause as { error?: { status?: number; code?: string } })?.error
+      const retryable = error?.status
+        ? [408, 409, 502, 503, 504].includes(error.status)
+        : ['ECONNABORTED', 'ETIMEDOUT', 'ERR_NETWORK'].includes(error?.code ?? '')
+      if (!retryable || !current()) return
+    }
+  }
+}

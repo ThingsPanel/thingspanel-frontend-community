@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { applicationMenus, editorLink, safeEditorUrl } from '../src/store/modules/route/node-red.ts'
+import { confirmNodeRedInstall, applicationMenus, editorLink, safeEditorUrl } from '../src/store/modules/route/node-red.ts'
 
 const active = {
   state: 'enabled',
@@ -56,4 +56,94 @@ it('links to the Node-RED detail with only the tenant platform base', () => {
   const url = buildNodeRedMarketUrl('https://r.example.org/hub/', 'https://local.example.org', '/platform/?token=private#x')
   assert.equal(url, 'https://r.example.org/hub/marketplace/plugins/integration/node-red?platform_origin=https%3A%2F%2Flocal.example.org%2Fplatform')
   assert.equal(buildNodeRedMarketUrl('javascript:bad', 'https://local.example.org', '/'), null)
+})
+
+describe('Node-RED install confirmation', () => {
+  const ready = { ...active, managed: true }
+  const pause = async () => {}
+  const current = () => true
+  const fail = (error) => Promise.reject({ error })
+
+  it('submits once and tolerates a busy agent and stale state', async () => {
+    let writes = 0
+    const reads = [
+      () => fail({ status: 409 }),
+      () => fail({ status: 503 }),
+      () => fail({ status: 504 }),
+      () => fail({ code: 'ERR_NETWORK' }),
+      () => ({ ...ready, state: 'uninstalled' }),
+      () => ready
+    ]
+    const result = await confirmNodeRedInstall(
+      () => {
+        writes++
+        return fail({ code: 'ECONNABORTED' })
+      },
+      () => reads.shift()(),
+      current,
+      pause
+    )
+    assert.equal(result, ready)
+    assert.equal(writes, 1)
+    assert.equal(reads.length, 0)
+  })
+
+  it('stops after a bounded number of unavailable reads', async () => {
+    let reads = 0
+    const result = await confirmNodeRedInstall(
+      () => fail({ status: 503 }),
+      () => {
+        reads++
+        return fail({ code: 'ETIMEDOUT' })
+      },
+      current,
+      pause
+    )
+    assert.equal(reads, 60)
+    assert.equal(result, undefined)
+  })
+
+  it('stops before the next read on logout and discards late success from a previous session', async () => {
+    let valid = true
+    let reads = 0
+    const result = await confirmNodeRedInstall(
+      () => fail({ status: 504 }),
+      () => {
+        reads++
+        return ready
+      },
+      () => valid,
+      () => {
+        valid = false
+      }
+    )
+    assert.equal(result, undefined)
+    assert.equal(reads, 0)
+    valid = true
+    assert.equal(
+      await confirmNodeRedInstall(
+        () => fail({ status: 503 }),
+        () => {
+          valid = false
+          return ready
+        },
+        () => valid,
+        pause
+      ),
+      undefined
+    )
+  })
+
+  it('does not retry a denied request', async () => {
+    let reads = 0
+    await confirmNodeRedInstall(
+      () => fail({ status: 403 }),
+      () => {
+        reads++
+      },
+      current,
+      pause
+    )
+    assert.equal(reads, 0)
+  })
 })
