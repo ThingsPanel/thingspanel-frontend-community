@@ -38,9 +38,7 @@ async function load() {
   try {
     const { data, error } = await fetchConnectors()
     if (error || !Array.isArray(data?.connectors)) throw new Error()
-    connectors.value = data.connectors.filter(item =>
-      ['io.thingspanel.sink.http', 'io.thingspanel.sink.mqtt'].includes(item.id)
-    )
+    connectors.value = data.connectors
     failed.value = false
   } catch {
     failed.value = true
@@ -105,7 +103,7 @@ onMounted(load)
         :description="
           keyword
             ? tx('没有匹配的插件', 'No matching plugins')
-            : tx('暂无 HTTP 或 MQTT 北向连接器', 'No HTTP or MQTT connectors available')
+            : tx('暂无北向连接器', 'No northbound connectors available')
         "
       />
       <NCard v-if="visibleConnectors.length" :bordered="false">
