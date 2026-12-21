@@ -5,7 +5,6 @@ import { useRoute } from 'vue-router'
 import { NButton, NDataTable, NDescriptions, NDescriptionsItem, NEmpty, NPagination, NSpin } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { useRouterPush } from '@/hooks/common/router'
-import { algorithmText } from '@/views/device/shared/algorithm-labels'
 import { $t } from '@/locales'
 import { deviceNative, type Device } from '@/service/api/device-native'
 import { templateNative, type DeviceAccessTemplate } from '@/service/api/template-native'
@@ -222,7 +221,7 @@ watch(
         <n-tab-pane :name="tabKeys.dataProces" :tab="$t('common.dataProces')" display-directive="show:lazy">
           <NativeTemplateDataProcessing :id="configId" @change="getTemplate" />
         </n-tab-pane>
-        <n-tab-pane :name="tabKeys.algorithms" :tab="algorithmText().title">
+        <n-tab-pane :name="tabKeys.algorithms" :tab="$t('route.resource-hub_algorithms')">
           <AlgorithmPanel :id="configId" :key="configId" scope="template" />
         </n-tab-pane>
         <n-tab-pane :name="tabKeys.automate" :tab="$t('custom.device_details.automate')">

@@ -4,7 +4,6 @@ import { computed, defineAsyncComponent, getCurrentInstance, markRaw, nextTick, 
 import { useRoute } from 'vue-router'
 import { useLoading } from '@sa/hooks'
 import { useWebSocket } from '@vueuse/core'
-import { algorithmText } from '@/views/device/shared/algorithm-labels'
 import { $t } from '@/locales'
 import { deviceNative, type Device, type UpdateDevice } from '@/service/api/device-native'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
@@ -117,7 +116,7 @@ const baseComponents: TabComponent[] = [
   },
   {
     key: 'algorithms',
-    name: () => algorithmText().title,
+    name: () => $t('route.resource-hub_algorithms'),
     component: markRaw(Algorithms),
     refreshKey: 0
   },
