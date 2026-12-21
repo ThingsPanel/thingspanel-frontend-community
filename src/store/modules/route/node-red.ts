@@ -55,7 +55,7 @@ export async function confirmNodeRedInstall(
   install: () => Promise<NodeRedStatus | null>,
   read: () => Promise<NodeRedStatus | null>,
   current: () => boolean,
-  pause = () => new Promise<void>(resolve => setTimeout(resolve, 5000))
+  pause = () => new Promise<void>(resolve => setTimeout(resolve, 15000))
 ) {
   for (let attempt = 0; attempt <= 60; attempt++) {
     if (attempt) await pause()
