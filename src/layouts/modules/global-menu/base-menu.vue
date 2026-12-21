@@ -72,7 +72,7 @@ function updateExpandedKeys() {
 function handleClickMenu(key: RouteKey) {
   emit('select', key)
   // const { query } = routeStore.getSelectedMenuMetaByKey(key) || {};
-  routerPushByKey(key)
+  if (!routeStore.handleNodeRed(key)) routerPushByKey(key)
 }
 
 const renderMenuLabel = op => {

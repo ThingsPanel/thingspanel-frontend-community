@@ -2,8 +2,11 @@ import { hubMenus } from '@/router/resource-hub'
 import { computed, ref } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
 import { defineStore } from 'pinia'
-import { useBoolean } from '@sa/hooks'
+import SvgIcon from '@/components/custom/svg-icon.vue'
+import { useBoolean, useSvgIconRender } from '@sa/hooks'
 import type { CustomRoute, ElegantConstRoute, LastLevelRouteKey, RouteKey, RouteMap } from '@elegant-router/types'
+import { request } from '@/service/request'
+import { applicationMenus, canLaunch, safeEditorUrl, editorLink, type NodeRedStatus } from './node-red'
 import { router } from '@/router'
 import { SetupStoreId } from '@/enum'
 import { ROOT_ROUTE, createRoutes, getAuthVueRoutes } from '@/router/routes'
@@ -51,18 +54,68 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   }
 
   /** Global menus */
-  const menus = ref<App.Global.Menu[]>([])
+  const routeMenus = ref<App.Global.Menu[]>([])
+  const nodeRed = ref<NodeRedStatus>()
+  const managingNodeRed = ref(false)
+  const updatingNodeRed = ref(false)
+  const { SvgIconVNode } = useSvgIconRender(SvgIcon)
+  const editorIcon = SvgIconVNode({ localIcon: 'nodered', fontSize: 20 })
+  const menus = computed(() => applicationMenus(routeMenus.value, nodeRed.value, editorIcon))
+  let generation = 0
+
+  async function syncNodeRed(enabled?: boolean | 'install' | 'upgrade' | 'uninstall') {
+    if (updatingNodeRed.value) return
+    const current = ++generation
+    updatingNodeRed.value = true
+    const path = '/applications/node-red'
+    try {
+      const { data, error } =
+        typeof enabled === 'string'
+          ? await request.post<NodeRedStatus>(path + '/' + enabled, enabled === 'uninstall' ? { keepData: true } : {}, {
+              timeout: 180000
+            })
+          : enabled === undefined
+            ? await request.get<NodeRedStatus>(path)
+            : await request.put<NodeRedStatus>(path, { enabled }, { timeout: 180000 })
+      if (generation === current && !error && data) {
+        nodeRed.value = data
+        if (!data.canManage) managingNodeRed.value = false
+        return data
+      }
+    } finally {
+      if (generation === current) updatingNodeRed.value = false
+    }
+  }
+
+  async function nodeRedSession() {
+    if (!canLaunch(nodeRed.value)) return ''
+    if (!nodeRed.value?.managed) return editorLink(await syncNodeRed())
+    const current = generation
+    const { data, error } = await request.post<{ editorUrl: string }>('/applications/node-red/session', {})
+    return generation === current && !error && data ? safeEditorUrl(data.editorUrl, window.location.origin) : ''
+  }
+
+  function handleNodeRed(key: string) {
+    if (key === 'resource-hub_node-red') {
+      managingNodeRed.value = Boolean(nodeRed.value?.canManage)
+      void syncNodeRed()
+    } else if (key === 'automation_node-red') {
+      if (!canLaunch(nodeRed.value)) return true
+      void router.push('/automation/node-red')
+    } else return false
+    return true
+  }
 
   /** Get global menus */
   function getGlobalMenus(routes: ElegantConstRoute[]) {
-    menus.value = updateLocaleOfGlobalMenus(
+    routeMenus.value = updateLocaleOfGlobalMenus(
       hubMenus(getGlobalMenusByAuthRoutes(routes), authStore.userInfo.authority === 'SYS_ADMIN')
     )
   }
 
   /** Update global menus by locale */
   function updateGlobalMenusByLocale() {
-    menus.value = updateLocaleOfGlobalMenus(menus.value)
+    routeMenus.value = updateLocaleOfGlobalMenus(routeMenus.value)
   }
 
   /** Cache routes */
@@ -134,6 +187,7 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   async function resetStore() {
     const routeStore = useRouteStore()
 
+    generation++
     routeStore.$reset()
 
     resetVueRoutes()
@@ -155,6 +209,17 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     }
 
     if (success) {
+      if (router.hasRoute('automation')) {
+        addRemoveRouteFn(
+          router.addRoute('automation', {
+            name: 'automation_node-red',
+            path: '/automation/node-red',
+            component: () => import('@/components/NodeRedEditor.vue'),
+            meta: { title: 'Node-RED', localIcon: 'nodered', i18nKey: undefined, contentPadding: false }
+          })
+        )
+      }
+      void syncNodeRed()
       tabStore.initHomeTab()
     }
 
@@ -290,6 +355,13 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
   return {
     resetStore,
     routeHome,
+    routeMenus,
+    nodeRed,
+    managingNodeRed,
+    updatingNodeRed,
+    syncNodeRed,
+    handleNodeRed,
+    nodeRedSession,
     menus,
     updateGlobalMenusByLocale,
     cacheRoutes,

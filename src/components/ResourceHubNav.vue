@@ -7,6 +7,7 @@ import { NButton, NInput, NIcon, useThemeVars } from 'naive-ui'
 import { pluginQuery } from '@/views/apply/plugin/hub-query'
 import HubViewSwitch from './HubViewSwitch.vue'
 import './resource-hub.scss'
+import { useRouteStore } from '@/store/modules/route'
 import { hubPages } from '@/router/resource-hub'
 
 const props = defineProps<{ keyword: string; addLabel?: string; hideSearch?: boolean }>()
@@ -39,6 +40,7 @@ watch(
 )
 onBeforeUnmount(cancel)
 const theme = useThemeVars()
+const routes = useRouteStore()
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
@@ -78,6 +80,13 @@ function go(name: string, localView = true) {
           <NIcon><AddOutline /></NIcon>
         </template>
         {{ addLabel }}
+      </NButton>
+      <NButton
+        v-if="routes.nodeRed?.canManage"
+        :class="{ 'ml-auto': !addLabel }"
+        @click="routes.handleNodeRed('resource-hub_node-red')"
+      >
+        {{ zh ? '管理 Node-RED' : 'Manage Node-RED' }}
       </NButton>
       <HubViewSwitch
         :grid="route.query.view === 'grid'"
