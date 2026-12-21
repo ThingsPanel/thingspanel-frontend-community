@@ -5,6 +5,23 @@ export function buildHomeAssistantMarketUrl(
   marketAddress: string | undefined,
   platformOrigin: string,
   platformBasePath: string
+) {
+  return marketLink(HOME_ASSISTANT_PATH, marketAddress, platformOrigin, platformBasePath)
+}
+
+export function buildNodeRedMarketUrl(
+  marketAddress: string | undefined,
+  platformOrigin: string,
+  platformBasePath: string
+) {
+  return marketLink('/marketplace/plugins/integration/node-red', marketAddress, platformOrigin, platformBasePath)
+}
+
+function marketLink(
+  detailPath: string,
+  marketAddress: string | undefined,
+  platformOrigin: string,
+  platformBasePath: string
 ): string | null {
   try {
     const platform = new URL(platformOrigin)
@@ -19,7 +36,7 @@ export function buildHomeAssistantMarketUrl(
     const market = new URL(marketAddress || 'https://r.thingspanel.cn')
     if (!['http:', 'https:'].includes(market.protocol) || market.username || market.password) return null
     const marketBasePath = market.pathname.replace(/\/+$/, '')
-    market.pathname = `${marketBasePath}${HOME_ASSISTANT_PATH}`
+    market.pathname = `${marketBasePath}${detailPath}`
     market.search = new URLSearchParams({ platform_origin: platform.toString() }).toString()
     market.hash = ''
     return market.toString()
