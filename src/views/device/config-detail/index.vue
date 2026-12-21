@@ -165,15 +165,12 @@ watch(
         <NButton type="primary" :disabled="!template" @click="editTemplate">{{ $t('common.edit') }}</NButton>
       </template>
 
-      <NAlert type="warning" :show-icon="false" class="mb-4">
-        关联设备、物模型、协议配置、数据处理、扩展信息、设备设置、自动化与告警已接原生链路；其中协议配置、数据处理、设备设置的运行验收仍在进行。
-      </NAlert>
       <NAlert v-if="templateError" type="error" :show-icon="false" class="mb-4">
         {{ templateError }}
       </NAlert>
       <NSpin :show="templateLoading">
         <div v-if="template" class="mb-4 flex items-center gap-6">
-          <span>{{ $t('generate.deviceAccessType') }}：{{ deviceKindLabel(template.configuration.deviceKind) }}</span>
+          <span>{{ $t('generate.device-access-type') }}：{{ deviceKindLabel(template.configuration.deviceKind) }}</span>
           <span>
             物模型：
             <template v-if="template.configuration.model">
