@@ -30,7 +30,26 @@ const labels = computed(() =>
     style="width: min(480px, 94vw)"
     :title="zh ? '本地管理' : 'Local management'"
   >
-    <div v-if="state && routes.nodeRed?.canManage">
+    <p v-if="routes.nodeRedInstall === 'installing'" role="status">
+      {{
+        zh
+          ? '正在安装 Node-RED，首次加载镜像可能需要几分钟。系统会自动检查安装状态。'
+          : 'Installing Node-RED. Loading the image may take several minutes. Status updates automatically.'
+      }}
+    </p>
+    <div v-else-if="routes.nodeRedInstall === 'unknown'" role="status">
+      <p class="mb-4">
+        {{
+          zh
+            ? '暂时无法确认安装结果，请刷新状态后再操作。'
+            : 'Installation could not be confirmed. Refresh the status before continuing.'
+        }}
+      </p>
+      <NButton :loading="routes.updatingNodeRed" @click="routes.syncNodeRed()">
+        {{ zh ? '刷新状态' : 'Refresh status' }}
+      </NButton>
+    </div>
+    <div v-else-if="state && routes.nodeRed?.canManage">
       <strong>Node-RED · {{ labels[state] }}</strong>
       <span v-if="routes.nodeRed.version" class="ml-2">v{{ routes.nodeRed.version }}</span>
       <a v-if="detail" :href="detail" class="ml-3 text-primary" target="_blank" rel="noopener noreferrer">
