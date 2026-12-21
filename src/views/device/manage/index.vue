@@ -2,7 +2,6 @@
 import { computed, h, onBeforeMount, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import axios from 'axios'
 import type { DrawerPlacement, StepsProps } from 'naive-ui'
 import { NAlert, NIcon, NTag, NButton, NEllipsis, useMessage } from 'naive-ui'
 import _ from 'lodash'
@@ -15,7 +14,7 @@ import {
   deviceDictProtocolServiceSecondLevel,
   putDeviceActive
 } from '@/service/api/device'
-import { deviceNative } from '@/service/api/device-native'
+import { deviceNative, DeviceNativeError } from '@/service/api/device-native'
 import { deviceListRow, connectivityLabel, alarmLabel, absentTelemetryLabel } from '@/service/api/device-list-rows'
 import { formatDateTime } from '@/utils/common/datetime'
 import { deviceGroupNative } from '@/service/api/device-group-native'
@@ -487,16 +486,21 @@ const loadGroupOptions = async () => {
 
 const loadDeviceGroupCounts = async () => {
   try {
-    const statistics = await deviceNative.statistics({})
+    const statistics = await deviceNative.statistics({}).catch(async error => {
+      if (!(error instanceof DeviceNativeError) || error.status !== 404) throw error
+
+      // Older backends expose totals through the paginated list only.
+      const [all, ungrouped] = await Promise.all([
+        deviceNative.list({ page: 1, pageSize: 1 }),
+        deviceNative.list({ page: 1, pageSize: 1, groupScope: 'ungrouped' })
+      ])
+      return { total: all.total, ungrouped: ungrouped.total }
+    })
     allDeviceCount.value = statistics.total
     ungroupedDeviceCount.value = statistics.ungrouped
     groupStatsError.value = ''
   } catch (error) {
-    // The statistics endpoint was added after the community backend API. Keep the
-    // counters optional so older deployments can still use device management.
-    if (!axios.isAxiosError(error) || error.response?.status !== 404) {
-      console.error('加载设备分组统计失败:', error)
-    }
+    console.error('加载设备分组统计失败:', error)
     allDeviceCount.value = null
     ungroupedDeviceCount.value = null
     groupStatsError.value = error instanceof Error ? error.message : '设备统计读取失败'
