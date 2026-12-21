@@ -15,6 +15,7 @@
   "route.about": "About",
   "route.hubBrowse": "Browse available resources",
   "route.resource-hub": "Resource Hub",
+  "route.resource-hub_algorithms": "Algorithms",
   "route.resource-hub_dashboard": "Dashboard Templates",
   "route.resource-hub_device": "Device Templates",
   "route.function": "System Function",

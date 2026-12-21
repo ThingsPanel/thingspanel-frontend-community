@@ -84,6 +84,7 @@ export const views: Record<LastLevelRouteKey, RouteComponent | (() => Promise<Ro
   plugin_print: () => import("@/views/plugin/print/index.vue"),
   plugin_swiper: () => import("@/views/plugin/swiper/index.vue"),
   plugin_video: () => import("@/views/plugin/video/index.vue"),
+  "resource-hub_algorithms": () => import("@/views/resource-hub/algorithms/index.vue"),
   "resource-hub_dashboard": () => import("@/views/resource-hub/dashboard/index.vue"),
   "resource-hub_device": () => import("@/views/resource-hub/device/index.vue"),
   "rule-engine": () => import("@/views/rule-engine/index.vue"),

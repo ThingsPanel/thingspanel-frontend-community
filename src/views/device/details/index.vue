@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent, getCurrentInstance, markRaw, nextTick, 
 import { useRoute } from 'vue-router'
 import { useLoading } from '@sa/hooks'
 import { useWebSocket } from '@vueuse/core'
+import { algorithmText } from '@/views/device/shared/algorithm-labels'
 import { $t } from '@/locales'
 import { deviceNative, type Device, type UpdateDevice } from '@/service/api/device-native'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
@@ -38,6 +39,7 @@ const Stats = defineAsyncComponent(() => import('@/views/device/details/modules/
 const EventReport = defineAsyncComponent(() => import('@/views/device/details/modules/event-report.vue'))
 const CommandDelivery = defineAsyncComponent(() => import('@/views/device/details/modules/command-delivery.vue'))
 const ExpectMessage = defineAsyncComponent(() => import('@/views/device/details/modules/expect-message.vue'))
+const Algorithms = defineAsyncComponent(() => import('@/views/device/shared/algorithm-panel.vue'))
 const Automate = defineAsyncComponent(() => import('@/views/device/details/modules/automate.vue'))
 const GiveAnAlarm = defineAsyncComponent(() => import('@/views/device/details/modules/give-an-alarm.vue'))
 const DeviceStatusHistory = defineAsyncComponent(() => import('@/views/device/details/modules/device-status.vue'))
@@ -114,6 +116,12 @@ const baseComponents: TabComponent[] = [
     refreshKey: 0
   },
   {
+    key: 'algorithms',
+    name: () => algorithmText().title,
+    component: markRaw(Algorithms),
+    refreshKey: 0
+  },
+  {
     key: 'automate',
     name: () => $t('custom.device_details.automate'),
     component: markRaw(Automate),
@@ -151,7 +159,9 @@ let pendingDeviceUpdate: { etag: string; id: string; key: string; payloadJSON: s
 
 function requestedTabKey() {
   const requested = String(route.query.tab ?? '')
-  return requested === 'join' || requested === 'automate' || requested === 'give-an-alarm' ? requested : ''
+  return requested === 'algorithms' || requested === 'join' || requested === 'automate' || requested === 'give-an-alarm'
+    ? requested
+    : ''
 }
 
 function getPreferredTabKey() {
@@ -663,7 +673,11 @@ const isEmbeddedHost = computed(() => {
               <component
                 :is="component.component"
                 :id="getDeviceId()"
-                :key="component.key === 'telemetry' ? `${component.refreshKey}:${getDeviceId()}` : component.refreshKey"
+                :key="
+                  ['telemetry', 'algorithms'].includes(component.key)
+                    ? `${component.refreshKey}:${getDeviceId()}`
+                    : component.refreshKey
+                "
                 :online="device_is_online"
                 :device-data="deviceData"
                 :device-config-id="deviceData?.device_config_id || ''"
