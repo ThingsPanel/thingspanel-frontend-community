@@ -881,6 +881,16 @@ export const generatedRoutes: GeneratedRoute[] = [
     },
     children: [
       {
+        name: 'resource-hub_algorithms',
+        path: '/resource-hub/algorithms',
+        component: 'view.resource-hub_algorithms',
+        meta: {
+          title: 'resource-hub_algorithms',
+          i18nKey: 'route.resource-hub_algorithms',
+          hideInMenu: true
+        }
+      },
+      {
         name: 'resource-hub_dashboard',
         path: '/resource-hub/dashboard-template',
         component: 'view.resource-hub_dashboard',

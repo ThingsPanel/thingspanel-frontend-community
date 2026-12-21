@@ -37,6 +37,7 @@ const ROUTE_DISPLAY_PATH_MAP: Record<string, string> = {
   device_config: DEVICE_ROUTE_PATHS.device_config,
   device_template: DEVICE_ROUTE_PATHS.device_template,
   device_integration: DEVICE_ROUTE_PATHS.device_integration,
+  'resource-hub_algorithms': '/resource-hub/algorithms',
   'resource-hub_device': '/resource-hub/device-template',
   'resource-hub_dashboard': '/resource-hub/dashboard-template'
 }

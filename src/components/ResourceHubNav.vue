@@ -92,7 +92,7 @@ function go(name: string, localView = true) {
           :key="page"
           type="button"
           :aria-pressed="route.name === page"
-          @click="route.name !== page && go(page)"
+          @click="route.name !== page && go(page, page !== 'resource-hub_algorithms')"
         >
           {{ t('route.' + page) }}
         </button>
@@ -112,7 +112,15 @@ function go(name: string, localView = true) {
           {{ zh ? '本地' : 'Local' }}
         </button>
         <button type="button" :aria-pressed="!local" @click="go(String(route.name), false)">
-          {{ zh ? '可安装' : 'Available' }}
+          {{
+            route.name === 'resource-hub_algorithms'
+              ? zh
+                ? '全部算法'
+                : 'All algorithms'
+              : zh
+                ? '可安装'
+                : 'Available'
+          }}
         </button>
       </div>
       <div v-if="$slots.access" class="hub-filter">

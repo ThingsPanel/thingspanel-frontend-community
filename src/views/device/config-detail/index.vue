@@ -8,6 +8,7 @@ import { useRouterPush } from '@/hooks/common/router'
 import { $t } from '@/locales'
 import { deviceNative, type Device } from '@/service/api/device-native'
 import { templateNative, type DeviceAccessTemplate } from '@/service/api/template-native'
+import AlgorithmPanel from '@/views/device/shared/algorithm-panel.vue'
 import AlarmInfo from './modules/alarm-info.vue'
 import Automate from './modules/automate.vue'
 import NativeTemplateDataProcessing from './modules/native-template-data-processing.vue'
@@ -35,6 +36,7 @@ const tabKeys = {
   thingModel: 'thingModel',
   protocolConfig: 'protocolConfig',
   dataProces: 'dataProces',
+  algorithms: 'algorithms',
   automate: 'automate',
   alarm: 'alarm',
   extensionInfo: 'extensionInfo',
@@ -42,7 +44,9 @@ const tabKeys = {
 }
 function requestedTabKey() {
   const requested = String(route.query.tab ?? '')
-  return requested === tabKeys.automate || requested === tabKeys.alarm ? requested : ''
+  return requested === tabKeys.algorithms || requested === tabKeys.automate || requested === tabKeys.alarm
+    ? requested
+    : ''
 }
 const activeName = ref(requestedTabKey() || tabKeys.associatedDevices)
 
@@ -216,6 +220,9 @@ watch(
         </n-tab-pane>
         <n-tab-pane :name="tabKeys.dataProces" :tab="$t('common.dataProces')" display-directive="show:lazy">
           <NativeTemplateDataProcessing :id="configId" @change="getTemplate" />
+        </n-tab-pane>
+        <n-tab-pane :name="tabKeys.algorithms" :tab="$t('route.resource-hub_algorithms')">
+          <AlgorithmPanel :id="configId" :key="configId" scope="template" />
         </n-tab-pane>
         <n-tab-pane :name="tabKeys.automate" :tab="$t('custom.device_details.automate')">
           <Automate :config_id="configId" />

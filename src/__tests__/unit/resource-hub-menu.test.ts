@@ -25,6 +25,7 @@ it('provides a plugin-only user with a working resource hub entry', async () => 
   await router.push('/resource-hub')
   expect(router.currentRoute.value.fullPath).toBe('/resource-hub/plugins')
   expect(router.hasRoute('resource-hub_device')).toBe(false)
+  expect(router.hasRoute('resource-hub_algorithms')).toBe(false)
 })
 
 it('prefers the authorized local device page regardless of menu order', async () => {

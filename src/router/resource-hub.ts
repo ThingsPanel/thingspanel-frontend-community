@@ -1,6 +1,11 @@
 import type { RouteRecordRaw } from 'vue-router'
 
-export const hubPages = ['resource-hub_device', 'resource-hub_dashboard', 'apply_plugin'] as const
+export const hubPages = [
+  'resource-hub_device',
+  'resource-hub_dashboard',
+  'apply_plugin',
+  'resource-hub_algorithms'
+] as const
 
 // Keep the original route tree and its role checks. Only project it differently in the sidebar.
 export function hubMenus(menus: App.Global.Menu[], platformAdmin = false) {
@@ -39,6 +44,18 @@ export function hubMenus(menus: App.Global.Menu[], platformAdmin = false) {
 export function configureHub(records: RouteRecordRaw[]) {
   const all = records.flatMap(record => [record, ...(record.children || [])])
   const has = (name: string) => all.some(record => record.name === name)
+  // Existing installations supply only the device template permission in the dynamic menu.
+  const parent = records.find(record => record.name === 'resource-hub')
+  if (parent?.children && has('resource-hub_device') && !has('resource-hub_algorithms')) {
+    const algorithms: RouteRecordRaw = {
+      name: 'resource-hub_algorithms',
+      path: '/resource-hub/algorithms',
+      component: () => import('@/views/resource-hub/algorithms/index.vue'),
+      meta: { title: 'resource-hub_algorithms', i18nKey: 'route.resource-hub_algorithms' }
+    }
+    parent.children.push(algorithms)
+    all.push(algorithms)
+  }
   const pages = hubPages.filter(has)
   if (!pages.length) return records
   for (const record of all) {

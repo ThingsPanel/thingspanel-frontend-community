@@ -109,6 +109,7 @@ declare module "@elegant-router/types" {
     "plugin_swiper": "/plugin/swiper";
     "plugin_video": "/plugin/video";
     "resource-hub": "/resource-hub";
+    "resource-hub_algorithms": "/resource-hub/algorithms";
     "resource-hub_dashboard": "/resource-hub/dashboard-template";
     "resource-hub_device": "/resource-hub/device-template";
     "rule-engine": "/rule-engine";
@@ -274,6 +275,7 @@ declare module "@elegant-router/types" {
     | "plugin_print"
     | "plugin_swiper"
     | "plugin_video"
+    | "resource-hub_algorithms"
     | "resource-hub_dashboard"
     | "resource-hub_device"
     | "rule-engine"

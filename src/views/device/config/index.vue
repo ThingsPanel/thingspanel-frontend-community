@@ -119,7 +119,10 @@ const handleAddNew = () => {
 
 // Open the native template detail; editing remains a separate explicit action.
 const openTemplateEditor = (id: string) => {
-  routerPushByKey('device_config-detail', { query: { id } })
+  const algorithm = route.query.algorithm
+  routerPushByKey('device_config-detail', {
+    query: typeof algorithm === 'string' && algorithm ? { id, tab: 'algorithms', algorithm } : { id }
+  })
 }
 
 // 设备类型映射

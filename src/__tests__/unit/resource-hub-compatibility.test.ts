@@ -4,6 +4,8 @@ import { views } from '@/router/elegant/imports'
 import { getAuthVueRoutes } from '@/router/routes'
 import { adapterOfFetchUserRouterList } from '@/service/api/management.adapter'
 
+vi.mock('@/views/resource-hub/algorithms/index.vue', () => ({ default: { render: () => null } }))
+
 vi.mock('@/router/elegant/imports', () => ({
   layouts: { base: { render: () => null } },
   views: {
@@ -87,4 +89,12 @@ it('keeps local device management limited to users with the original permission'
   const router = makeRouter(false)
   await router.push('/resource-hub')
   expect(router.currentRoute.value.fullPath).toBe('/resource-hub/device-template')
+})
+
+it('opens an algorithm detail from the public catalog without a separate menu migration', async () => {
+  const router = makeRouter(false)
+  await router.push('/resource-hub/algorithms?tab=resources&algorithm=trend')
+  expect(router.currentRoute.value.name).toBe('resource-hub_algorithms')
+  expect(router.currentRoute.value.query.algorithm).toBe('trend')
+  expect(router.currentRoute.value.meta.activeMenu).toBe('resource-hub')
 })
