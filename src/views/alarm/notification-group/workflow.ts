@@ -9,10 +9,6 @@ export function isNotificationGroupEditable(state: GroupView['migrationState']) 
   return state === 'native'
 }
 
-export function canEnableNotificationGroup(state: GroupView['migrationState']) {
-  return state === 'native'
-}
-
 export function supportsNotificationMemberTarget(channel: Channel) {
   return channel === 'email' || channel === 'sms' || channel === 'voice'
 }

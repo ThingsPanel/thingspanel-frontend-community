@@ -179,6 +179,7 @@ export interface GroupBinding {
 }
 
 export interface GroupCreate {
+  expectedRouteVersion?: number
   name: string
   enabled: boolean
   bindings: GroupBinding[]
@@ -188,7 +189,7 @@ export interface GroupUpdate extends GroupCreate {
   expectedVersion: number
 }
 
-export interface GroupView extends GroupCreate {
+export interface GroupView extends Omit<GroupCreate, 'expectedRouteVersion'> {
   id: string
   revision: number
   version: number

@@ -6,38 +6,43 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationClientError } from '@/service/api/notification-v2'
 import NotificationGroups from '@/views/alarm/notification-group/NotificationGroups.vue'
 
-const { api, getUserListMock, getPublishStatusMock, publishNativeGroupMock, authState } = vi.hoisted(() => ({
-  api: {
-    listGroups: vi.fn(),
-    listInstances: vi.fn(),
-    listCatalog: vi.fn(),
-    listPlugins: vi.fn(),
-    getGroup: vi.fn(),
-    createGroup: vi.fn(),
-    updateGroup: vi.fn(),
-    testInstance: vi.fn(),
-    createIdempotencyKey: vi.fn(() => 'fixture-idempotency-key')
-  },
-  getUserListMock: vi.fn(),
-  getPublishStatusMock: vi.fn(),
-  publishNativeGroupMock: vi.fn(),
-  authState: {
-    token: 'fixture-session',
-    userInfo: {
-      id: 'fixture-user',
-      userId: 'fixture-user',
-      tenant_id: 'fixture-tenant',
-      authority: 'TENANT_ADMIN',
-      roles: ['TENANT_ADMIN']
+const { api, getDefault, putDefault, getUserListMock, getPublishStatusMock, publishNativeGroupMock, authState } =
+  vi.hoisted(() => ({
+    api: {
+      listGroups: vi.fn(),
+      listInstances: vi.fn(),
+      listCatalog: vi.fn(),
+      listPlugins: vi.fn(),
+      getGroup: vi.fn(),
+      createGroup: vi.fn(),
+      updateGroup: vi.fn(),
+      testInstance: vi.fn(),
+      createIdempotencyKey: vi.fn(() => 'fixture-idempotency-key')
+    },
+    getDefault: vi.fn(),
+    putDefault: vi.fn(),
+    getUserListMock: vi.fn(),
+    getPublishStatusMock: vi.fn(),
+    publishNativeGroupMock: vi.fn(),
+    authState: {
+      token: 'fixture-session',
+      userInfo: {
+        id: 'fixture-user',
+        userId: 'fixture-user',
+        tenant_id: 'fixture-tenant',
+        authority: 'TENANT_ADMIN',
+        roles: ['TENANT_ADMIN']
+      }
     }
-  }
-}))
+  }))
 
 vi.mock('@/service/api/notification-v2', async importOriginal => {
   const original = await importOriginal<typeof import('@/service/api/notification-v2')>()
   return { ...original, notificationV2: api }
 })
 vi.mock('@/service/api/notification', () => ({
+  getNotificationDefaultPolicy: getDefault,
+  putNotificationDefaultPolicy: putDefault,
   getUserList: getUserListMock,
   getNativeNotificationGroupPublishStatus: getPublishStatusMock,
   publishNativeNotificationGroup: publishNativeGroupMock
@@ -51,6 +56,24 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en-us' } }) }))
 vi.mock('naive-ui', async () => {
   const { defineComponent: define, h: createElement } = await import('vue')
   return {
+    NTag: define({
+      setup(_, { slots }) {
+        return () => createElement('span', slots.default?.())
+      }
+    }),
+    NSwitch: define({
+      name: 'NSwitch',
+      props: ['value', 'disabled'],
+      emits: ['updateValue'],
+      setup(props, { emit }) {
+        return () =>
+          createElement('button', {
+            role: 'switch',
+            disabled: props.disabled,
+            onClick: () => emit('updateValue', !props.value)
+          })
+      }
+    }),
     NButton: define({
       name: 'NButton',
       props: ['disabled', 'loading'],
@@ -203,7 +226,6 @@ const stubs = {
   NAlert: SlotStub,
   NRadioGroup: SlotStub,
   NRadio: SlotStub,
-  NSwitch: SlotStub,
   NInputNumber: SlotStub,
   NDatePicker: SlotStub,
   NPagination: SlotStub
@@ -217,8 +239,8 @@ function installTsxShim() {
       props: Parameters<typeof h>[1],
       ...children: unknown[]
     ) =>
-      type === Fragment
-        ? h(Fragment, props, children.flat(Infinity) as never)
+      type === Fragment || typeof type === 'string'
+        ? h(type as string, props, children.flat(Infinity) as never)
         : h(type as Parameters<typeof h>[0], props, () => children)
   }
 }
@@ -239,6 +261,8 @@ describe('notification group page failure and conflict flow', () => {
     getUserListMock.mockReset()
     getPublishStatusMock.mockReset().mockResolvedValue({ published: false, routeVersion: 0 })
     publishNativeGroupMock.mockReset()
+    getDefault.mockReset().mockResolvedValue({ data: { version: 1, selected: null, availablePolicies: [] } })
+    putDefault.mockReset()
     authState.token = 'fixture-session'
     authState.userInfo.tenant_id = 'fixture-tenant'
     installTsxShim()
@@ -255,61 +279,153 @@ describe('notification group page failure and conflict flow', () => {
     wrapper.unmount()
   })
 
-  it.each([true, false, 'slow-refresh'])('saves once and reports publication outcome (%s)', async outcome => {
-    const succeeds = outcome !== false
-    const group = {
-      id: 'publish-group',
-      name: 'Alarm policy',
-      enabled: true,
-      revision: 2,
-      version: 2,
-      migrationState: 'native',
-      bindings: [
-        {
-          bindingId: 'binding-1',
-          instanceId: 'email-1',
-          recipientSource: { kind: 'literal', recipient: { kind: 'email', address: 'test@example.test' } },
-          contentBinding: { kind: 'text', title: 'Alarm', text: 'Device alarm' }
-        }
-      ]
-    }
-    api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
-    api.getGroup.mockResolvedValue({ data: group })
-    api.updateGroup.mockResolvedValue({ data: group })
-    const published = { published: true, routeVersion: 1, effectiveGroupRevision: 2, ready: true }
-    publishNativeGroupMock.mockImplementation(async () => {
-      if (!succeeds) throw new Error('network unavailable')
-      if (outcome === 'slow-refresh') getPublishStatusMock.mockImplementation(() => new Promise(() => {}))
-      else getPublishStatusMock.mockResolvedValue(published)
-      return published
-    })
-    const wrapper = mount(NotificationGroups, { global: { stubs } })
-    await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find(button => button.text() === 'Edit')!
-      .trigger('click')
-    await flushPromises()
-    await wrapper
-      .findAll('button')
-      .find(button => button.text() === 'Save and publish')!
-      .trigger('click')
-    await flushPromises()
-    expect(api.updateGroup).toHaveBeenCalledTimes(1)
-    expect(publishNativeGroupMock).toHaveBeenCalledTimes(1)
-    expect(api.testInstance).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain(
-      succeeds ? 'Policy saved and published.' : 'Saved. Publication is unconfirmed; refresh to check.'
-    )
-    if (!succeeds) {
+  it.each(['published', 'stopped', 'unpublished'])(
+    'saves once with the observed publication state (%s)',
+    async status => {
+      const group = {
+        id: 'publish-group',
+        name: 'Alarm policy',
+        enabled: true,
+        revision: 2,
+        version: 2,
+        migrationState: 'native',
+        bindings: [
+          {
+            bindingId: 'binding-1',
+            instanceId: 'email-1',
+            recipientSource: { kind: 'literal', recipient: { kind: 'email', address: 'test@example.test' } },
+            contentBinding: { kind: 'text', title: 'Alarm', text: 'Device alarm' }
+          }
+        ]
+      }
+      api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
+      api.getGroup.mockResolvedValue({ data: group })
+      api.updateGroup.mockResolvedValue({ data: group })
+      getPublishStatusMock.mockResolvedValue({
+        status,
+        published: status === 'published',
+        routeVersion: 7,
+        effectiveGroupRevision: 2,
+        ready: true
+      })
+      const wrapper = mount(NotificationGroups, { global: { stubs } })
+      await flushPromises()
       await wrapper
         .findAll('button')
-        .find(button => button.text() === 'Result unconfirmed; retry the same request')!
+        .find(button => button.text() === 'Edit')!
+        .trigger('click')
+      await flushPromises()
+      await wrapper
+        .findAll('button')
+        .find(button => button.text() === 'Save')!
         .trigger('click')
       await flushPromises()
       expect(api.updateGroup).toHaveBeenCalledTimes(1)
-      expect(publishNativeGroupMock.mock.calls[1]).toEqual(publishNativeGroupMock.mock.calls[0])
+      expect(api.updateGroup.mock.calls[0][1]).toMatchObject({
+        expectedVersion: 2,
+        expectedRouteVersion: 7,
+        enabled: status !== 'stopped'
+      })
+      expect(publishNativeGroupMock).not.toHaveBeenCalled()
+      expect(api.testInstance).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Policy saved.')
+      wrapper.unmount()
     }
+  )
+
+  it('sets, reads back and clears only a ready alarm-compatible default', async () => {
+    const row = {
+      id: 'alarm',
+      name: 'Alarm',
+      revision: 1,
+      version: 1,
+      enabled: true,
+      migrationState: 'native',
+      bindings: []
+    }
+    const direct = { ...row, id: 'direct', name: 'Direct' }
+    const unavailable = { ...row, id: 'blocked', name: 'Warehouse' }
+    api.listGroups.mockResolvedValue({ data: { items: [row, direct, unavailable], total: 3 } })
+    const availablePolicies = [row, direct, unavailable].map(r => ({
+      nativeGroupId: r.id,
+      eventType: r.id === 'direct' ? 'direct' : 'alarm',
+      ready: r !== unavailable,
+      published: true,
+      effectiveGroupRevision: 1,
+      routeVersion: 1
+    }))
+    getPublishStatusMock.mockImplementation(async id => availablePolicies.find(p => p.nativeGroupId === id))
+    getDefault
+      .mockResolvedValueOnce({ data: { version: 3, selected: null, availablePolicies } })
+      .mockResolvedValueOnce({ data: { version: 4, selected: availablePolicies[0], availablePolicies } })
+      .mockResolvedValue({ data: { version: 5, selected: null, availablePolicies } })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    await flushPromises()
+    const buttons = (label: string) => wrapper.findAll('button').filter(b => b.text() === label)
+    expect(buttons('Set as default')).toHaveLength(1)
+    expect(wrapper.text()).toContain('Unavailable')
+    expect(wrapper.get('a[href="/notification-center/channels"]').text()).toBe('Check channels')
+    await buttons('Set as default')[0].trigger('click')
+    await flushPromises()
+    expect(putDefault.mock.calls[0][0]).toEqual({ nativeGroupId: 'alarm', expectedVersion: 3 })
+    expect(buttons('Clear default')).toHaveLength(1)
+    await buttons('Clear default')[0].trigger('click')
+    await flushPromises()
+    expect(putDefault.mock.calls[1][0]).toEqual({ nativeGroupId: '', expectedVersion: 4 })
+    expect(buttons('Clear default')).toHaveLength(0)
+    expect(api.testInstance).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('keeps the unavailable default visible and never retries a conflicting change', async () => {
+    getDefault.mockResolvedValue({
+      data: { version: 4, selected: { nativeGroupId: 'gone', ready: false }, availablePolicies: [] }
+    })
+    putDefault.mockRejectedValue({ status: 409 })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('The default is unavailable')
+    await wrapper
+      .findAll('button')
+      .find(b => b.text() === 'Clear default')!
+      .trigger('click')
+    await flushPromises()
+    expect(putDefault).toHaveBeenCalledTimes(1)
+    expect(getDefault).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('Policy changed')
+    expect(wrapper.text()).not.toContain('Retry same request')
+    wrapper.unmount()
+  })
+
+  it('enables an inactive configuration with the expected configuration and publication versions', async () => {
+    const row = {
+      id: 'inactive',
+      name: 'Mail',
+      version: 4,
+      revision: 4,
+      migrationState: 'native',
+      enabled: false,
+      bindings: [
+        {
+          bindingId: 'a',
+          instanceId: 'email-1',
+          recipientSource: { kind: 'literal' },
+          contentBinding: { kind: 'text' }
+        }
+      ]
+    }
+    api.listGroups.mockResolvedValue({ data: { items: [row], total: 1 } })
+    getPublishStatusMock.mockResolvedValue({ published: false, status: 'stopped', routeVersion: 2 })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    await flushPromises()
+    await wrapper.get('[role=switch]').trigger('click')
+    await flushPromises()
+    expect(api.updateGroup).toHaveBeenCalledWith(
+      'inactive',
+      { name: 'Mail', bindings: row.bindings, enabled: true, expectedVersion: 4, expectedRouteVersion: 2 },
+      expect.any(String)
+    )
+    expect(publishNativeGroupMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -343,7 +459,7 @@ describe('notification group page failure and conflict flow', () => {
     expect(member.props('value')).toEqual(['one', 'two'])
     await wrapper
       .findAll('button')
-      .find(button => button.text() === 'Save group')!
+      .find(button => button.text() === 'Save')!
       .trigger('click')
     await flushPromises()
     expect(api.updateGroup.mock.calls[0][1].bindings).toEqual(group.bindings)
@@ -412,14 +528,14 @@ describe('notification group page failure and conflict flow', () => {
     expect(wrapper.text()).not.toContain('Locale')
     const code = wrapper.findAll('input').find(i => i.element.value === 'SMS_1234')!
     await code.setValue('SMS_REJECT')
-    await clickButton('Save group')
+    await clickButton('Save')
     await flushPromises()
     expect(api.updateGroup).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Choose an approved template code')
     await code.setValue('SMS_1234')
     expect(wrapper.text()).not.toContain('Choose an approved template code')
     expect(wrapper.text()).not.toContain('Fix the policy configuration errors.')
-    await clickButton('Save group')
+    await clickButton('Save')
     await flushPromises()
     expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({
       ...group.bindings[0].contentBinding,
@@ -502,14 +618,14 @@ describe('notification group page failure and conflict flow', () => {
     expect(wrapper.text()).toContain('Locale')
     const code = wrapper.findAll('input').find(i => i.element.value === 'SMS_1234')!
     await code.setValue('SMS_REJECT')
-    await clickButton('Save group')
+    await clickButton('Save')
     await flushPromises()
     expect(api.updateGroup).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Choose an approved template code')
     await code.setValue('SMS_1234')
     expect(wrapper.text()).not.toContain('Choose an approved template code')
     expect(wrapper.text()).not.toContain('Fix the policy configuration errors.')
-    await clickButton('Save group')
+    await clickButton('Save')
     await flushPromises()
     expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({
       ...group.bindings[0].contentBinding,
@@ -591,7 +707,7 @@ describe('notification group page failure and conflict flow', () => {
       expect(wrapper.text()).not.toContain('appDevice')
       await wrapper
         .findAll('button')
-        .find(button => button.text() === 'Save group')!
+        .find(button => button.text() === 'Save')!
         .trigger('click')
       await flushPromises()
       expect(api.updateGroup).toHaveBeenCalledTimes(1)
@@ -652,7 +768,7 @@ describe('notification group page failure and conflict flow', () => {
       .trigger('click')
     await wrapper
       .findAll('button')
-      .find(button => button.text() === 'Save group')!
+      .find(button => button.text() === 'Save')!
       .trigger('click')
     await flushPromises()
     expect(api.updateGroup).toHaveBeenCalled()
@@ -785,7 +901,7 @@ describe('notification group page failure and conflict flow', () => {
     expect(wrapper.text()).toContain('This member contact is unsupported.')
     await wrapper
       .findAll('button')
-      .find(button => button.text() === 'Save group')!
+      .find(button => button.text() === 'Save')!
       .trigger('click')
     await flushPromises()
     expect(api.updateGroup).not.toHaveBeenCalled()
@@ -816,7 +932,7 @@ describe('notification group page failure and conflict flow', () => {
     getPublishStatusMock.mockResolvedValue({ published, effectiveGroupRevision: published ? 1 : 0, routeVersion: 2 })
     const wrapper = mount(NotificationGroups, { global: { stubs } })
     await flushPromises()
-    for (const label of ['Edit', 'Remove', 'Save group']) {
+    for (const label of ['Edit', 'Remove', 'Save']) {
       await wrapper
         .findAll('button')
         .find(button => button.text() === label)!
@@ -828,7 +944,7 @@ describe('notification group page failure and conflict flow', () => {
     else
       expect(api.updateGroup).toHaveBeenCalledWith(
         group.id,
-        { name: group.name, enabled: false, bindings: [], expectedVersion: 4 },
+        { name: group.name, enabled: false, bindings: [], expectedVersion: 4, expectedRouteVersion: 2 },
         expect.any(String)
       )
   })
@@ -863,14 +979,12 @@ describe('notification group page failure and conflict flow', () => {
     await wrapper.find('input').setValue('Renamed group')
     await wrapper
       .findAll('button')
-      .find(button => button.text() === 'Save group')!
+      .find(button => button.text() === 'Save')!
       .trigger('click')
     await flushPromises()
 
     expect(api.updateGroup).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain(
-      'Another administrator changed this group. Refresh and review before saving again.'
-    )
+    expect(wrapper.text()).toContain('Policy changed or unavailable. Refresh and review before saving again.')
     expect(wrapper.findAll('button').some(button => button.text() === 'Refresh this group and review again')).toBe(true)
     expect(api.testInstance).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -881,7 +995,14 @@ describe('notification group page failure and conflict flow', () => {
       id: 'group-native-1',
       name: 'Enabled native group',
       enabled: true,
-      bindings: [],
+      bindings: [
+        {
+          bindingId: 'a',
+          instanceId: 'email-1',
+          recipientSource: { kind: 'literal' },
+          contentBinding: { kind: 'text' }
+        }
+      ],
       revision: 3,
       version: 5,
       migrationState: 'native' as const
@@ -895,28 +1016,24 @@ describe('notification group page failure and conflict flow', () => {
       routeVersion: 1,
       name: group.name
     })
-    getPublishStatusMock
-      .mockResolvedValueOnce({ published: false, routeVersion: 0 })
-      .mockResolvedValueOnce({ published: false, routeVersion: 0 })
-      .mockResolvedValue({
-        published: true,
-        nativeGroupId: group.id,
-        legacyGroupId: 'legacy-alias-1',
-        groupRevision: group.revision,
-        effectiveGroupRevision: group.revision,
-        routeVersion: 1,
-        name: group.name
-      })
+    getPublishStatusMock.mockResolvedValueOnce({ published: false, routeVersion: 0 }).mockResolvedValue({
+      published: true,
+      nativeGroupId: group.id,
+      legacyGroupId: 'legacy-alias-1',
+      groupRevision: group.revision,
+      effectiveGroupRevision: group.revision,
+      routeVersion: 1,
+      name: group.name
+    })
     const wrapper = mount(NotificationGroups, { global: { stubs } })
     await flushPromises()
 
-    const publishButton = () =>
-      wrapper.findAll('button').find(button => /enable policy|same request/i.test(button.text()))!
+    const publishButton = () => wrapper.findAll('button').find(button => /publish|same request/i.test(button.text()))!
     await publishButton().trigger('click')
     await flushPromises()
 
     expect(publishNativeGroupMock).toHaveBeenCalledTimes(1)
-    expect(publishButton().text()).toContain('Result unconfirmed; retry the same request')
+    expect(publishButton().text()).toContain('Retry same request')
     const firstCall = publishNativeGroupMock.mock.calls[0]
 
     await publishButton().trigger('click')
@@ -937,7 +1054,7 @@ describe('notification group page failure and conflict flow', () => {
     wrapper.unmount()
   })
 
-  it('shows the draft separately from the active route', async () => {
+  it('shows pending changes without internal revision numbers', async () => {
     const group = {
       id: 'draft',
       name: 'Draft policy',
@@ -950,7 +1067,8 @@ describe('notification group page failure and conflict flow', () => {
     getPublishStatusMock.mockResolvedValue({ published: true, effectiveGroupRevision: 2, routeVersion: 1 })
     const wrapper = mount(NotificationGroups, { global: { stubs } })
     await flushPromises()
-    expect(wrapper.text()).toContain('Draft v3 · Active v2')
+    expect(wrapper.text()).toContain('Changes pending')
+    expect(wrapper.text()).not.toMatch(/v[23]/)
     expect(publishNativeGroupMock).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -990,16 +1108,13 @@ describe('notification group page failure and conflict flow', () => {
       name: group.name
     }
     api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
-    getPublishStatusMock
-      .mockResolvedValueOnce(publishedStatus)
-      .mockResolvedValueOnce(publishedStatus)
-      .mockResolvedValue(stoppedStatus)
+    getPublishStatusMock.mockResolvedValueOnce(publishedStatus).mockResolvedValue(stoppedStatus)
     publishNativeGroupMock
       .mockRejectedValueOnce(new Error('connection closed before response'))
       .mockResolvedValueOnce(stoppedStatus)
     const wrapper = mount(NotificationGroups, { global: { stubs } })
     await flushPromises()
-    const stopButton = () => wrapper.findAll('button').find(button => button.text() === 'Disable policy')!
+    const stopButton = () => wrapper.get('[role=switch]')
     await stopButton().trigger('click')
     await flushPromises()
 
@@ -1009,17 +1124,15 @@ describe('notification group page failure and conflict flow', () => {
       { operation: 'unpublish', nativeGroupId: group.id, expectedRouteVersion: 3 },
       'fixture-idempotency-key'
     ])
-    expect(wrapper.text()).toContain('Result unconfirmed; retry the same request')
+    expect(wrapper.text()).toContain('Retry same request')
 
-    expect(wrapper.text()).toContain('Draft v6 · Active None')
-    const retryButton = wrapper
-      .findAll('button')
-      .find(button => button.text() === 'Result unconfirmed; retry the same request')!
+    expect(wrapper.text()).not.toContain('Draft v')
+    const retryButton = wrapper.findAll('button').find(button => button.text() === 'Retry same request')!
     await retryButton.trigger('click')
     await flushPromises()
     expect(publishNativeGroupMock).toHaveBeenCalledTimes(2)
     expect(publishNativeGroupMock.mock.calls[1]).toEqual(firstCall)
-    expect(wrapper.findAll('button').some(button => button.text() === 'Stop using for community alerts')).toBe(false)
+    expect(wrapper.text()).toContain('Disabled')
     wrapper.unmount()
   })
 
@@ -1062,7 +1175,7 @@ describe('notification group page failure and conflict flow', () => {
     await wrapper.find('input').setValue('Updated group')
     await wrapper
       .findAll('button')
-      .find(button => button.text() === 'Save group')!
+      .find(button => button.text() === 'Save')!
       .trigger('click')
     await flushPromises()
 

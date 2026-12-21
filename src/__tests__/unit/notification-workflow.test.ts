@@ -20,7 +20,6 @@ import {
   getLegacyHistoryStatus
 } from '@/views/alarm/notification-record/workflow'
 import {
-  canEnableNotificationGroup,
   cloneNotificationGroupBindings,
   isNotificationGroupEditable,
   isNotificationMemberContactSupported,
@@ -117,9 +116,7 @@ describe('notification workflow status mapping', () => {
 
   it('allows edits and enabling only for native groups', () => {
     expect(isNotificationGroupEditable('native')).toBe(true)
-    expect(canEnableNotificationGroup('native')).toBe(true)
     expect(isNotificationGroupEditable('binding_upgrade_required')).toBe(false)
-    expect(canEnableNotificationGroup('binding_upgrade_required')).toBe(false)
   })
 
   it('allows only backend-resolvable member contact fields', () => {

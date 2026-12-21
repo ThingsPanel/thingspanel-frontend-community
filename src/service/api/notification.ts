@@ -30,8 +30,17 @@ export const getNotificationDefaultPolicy = async (signal?: AbortSignal) => ({
   error: null
 })
 
-export const putNotificationDefaultPolicy = async (body: NotificationDefaultPolicyUpdate, signal?: AbortSignal) => ({
-  data: await notificationRequest<NotificationDefaultPolicyView>(defaultPath, { method: 'PUT', body, signal }),
+export const putNotificationDefaultPolicy = async (
+  body: NotificationDefaultPolicyUpdate,
+  signal?: AbortSignal,
+  idempotencyKey?: string
+) => ({
+  data: await notificationRequest<NotificationDefaultPolicyView>(defaultPath, {
+    method: 'PUT',
+    body,
+    signal,
+    idempotencyKey
+  }),
   error: null
 })
 

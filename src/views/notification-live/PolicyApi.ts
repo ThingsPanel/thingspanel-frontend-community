@@ -26,15 +26,15 @@ export function mode(p: Policy, listSummary = false) {
     (!listSummary && !p.bindings.length)
   )
     return 'locked'
-  let legacy = true
+  let references = false
   for (const b of p.bindings) {
     const r = b?.recipientSource?.kind,
       c = b?.contentBinding?.kind
     if (!['literal', 'member', 'recipientGroup'].includes(r) || !['template', 'text', 'templateVersion'].includes(c))
       return 'locked'
-    if (r === 'recipientGroup' || c === 'templateVersion') legacy = false
+    if (r === 'recipientGroup' || c === 'templateVersion') references = true
   }
-  return legacy ? 'legacy' : 'references'
+  return references ? 'references' : 'standard'
 }
 export function requestPolicy<T>(
   suffix: string,
@@ -42,7 +42,12 @@ export function requestPolicy<T>(
 ) {
   return notificationRequest<T>('/api/v2/notification-groups' + suffix, options)
 }
-export function draftBody(name: string, enabled: boolean, bindings: Item[], version?: number) {
+export function policyBody(
+  name: string,
+  state: { enabled: boolean; expectedRouteVersion: number },
+  bindings: Item[],
+  version?: number
+) {
   if (
     !name.trim() ||
     !bindings.length ||
@@ -53,6 +58,6 @@ export function draftBody(name: string, enabled: boolean, bindings: Item[], vers
         (b.contentBinding.kind === 'templateVersion' && !b.contentBinding.templateVersionId)
     )
   )
-    throw Error('请填写策略名称并补全每条发送项')
-  return { name: name.trim(), enabled, bindings, ...(version === undefined ? {} : { expectedVersion: version }) }
+    throw Error('请填写方案名称并补全每条发送项')
+  return { name: name.trim(), ...state, bindings, ...(version === undefined ? {} : { expectedVersion: version }) }
 }
