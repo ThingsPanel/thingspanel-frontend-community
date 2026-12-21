@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { AddOutline, RefreshOutline } from '@vicons/ionicons5'
 import {
   NAlert,
   NButton,
@@ -7,11 +8,14 @@ import {
   NDrawer,
   NDrawerContent,
   NEmpty,
+  NIcon,
   NInput,
   NPagination,
   NPopconfirm,
   NSelect,
   NSpace,
+  NSpin,
+  NTable,
   NTag,
   useMessage
 } from 'naive-ui'
@@ -220,7 +224,7 @@ async function write(action: 'save' | 'publish' | 'archive', row: Draft) {
       action === 'save'
         ? '草稿已保存，发布后可供选择。'
         : action === 'publish'
-          ? '已发布 v' + (row.revision + 1) + '，已有策略不变。'
+          ? '模板已发布，已有方案仍使用原版本。'
           : '已归档，历史版本保留。'
     )
     if (action === 'save') filter.value = null
@@ -255,8 +259,8 @@ onMounted(() => load())
 </script>
 <template>
   <div class="template-catalog">
-    <NCard :bordered="false" title="消息模板">
-      <NSpace justify="space-between">
+    <NCard class="catalog">
+      <div class="catalog-toolbar">
         <NSelect
           v-model:value="filter"
           clearable
@@ -265,50 +269,72 @@ onMounted(() => load())
           :options="channels"
           @update:value="load(1)"
         />
-        <NSpace>
-          <NButton :loading="loading" @click="load()">刷新</NButton>
-          <NButton v-if="canManage" type="primary" @click="edit()">新建模板</NButton>
-        </NSpace>
-      </NSpace>
-      <NAlert v-if="error" type="error">{{ error }}</NAlert>
-      <NEmpty v-else-if="!loading && !rows.length" description="暂无匹配的模板" />
-      <template v-else>
-        <div v-for="row in rows" :key="row.id" class="row">
-          <div class="copy">
-            <strong>{{ row.name }}</strong>
-            <p>
-              {{ row.channel === 'email' ? '邮件' : '短信文本' }} ·
-              {{ row.eventType === 'alarm' ? '告警' : '直接通知' }} ·
-              {{ row.revision ? '已发布 v' + row.revision : '尚未发布' }}
-            </p>
-            <NTag v-if="row.state !== 'published'" size="small">
-              {{ row.state === 'archived' ? '已归档' : '草稿' }}
-            </NTag>
-          </div>
-          <NSpace>
-            <NButton v-if="row.revision" size="small" @click="readVersions(row)">历史版本</NButton>
-            <template v-if="canManage && row.state !== 'archived'">
-              <NButton size="small" :disabled="busy" @click="edit(row)">编辑</NButton>
-              <NPopconfirm v-if="row.state === 'draft'" @positive-click="write('publish', row)">
-                发布为 v{{ row.revision + 1 }}？已有策略仍使用原版本。
-                <template #trigger><NButton size="small" type="primary" :disabled="busy">发布</NButton></template>
-              </NPopconfirm>
-              <NPopconfirm @positive-click="write('archive', row)">
-                归档后不能再编辑或发布，历史版本仍可查看。
-                <template #trigger><NButton size="small" :disabled="busy">归档</NButton></template>
-              </NPopconfirm>
-            </template>
-          </NSpace>
+        <div class="catalog-actions">
+          <NButton :loading="loading" @click="load()">
+            <template #icon><NIcon :component="RefreshOutline" /></template>
+            刷新
+          </NButton>
+          <NButton v-if="canManage" type="primary" @click="edit()">
+            <template #icon><NIcon :component="AddOutline" /></template>
+            新建模板
+          </NButton>
         </div>
+      </div>
+      <NAlert v-if="error" type="error">{{ error }}</NAlert>
+      <NSpin v-else :show="loading">
+        <NTable v-if="rows.length" class="catalog-table" :single-line="true">
+          <thead>
+            <tr>
+              <th>模板名称</th>
+              <th>通知渠道</th>
+              <th>适用事件</th>
+              <th>状态</th>
+              <th style="width: 254px">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in rows" :key="row.id">
+              <td class="name">{{ row.name }}</td>
+              <td data-label="通知渠道">{{ row.channel === 'email' ? '邮件' : '短信文本' }}</td>
+              <td data-label="适用事件">{{ row.eventType === 'alarm' ? '告警' : '直接通知' }}</td>
+              <td data-label="状态">
+                <NTag v-if="row.state === 'archived'" size="small" :bordered="false">已归档</NTag>
+                <NTag v-else-if="row.state === 'published'" size="small" :bordered="false" type="success">已发布</NTag>
+                <NTag v-else size="small" :bordered="false" type="warning">
+                  {{ row.revision ? '修改待发布' : '草稿' }}
+                </NTag>
+              </td>
+              <td>
+                <NSpace align="center">
+                  <template v-if="canManage && row.state !== 'archived'">
+                    <NButton text type="primary" :disabled="busy" @click="edit(row)">编辑</NButton>
+                    <NPopconfirm v-if="row.state === 'draft'" @positive-click="write('publish', row)">
+                      确认发布此模板？已有方案仍使用原版本。
+                      <template #trigger><NButton text type="primary" :disabled="busy">发布</NButton></template>
+                    </NPopconfirm>
+                  </template>
+                  <NButton v-if="row.revision" text type="primary" @click="readVersions(row)">历史版本</NButton>
+                  <NPopconfirm v-if="canManage && row.state !== 'archived'" @positive-click="write('archive', row)">
+                    归档后不能再编辑或发布，历史版本仍可查看。
+                    <template #trigger><NButton text :disabled="busy">归档</NButton></template>
+                  </NPopconfirm>
+                  <span v-if="!row.revision && (!canManage || row.state === 'archived')">—</span>
+                </NSpace>
+              </td>
+            </tr>
+          </tbody>
+        </NTable>
+        <NEmpty v-else-if="!loading" class="catalog-empty" :description="filter ? '该渠道暂无模板' : '暂无消息模板'" />
         <NPagination
           v-if="total > 20"
+          class="mt-12px justify-end"
           :page="page"
           :item-count="total"
           :page-size="20"
           :page-slot="5"
           @update:page="load"
         />
-      </template>
+      </NSpin>
     </NCard>
     <NDrawer v-model:show="open" width="min(560px, 100vw)" :mask-closable="false" :close-on-esc="!busy">
       <NDrawerContent :title="draft.id ? '编辑草稿' : '新建模板'" :closable="!busy">
@@ -393,17 +419,8 @@ onMounted(() => load())
     </NDrawer>
   </div>
 </template>
+<style scoped src="./catalog.css"></style>
 <style scoped>
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 16px 0;
-  border-bottom: 1px solid #8883;
-}
-.copy,
 .sample {
   overflow-wrap: anywhere;
   min-width: 0;

@@ -9,6 +9,7 @@ import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 import { mode as policyMode } from '@/views/notification-live/PolicyApi'
 import { saveState, usePolicyActions } from './usePolicyActions'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { AddOutline, RefreshOutline } from '@vicons/ionicons5'
 import { useI18n } from 'vue-i18n'
 import { NButton, NSpace, NSwitch, NTag } from 'naive-ui'
 import type { DataTableColumns, SelectOption } from 'naive-ui'
@@ -962,7 +963,7 @@ onMounted(loadPage)
   <NCard>
     <div class="flex flex-wrap items-center justify-between gap-12px mb-12px">
       <div>
-        <div class="text-lg font-600">{{ tx('公共通知方案', 'Shared notification policies') }}</div>
+        <div class="text-16px font-600">{{ tx('公共通知方案', 'Shared notification policies') }}</div>
         <div class="mt-4px text-13px text-secondary">
           {{
             tx(
@@ -974,12 +975,14 @@ onMounted(loadPage)
       </div>
       <NSpace align="center">
         <NButton :loading="loading" :disabled="blocked" @click="refreshList">
+          <template #icon><RefreshOutline /></template>
           {{ tx('刷新', 'Refresh') }}
         </NButton>
         <NButton v-if="capabilities.canManage" :disabled="blocked || loading" @click="createFromTemplate">
-          按接收组和模板新建
+          {{ tx('按接收组和模板新建', 'Use group and template') }}
         </NButton>
         <NButton v-if="capabilities.canManage" type="primary" :disabled="blocked || loading" @click="openCreate">
+          <template #icon><AddOutline /></template>
           {{ tx('新建通知方案', 'Create policy') }}
         </NButton>
       </NSpace>
@@ -1029,7 +1032,7 @@ onMounted(loadPage)
       }}
     </NAlert>
     <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="row => row.id" :scroll-x="880" />
-    <div class="mt-12px flex justify-end">
+    <div v-if="total > pageSize || currentPage > 1" class="mt-12px flex justify-end">
       <NPagination v-model:page="currentPage" :page-size="pageSize" :item-count="total" @update:page="loadPage()" />
     </div>
 

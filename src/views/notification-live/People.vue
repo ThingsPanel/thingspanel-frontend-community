@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
+import { AddOutline, InformationCircleOutline, RefreshOutline, SearchOutline } from '@vicons/ionicons5'
 import {
   NAlert,
   NButton,
@@ -7,12 +8,15 @@ import {
   NCheckbox,
   NEmpty,
   NFormItem,
+  NIcon,
   NInput,
   NModal,
   NSelect,
   NSpin,
   NTab,
   NTabs,
+  NTable,
+  NText,
   NTag,
   useMessage
 } from 'naive-ui'
@@ -29,6 +33,11 @@ const allowed = computed(() => {
   return c.canManage && !c.canManageAccounts
 })
 const tab = ref<'member' | 'contact' | 'group'>('member')
+const hints = {
+  member: '平台成员信息只读，如需修改请前往用户管理。',
+  contact: '联系方式已脱敏，修改或停用联系人会影响其所在的接收组。',
+  group: '可达人数按渠道地址去重，仅检查地址，不发送消息。展开不可达项可查看原因。'
+}
 const query = ref('')
 const people = ref<Person[]>([])
 const groups = ref<RecipientGroup[]>([])
@@ -120,10 +129,23 @@ const keyOf = (p: RecipientRef) => p.kind + ':' + p.id
 const index = computed(() => new Map(people.value.map(p => [keyOf(p), p])))
 const display = (p: RecipientRef) => index.value.get(keyOf(p))?.name || '已失效的成员'
 const match = (...values: string[]) => values.join(' ').toLowerCase().includes(query.value.trim().toLowerCase())
+const memberCount = computed(() => people.value.filter(p => p.kind === 'member').length)
+const compactAddress = (value: string) => value?.replace(/\*{5,}/g, '****') || '—'
 const shown = computed(() => people.value.filter(p => p.kind === tab.value && match(p.name, p.email, p.phone)))
 const shownGroups = computed(() => groups.value.filter(g => match(g.name, ...g.members.map(display))))
-const memberships = (p: RecipientRef) =>
-  groups.value.filter(g => g.members.some(m => keyOf(m) === keyOf(p))).map(g => g.name)
+const membershipIndex = computed(() => {
+  const result = new Map<string, string[]>()
+  for (const group of groups.value) {
+    for (const member of group.members) {
+      const key = keyOf(member)
+      const names = result.get(key) ?? []
+      names.push(group.name)
+      result.set(key, names)
+    }
+  }
+  return result
+})
+const memberships = (p: RecipientRef) => membershipIndex.value.get(keyOf(p)) ?? []
 const options = computed(() =>
   people.value.map(p => ({
     label:
@@ -141,7 +163,7 @@ const reason: Record<string, string> = {
   disabled: '已停用',
   member_unavailable: '成员失效',
   invalid_address: '地址无效',
-  missing_address: '缺地址'
+  missing_address: '未填写地址'
 }
 function editPerson(p?: Person) {
   close()
@@ -156,19 +178,19 @@ async function editGroup(g?: RecipientGroup) {
   selected.value = group.value.members.map(keyOf)
   if (!g) return
   const current = group.value
-  references.value = '正在查询引用策略…'
+  references.value = '正在查询引用方案…'
   try {
     const result = await peopleApi.references(g.id)
     if (group.value !== current) return
     references.value = result.total
       ? '涉及 ' +
         result.total +
-        ' 条策略，修改会影响后续通知。' +
+        ' 个方案，修改会影响后续通知。' +
         result.items.map(p => p.name).join('、') +
         (result.total > result.items.length ? ' 等' : '')
-      : '当前没有策略引用此组。'
+      : '当前没有方案引用此组。'
   } catch {
-    if (group.value === current) references.value = '策略引用查询失败，请重新打开核对影响。'
+    if (group.value === current) references.value = '方案引用查询失败，请重新打开核对影响。'
   }
 }
 function keyFor(payload: unknown) {
@@ -231,72 +253,136 @@ async function save() {
 }
 </script>
 <template>
-  <NCard title="接收对象" class="catalog">
+  <NCard class="catalog">
     <NAlert v-if="!allowed" type="warning">仅租户管理员可查看和维护接收对象。</NAlert>
     <template v-else>
-      <NTabs v-model:value="tab">
-        <NTab name="member">平台成员</NTab>
-        <NTab name="contact">外部联系人</NTab>
-        <NTab name="group">接收组</NTab>
-      </NTabs>
-      <div class="bar">
-        <NInput
-          v-model:value="query"
-          clearable
-          :placeholder="tab === 'group' ? '搜索组名或成员' : '搜索姓名或脱敏地址'"
-          style="flex: 1; min-width: 145px"
-        />
-        <NButton :loading="loading" @click="load">刷新</NButton>
-        <NButton
-          v-if="tab !== 'member'"
-          type="primary"
-          :disabled="loading || !!error"
-          @click="tab === 'group' ? editGroup() : editPerson()"
-        >
-          {{ tab === 'group' ? '新建接收组' : '新增联系人' }}
-        </NButton>
+      <div class="catalog-toolbar">
+        <NTabs v-model:value="tab" type="segment" class="people-tabs">
+          <NTab name="member">
+            平台成员
+            <span class="count">{{ memberCount }}</span>
+          </NTab>
+          <NTab name="contact">
+            外部联系人
+            <span class="count">{{ people.length - memberCount }}</span>
+          </NTab>
+          <NTab name="group">
+            接收组
+            <span class="count">{{ groups.length }}</span>
+          </NTab>
+        </NTabs>
+        <div class="catalog-actions" :class="{ 'member-actions': tab === 'member' }">
+          <NInput
+            v-model:value="query"
+            class="search"
+            clearable
+            :placeholder="tab === 'group' ? '搜索组名或成员' : '搜索姓名、邮箱或手机号'"
+            :input-props="{ 'aria-label': tab === 'group' ? '搜索接收组' : '搜索接收人' }"
+          >
+            <template #prefix><NIcon :component="SearchOutline" /></template>
+          </NInput>
+          <NButton :loading="loading" @click="load">
+            <template #icon><NIcon :component="RefreshOutline" /></template>
+            刷新
+          </NButton>
+          <NButton
+            v-if="tab !== 'member'"
+            type="primary"
+            :disabled="loading || !!error"
+            @click="tab === 'group' ? editGroup() : editPerson()"
+          >
+            <template #icon><NIcon :component="AddOutline" /></template>
+            {{ tab === 'group' ? '新建接收组' : '新增联系人' }}
+          </NButton>
+        </div>
       </div>
       <NAlert v-if="error" type="error">{{ error }}</NAlert>
       <NSpin v-else :show="loading">
+        <NText depth="3" class="catalog-note">
+          <NIcon :component="InformationCircleOutline" :size="16" />
+          {{ hints[tab] }}
+        </NText>
         <template v-if="tab === 'group'">
-          <p>可达人数按渠道地址去重。缺地址或停用时，建议先修复再使用。这里只检查地址，不会发送消息。</p>
-          <article v-for="g in shownGroups" :key="g.id">
-            <div>
-              <strong>{{ g.name }}</strong>
-              · v{{ g.version }} · {{ g.members.length }} 人
-              <div>{{ g.members.map(display).join('、') }}</div>
-              <div>邮件可达 {{ g.reachable.email }} · 短信可达 {{ g.reachable.sms }}</div>
-              <div v-for="m in g.missing" :key="keyOf(m) + m.channel" class="warn">
-                {{ m.name || display(m) }} · {{ m.channel === 'email' ? '邮件' : '短信' }} ·
-                {{ reason[m.reason] || '不可达' }}
-              </div>
-            </div>
-            <NButton size="small" @click="editGroup(g)">编辑接收组</NButton>
-          </article>
+          <NTable v-if="shownGroups.length" class="catalog-table" :single-line="true">
+            <thead>
+              <tr>
+                <th>接收组</th>
+                <th>组内成员</th>
+                <th>邮件可达</th>
+                <th>短信可达</th>
+                <th>不可达详情</th>
+                <th class="action-col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="g in shownGroups" :key="g.id">
+                <td class="name">{{ g.name }}</td>
+                <td data-label="组内成员">
+                  <details v-if="g.members.length">
+                    <summary>{{ g.members.length }} 人</summary>
+                    {{ g.members.map(display).join('、') }}
+                  </details>
+                  <NText v-else depth="3">暂无成员</NText>
+                </td>
+                <td data-label="邮件可达">{{ g.reachable.email }} 人</td>
+                <td data-label="短信可达">{{ g.reachable.sms }} 人</td>
+                <td data-label="不可达详情">
+                  <details v-if="g.missing.length">
+                    <summary>
+                      <NText type="warning">{{ g.missing.length }} 项不可达</NText>
+                    </summary>
+                    <div v-for="m in g.missing" :key="keyOf(m) + m.channel">
+                      {{ m.name || display(m) }} · {{ m.channel === 'email' ? '邮件' : '短信' }} ·
+                      {{ reason[m.reason] || '不可达' }}
+                    </div>
+                  </details>
+                  <NText v-else depth="3">无</NText>
+                </td>
+                <td><NButton text type="primary" @click="editGroup(g)">编辑接收组</NButton></td>
+              </tr>
+            </tbody>
+          </NTable>
           <NEmpty
-            v-if="!loading && !shownGroups.length"
+            v-else-if="!loading"
+            class="catalog-empty"
             :description="query ? '没有匹配的组' : '暂无接收组，请先添加接收人再建组'"
           />
         </template>
         <template v-else>
-          <p>
-            {{
-              tab === 'member'
-                ? '平台成员由用户管理维护，在此只读。'
-                : '联系方式仅显示脱敏结果。修改或停用联系人会影响其所在的接收组。'
-            }}
-          </p>
-          <article v-for="p in shown" :key="keyOf(p)">
-            <div>
-              <strong>{{ p.name }}</strong>
-              <NTag size="small" :type="p.enabled ? 'success' : 'default'">{{ p.enabled ? '启用' : '停用' }}</NTag>
-              <div>邮箱 {{ p.email || '未填写' }} · 手机 {{ p.phone || '未填写' }}</div>
-              <div>接收组 {{ memberships(p).join('、') || '未加入' }}</div>
-            </div>
-            <NButton v-if="p.kind === 'contact'" size="small" @click="editPerson(p)">编辑联系人</NButton>
-          </article>
+          <NTable v-if="shown.length" class="catalog-table" :single-line="true">
+            <thead>
+              <tr>
+                <th>姓名</th>
+                <th>邮箱</th>
+                <th>手机号</th>
+                <th>所属接收组</th>
+                <th class="status-col">状态</th>
+                <th v-if="tab === 'contact'" class="action-col">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="p in shown" :key="keyOf(p)">
+                <td class="name">{{ p.name }}</td>
+                <td data-label="邮箱" :title="p.email">{{ compactAddress(p.email) }}</td>
+                <td data-label="手机号" :title="p.phone">{{ compactAddress(p.phone) }}</td>
+                <td data-label="所属接收组">
+                  <span v-if="membershipIndex.has(keyOf(p))">{{ memberships(p).join('、') }}</span>
+                  <NText v-else depth="3">未加入</NText>
+                </td>
+                <td data-label="状态">
+                  <NTag size="small" :bordered="false" :type="p.enabled ? 'success' : 'default'">
+                    {{ p.enabled ? '已启用' : '已停用' }}
+                  </NTag>
+                </td>
+                <td v-if="p.kind === 'contact'">
+                  <NButton text type="primary" @click="editPerson(p)">编辑联系人</NButton>
+                </td>
+              </tr>
+            </tbody>
+          </NTable>
           <NEmpty
-            v-if="!loading && !shown.length"
+            v-else-if="!loading"
+            class="catalog-empty"
             :description="query ? '没有匹配的接收人' : tab === 'member' ? '暂无平台成员' : '暂无外部联系人'"
           />
         </template>
@@ -360,7 +446,7 @@ async function save() {
         />
       </NFormItem>
       <template #footer>
-        <div class="bar">
+        <div class="catalog-actions">
           <NButton :disabled="saving" @click="close">取消</NButton>
           <NButton type="primary" :loading="saving" @click="save">保存</NButton>
         </div>
@@ -368,30 +454,42 @@ async function save() {
     </NModal>
   </NCard>
 </template>
+<style scoped src="./catalog.css"></style>
 <style scoped>
-.bar,
-article {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 12px 0;
+.people-tabs {
+  width: min(370px, 100%);
 }
-article {
-  justify-content: space-between;
-  border-bottom: 1px solid var(--n-border-color);
-  padding-bottom: 12px;
-  overflow-wrap: anywhere;
-  line-height: 1.85;
+.count {
+  margin-left: 6px;
+  font-size: 12px;
+  opacity: 0.8;
 }
-article > div {
-  min-width: 0;
+.search {
+  width: 280px;
+  max-width: 100%;
+}
+summary {
+  cursor: pointer;
+}
+details[open] summary {
+  margin-bottom: 4px;
 }
 .warn {
   color: #b06900;
 }
-.catalog {
-  min-width: 0;
-  overflow: auto;
+@container (max-width: 520px) {
+  .member-actions .search {
+    flex: 1;
+    min-width: 0;
+  }
+  .search {
+    width: 100%;
+  }
+  .people-tabs {
+    width: 100%;
+  }
+  .count {
+    display: none;
+  }
 }
 </style>
