@@ -12,13 +12,19 @@ import { delRegisterService, getServices } from '@/service/api/plugin'
 import { $t } from '@/locales'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/store/modules/auth'
+import { canManageMcp } from '@/service/api/mcp-access'
 import DeviceSettings from './components/DeviceSettings.vue'
 import serviceModal from './components/serviceModal.vue'
 import NotificationAvailablePlugins from '@/views/alarm/notification-group/NotificationAvailablePlugins.vue'
 import NotificationPlugins from './NotificationPlugins.vue'
 import InstallPlugins from './InstallPlugins.vue'
+import McpManagement from '@/views/device/market/McpManagement.vue'
 const router = useRouter()
 const route = useRoute()
+const auth = useAuthStore()
+const isSuperAdmin = computed(() => canManageMcp(auth.userInfo))
+const mcpManagement = computed(() => route.query.tab === 'mcp' && isSuperAdmin.value)
 const filters = computed(() => pluginFilters(route.query))
 function updateFilters(change: Partial<ReturnType<typeof pluginFilters>>) {
   void router.push({ name: 'apply_plugin', query: pluginQuery(route.query, change) })
@@ -40,7 +46,7 @@ const rowKey = (row: { id: string }) => row.id
 const snapshot = route.query.configure ? window.history.state?.pluginList : undefined
 const keyword = ref<string>(snapshot?.keyword ?? '')
 const registration = ref<InstanceType<typeof NotificationPlugins>>()
-const localDevice = computed(() => !available.value && !notification.value && !forwarding.value)
+const localDevice = computed(() => !available.value && !notification.value && !forwarding.value && !mcpManagement.value)
 const canAdd = computed(
   () => localDevice.value || (!available.value && notification.value && capabilities.value.canManagePlugins)
 )
@@ -254,10 +260,19 @@ watch(
         >
           {{ tx('北向转发', 'Northbound forwarding') }}
         </button>
+        <button
+          v-if="isSuperAdmin"
+          type="button"
+          :aria-pressed="mcpManagement"
+          @click="router.push({ name: 'apply_plugin', query: { tab: 'mcp' } })"
+        >
+          {{ tx('MCP 接入', 'MCP access') }}
+        </button>
       </template>
     </ResourceHubNav>
     <div class="p-4">
-      <NCard v-if="available && (forwarding || (notification && !capabilities.canManagePlugins))">
+      <McpManagement v-if="mcpManagement" />
+      <NCard v-else-if="available && (forwarding || (notification && !capabilities.canManagePlugins))">
         <NEmpty
           :description="
             forwarding
