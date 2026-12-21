@@ -15,7 +15,7 @@ import {
   type NotificationInstance
 } from '@/service/api/notification-v2'
 import type * as NotificationV2 from '@/service/api/notification-v2.types'
-import { describeDeliveryStatus, describeIntakeStatus } from './workflow'
+import { recipientReason, describeDeliveryStatus, describeIntakeStatus } from './workflow'
 
 import { listNotificationFailures, type NotificationFailure } from '@/service/api/automation-rules'
 
@@ -675,7 +675,15 @@ onMounted(() => {
             {{ selectedNotification.actionId || tx('逐目标明细', 'Targets') }}
           </RouterLink>
         </div>
-        <NAlert v-if="selectedNotification?.intakeStatus === 'blocked'" type="warning" class="mt-8px">
+        <div v-for="(issue, index) in selectedNotification?.recipientIssues" :key="index" class="text-warning">
+          {{ tx('跳过通知项', 'Skipped binding') }} {{ issue.binding }}
+          <span v-if="issue.member">· {{ tx('成员', 'Member') }} {{ issue.member }}</span>
+          · {{ recipientReason(issue.reason, isZh) }}
+        </div>
+        <NAlert v-if="selectedNotification?.blockedReason === 'no_default'" type="info">
+          {{ tx('未设置默认策略，仅记录告警', 'No default policy. Alarm recorded only.') }}
+        </NAlert>
+        <NAlert v-else-if="selectedNotification?.intakeStatus === 'blocked'" type="warning" class="mt-8px">
           {{
             isZh
               ? describeIntakeStatus(selectedNotification.intakeStatus, selectedNotification.blockedReason).zh

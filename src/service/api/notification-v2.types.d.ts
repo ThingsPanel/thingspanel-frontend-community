@@ -192,20 +192,7 @@ export interface GroupView extends GroupCreate {
   id: string
   revision: number
   version: number
-  migrationState: 'native' | 'legacy_unmigrated' | 'projection_pending'
-  sourceProjections?: SourceGroupProjection[]
-}
-
-export interface SourceGroupProjectionRequest {
-  sourceDeploymentId: string
-  tenantId: string
-  legacyGroupId: string
-  notificationGroupId: string
-  groupRevision: number
-}
-
-export interface SourceGroupProjection extends SourceGroupProjectionRequest {
-  createdAt: string
+  migrationState: 'native' | 'binding_upgrade_required'
 }
 
 export interface Page<T> {
@@ -241,6 +228,7 @@ export interface DeliveryView extends DeliverySummary {
 }
 
 export interface NotificationView {
+  recipientIssues?: Array<{ binding: number; member?: number; reason: string }>
   sourceDeploymentId?: string
   sourceEventId?: string
   actionId?: string
@@ -270,8 +258,9 @@ export interface SourceEventV1 {
   sourceEventId: string
   actionId: string
   tenantId: string
-  notificationGroupId: string
-  groupRevision: number
+  useDefault?: true
+  notificationGroupId?: string
+  groupRevision?: number
   occurredAt: string
   expiresAt: string
   payload: {

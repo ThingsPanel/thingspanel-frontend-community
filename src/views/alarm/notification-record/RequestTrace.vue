@@ -2,7 +2,7 @@
 import { ref, watch, onUnmounted } from 'vue'
 import { notificationV2, registerNotificationSessionCleanup } from '@/service/api/notification-v2'
 import type { NotificationView, DeliveryView } from '@/service/api/notification-v2.types'
-import { describeDeliveryStatus } from './workflow'
+import { describeDeliveryStatus, recipientReason } from './workflow'
 const props = defineProps<{
   id?: string
   deploymentId?: string
@@ -111,7 +111,13 @@ watch(
         策略 {{ item.policyId || '未知' }} · 版本 {{ item.policyRevision || '未知' }} · 动作
         {{ item.actionId || '未知' }}
       </div>
-      <NAlert v-if="item.intakeStatus === 'blocked'" type="warning">
+      <div v-for="(issue, index) in item.recipientIssues" :key="index" class="text-warning">
+        跳过第 {{ issue.binding }} 项
+        <span v-if="issue.member">的第 {{ issue.member }} 位成员</span>
+        · {{ recipientReason(issue.reason) }}
+      </div>
+      <NAlert v-if="item.blockedReason === 'no_default'" type="info">未设置默认策略，仅记录告警</NAlert>
+      <NAlert v-else-if="item.intakeStatus === 'blocked'" type="warning">
         计划阻塞，未发送 · {{ item.blockedReason }}
         <RouterLink to="/alarm/notification-group">检查通知策略</RouterLink>
       </NAlert>

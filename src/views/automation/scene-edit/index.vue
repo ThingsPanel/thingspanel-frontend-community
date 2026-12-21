@@ -121,7 +121,6 @@ const actionChange = (actionGroupItem: any, actionGroupIndex: any, data: any) =>
   actionGroupItem.actionInstructList = []
   actionGroupItem.action_type = null
   actionGroupItem.action_target = null
-  actionGroupItem.notification_revision = undefined
   actionGroupItem.action_value = null
   if (data === '1') {
     // eslint-disable-next-line array-callback-return
@@ -877,7 +876,6 @@ onMounted(() => {
               <NotificationActionFields
                 v-if="actionGroupItem.actionType === 'notify'"
                 v-model:policy="actionGroupItem.action_target"
-                v-model:revision="actionGroupItem.notification_revision"
                 v-model:content="actionGroupItem.action_value"
                 :path="`actions[${actionGroupIndex}].action_target`"
               />

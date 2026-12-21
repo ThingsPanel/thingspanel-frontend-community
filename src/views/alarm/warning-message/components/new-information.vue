@@ -15,10 +15,8 @@ import { onMounted } from 'vue'
 import type { Ref } from 'vue'
 import type { DataTableColumns, PaginationProps } from 'naive-ui'
 import { NButton, NEmpty, NPopconfirm, useMessage } from 'naive-ui'
-import { getNotificationGroupList } from '@/service/api/notification'
 import { delInfo, editInfo, warningMessageList } from '@/service/api/alarm-api'
 import { $t } from '@/locales'
-import { createLogger } from '@/utils/logger'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import type { ModalType } from './pop-up.vue'
 import popUp from './pop-up.vue'
@@ -35,7 +33,6 @@ onMounted(async () => {
     nativeRules.value = false
   }
 })
-const logger = createLogger('Information')
 const rowKey = (row: DeviceManagement.DeviceData) => row.id
 const { bool: visible, setTrue: openModal } = useBoolean()
 const modalType = ref<ModalType>('add')
@@ -59,7 +56,7 @@ function newEdit() {
 }
 
 /** 表格案例处理事件 */
-const editData = ref<Api.Alarm.NotificationGroupList | null>(null)
+const editData = ref<ColumnsData | null>(null)
 
 function handleEditPwd(row, type) {
   // type:edit编辑，enable停用启用
@@ -140,16 +137,6 @@ async function list() {
   }
 }
 
-/** 获取通知组 */
-const getTableData = async () => {
-  const prams = {
-    page: 100,
-    page_size: 100
-  }
-  const res = await getNotificationGroupList(prams)
-  logger.info(res)
-}
-getTableData()
 const columns: Ref<DataTableColumns<ColumnsData>> = ref([
   {
     key: 'name',

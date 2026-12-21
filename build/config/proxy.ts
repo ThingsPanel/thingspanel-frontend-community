@@ -133,6 +133,21 @@ export function createViteProxy(env: Env.ImportMeta) {
     proxy['/notification-core'] = {
       target: target.origin,
       changeOrigin: true,
+      // Only browser-facing v2 endpoints belong on this proxy.
+      bypass(req) {
+        try {
+          const path = decodeURIComponent((req.url ?? '').split('?')[0])
+          const { pathname } = new URL(path, target.origin)
+          if (
+            !/^\/notification-core\/api\/v2\/(notification-|platform\/notification-tenants\/)/.test(pathname) ||
+            pathname.startsWith('/notification-core/api/v2/notification-ingress')
+          ) {
+            return false
+          }
+        } catch {
+          return false
+        }
+      },
       rewrite: path => path.replace(/^\/notification-core/, '')
     }
   }

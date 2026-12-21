@@ -17,8 +17,6 @@ import type { NotificationDefaultPolicySummary } from '@/service/api/notificatio
 import { useAuthStore } from '@/store/modules/auth'
 import { useNaiveForm } from '@/hooks/common/form'
 import { $t } from '@/locales'
-import { createLogger } from '@/utils/logger'
-const logger = createLogger('PopUp')
 // interface ColumnsData {
 //   [key: string]: any;
 // }
@@ -91,11 +89,12 @@ const policyOptions = computed(() => {
           ),
       value: ''
     },
+    { label: tx('仅记录告警', 'Record only'), value: 'record-only' },
     ...state.availablePolicies
       .filter(policy => policy.ready && policy.eventType !== 'direct')
       .map(policy => ({
         label: policy.name,
-        value: policy.aliasGroupId
+        value: policy.nativeGroupId
       }))
   ]
   const currentId = formData.value.notification_group_id
@@ -116,7 +115,7 @@ function usePublished(policy: NotificationDefaultPolicySummary) {
     ...state.availablePolicies.filter(item => item.nativeGroupId !== policy.nativeGroupId),
     policy
   ]
-  updateNotificationGroupId(policy.aliasGroupId)
+  updateNotificationGroupId(policy.nativeGroupId)
 }
 function updateNotificationGroupId(value: string | null) {
   formData.value.notification_group_id = value ?? ''
@@ -316,7 +315,9 @@ const add = async () => {
     alarm_level: formData.value.alarm_level,
     alarm_repeat_time: Number(formData.value.alarm_repeat_time),
     alarm_keep_time: Number(formData.value.alarm_keep_time),
-    notification_group_id: formData.value.notification_group_id,
+    notification_group_id:
+      formData.value.notification_group_id === 'record-only' ? '' : formData.value.notification_group_id,
+    notification_use_default: formData.value.notification_group_id === '',
     enabled: 'Y',
     description: formData.value.description
   }
@@ -339,7 +340,9 @@ async function editInfoText() {
     alarm_level: formData.value.alarm_level,
     alarm_repeat_time: Number(formData.value.alarm_repeat_time),
     alarm_keep_time: Number(formData.value.alarm_keep_time),
-    notification_group_id: formData.value.notification_group_id,
+    notification_group_id:
+      formData.value.notification_group_id === 'record-only' ? '' : formData.value.notification_group_id,
+    notification_use_default: formData.value.notification_group_id === '',
     enabled: 'Y',
     description: formData.value.description
   }
@@ -355,6 +358,10 @@ async function editInfoText() {
 
 function handleReset(e) {
   e.preventDefault()
+  if (formData.value.notification_group_id === 'needs-selection') {
+    message.error(tx('请重新选择通知策略或仅记录告警', 'Choose a policy or record only'))
+    return
+  }
   formRef.value?.validate(errors => {
     if (!errors) {
       if (props.type === 'add') {
@@ -368,12 +375,16 @@ function handleReset(e) {
 
 watch(
   props,
-  newValue => {
-    logger.info(newValue)
+  () => {
     if (props.type === 'edit') {
       formData.value = {
         ...props.editData,
-        notification_group_id: String(props.editData?.notification_group_id ?? '')
+        notification_group_id: props.editData?.notification_needs_selection
+          ? 'needs-selection'
+          : String(
+              props.editData?.notification_group_id ||
+                (props.editData?.notification_use_default === false ? 'record-only' : '')
+            )
       }
       formData.value.alarm_keep_time = String(formData.value.alarm_keep_time)
       formData.value.alarm_repeat_time = String(formData.value.alarm_repeat_time)
@@ -444,8 +455,8 @@ watch(
           <div class="mt-4px text-12px text-gray-500">
             {{
               tx(
-                '选择具体策略后优先使用该策略；选择“使用租户默认策略”时，如果没有可用默认策略，告警仍会记录但不会发送通知。保存规则不会发送通知。',
-                'An explicit policy takes priority. “Use tenant default policy” records the alert without sending when no usable default is set. Saving this rule does not send a notification.'
+                '按告警发生时的发布版本发送。未设置默认策略时仅记录告警。指定策略停用后不会改投其他策略。',
+                'Alerts use the version published at the time of the event. A missing default records the alert only. A stopped policy never falls back to another policy.'
               )
             }}
           </div>

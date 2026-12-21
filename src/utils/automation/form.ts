@@ -47,7 +47,6 @@ export interface FormStep {
   wait: string
   alarm_policy_id: string
   notification_policy_id: string
-  notification_revision?: number
   continue_on_failure: boolean
   condition: FormGroup
   then: FormStep[]
@@ -183,7 +182,6 @@ function stepToForm(step: Step): FormStep {
     wait: step.wait ?? '',
     alarm_policy_id: step.alarm_policy_id ?? '',
     notification_policy_id: step.notification_policy_id ?? '',
-    notification_revision: step.notification_revision,
     continue_on_failure: Boolean(step.continue_on_failure),
     condition: groupToForm(step.condition),
     then: (step.then ?? []).map(stepToForm),
@@ -210,7 +208,6 @@ function stepToWire(step: FormStep): Step {
       break
     case 'notify':
       out.notification_policy_id = step.notification_policy_id.trim()
-      if (step.notification_revision) out.notification_revision = step.notification_revision
       if (step.value) out.value = step.value
       break
     case 'activate_scene':

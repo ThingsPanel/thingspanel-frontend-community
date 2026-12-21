@@ -19,7 +19,11 @@ vi.mock('@/service/api/automation-rules', () => ({
   ackAlarm: vi.fn(),
   setRuleEnabled: vi.fn()
 }))
-vi.mock('@/service/api/notification', () => ({ getNotificationGroupList: vi.fn() }))
+vi.mock('@/service/api/notification', () => ({
+  getNotificationDefaultPolicy: vi.fn(async () => ({
+    data: { availablePolicies: [{ nativeGroupId: 'group-a', name: '邮件通知' }] }
+  }))
+}))
 
 describe('alarm notification selection', () => {
   beforeEach(() => {
@@ -38,10 +42,11 @@ describe('alarm notification selection', () => {
     const { data } = await warningMessageList({})
     expect(data.list.map((row: { notification_group_name: string }) => row.notification_group_name)).toEqual([
       '跟随租户默认策略',
-      '指定通知策略 · v3',
+      '邮件通知',
       '仅记录告警'
     ])
-    expect(data.list[1].notification_group_id).toBe('')
+    expect(data.list[1].notification_group_id).toBe('group-a')
+    expect(data.list[2].notification_use_default).toBe(false)
   })
 
   it('stores default intent instead of silently omitting notification', async () => {
@@ -52,12 +57,28 @@ describe('alarm notification selection', () => {
     expect(definition.steps).toEqual([]) // Alarm transitions own delivery, not run steps.
   })
 
-  it('keeps an explicit community alias distinct from a native group ID', async () => {
-    await addWarningMessage({ name: 'Alarm', alarm_level: 'H', notification_group_id: 'alias-a' })
+  it('saves the native policy without a revision', async () => {
+    await addWarningMessage({ name: 'Alarm', alarm_level: 'H', notification_group_id: 'group-a' })
     expect(createRule.mock.calls[0][0].definition.alarm).toMatchObject({
       notify_use_default: false,
-      notify_alias_id: 'alias-a'
+      notify_policy_id: 'group-a'
     })
+  })
+
+  it('keeps record only separate from the tenant default', async () => {
+    await addWarningMessage({
+      name: 'Alarm',
+      alarm_level: 'H',
+      notification_group_id: '',
+      notification_use_default: false
+    })
+    expect(createRule.mock.calls[0][0].definition.alarm.notify_use_default).toBe(false)
+    getRule.mockResolvedValue({ version: 2, definition: { alarm: { notify_policy_id: 'old', notify_revision: 9 } } })
+    await editInfo({ id: 'alarm', notification_group_id: '', notification_use_default: false })
+    const alarm = updateRule.mock.calls[0][1].definition.alarm
+    expect(alarm.notify_policy_id).toBeUndefined()
+    expect(alarm.notify_revision).toBeUndefined()
+    expect(alarm.notify_use_default).toBe(false)
   })
 
   it('editing keeps the business key and the explicit unavailable selection', async () => {
@@ -67,10 +88,10 @@ describe('alarm notification selection', () => {
       version: 4,
       definition: { alarm: { key: 'stable', level: 'H' } }
     })
-    await editInfo({ id: 'rule-a', name: 'Updated', notification_group_id: 'retired-alias' })
+    await editInfo({ id: 'rule-a', name: 'Updated', notification_group_id: 'retired-policy' })
     expect(updateRule.mock.calls[0][1].definition.alarm).toMatchObject({
       key: 'stable',
-      notify_alias_id: 'retired-alias',
+      notify_policy_id: 'retired-policy',
       notify_use_default: false
     })
   })
@@ -106,7 +127,7 @@ describe('alarm notification selection', () => {
         key: 'stable-detector',
         sources: ['detector'],
         level: 'H',
-        notify_alias_id: 'alias-a',
+        notify_policy_id: 'group-a',
         notify_use_default: false
       }
     }
@@ -125,7 +146,7 @@ describe('alarm notification selection', () => {
     await editInfo({ id: 'rule-a', name: 'Alarm', notification_group_id: '' })
     expect(updateRule.mock.lastCall?.[1].definition).toEqual({
       ...original,
-      alarm: { ...original.alarm, notify_alias_id: undefined, notify_use_default: true }
+      alarm: { ...original.alarm, notify_policy_id: undefined, notify_use_default: true }
     })
   })
 

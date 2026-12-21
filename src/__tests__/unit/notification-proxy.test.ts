@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../env.config', () => ({
@@ -18,6 +19,19 @@ function proxy(target?: string) {
 }
 
 describe('notification development gateway', () => {
+  it.each(['business', 'http://127.0.0.1:18091'])('keeps internal requests off the %s proxy', target => {
+    const configured = proxy(target)!
+    const bypass = (path: string) =>
+      configured.bypass!({ url: '/notification-core' + path } as IncomingMessage, {} as ServerResponse, configured)
+    expect(bypass('/api/v2/notification-policy-publications?nativeGroupId=demo')).toBeUndefined()
+    expect(bypass('/api/v2/notification-default-policy')).toBeUndefined()
+    expect(bypass('/api/v2/platform/notification-tenants/demo/notification-instances')).toBeUndefined()
+    expect(bypass('/internal/notification/verification-email')).toBe(false)
+    expect(bypass('/internal/notification/source-credentials')).toBe(false)
+    expect(bypass('/api/v1/notification/source-members/demo')).toBe(false)
+    expect(bypass('/api/v2/notification-ingress/events')).toBe(false)
+  })
+
   it('explicitly reuses the business origin without its v1 prefix', () => {
     const configured = proxy('business')
     expect(configured?.target).toBe('http://business.example.test')

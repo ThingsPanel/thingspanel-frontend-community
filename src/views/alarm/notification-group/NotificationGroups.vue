@@ -227,8 +227,7 @@ onBeforeUnmount(() => {
 const migrationLabel = (state: NotificationV2.GroupView['migrationState']) => {
   const labels = {
     native: tx('可配置策略', 'Configurable policy'),
-    legacy_unmigrated: tx('历史配置（只读）', 'Historical configuration (read only)'),
-    projection_pending: tx('等待整理（只读）', 'Pending review (read only)')
+    binding_upgrade_required: tx('请升级客户端后编辑', 'Upgrade the client to edit')
   }
   return labels[state]
 }
@@ -283,8 +282,8 @@ async function refreshPublishStatus(row: NotificationV2.GroupView, generation = 
   } catch (error) {
     if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
     publishErrors.value[row.id] = tx(
-      '无法确认社区告警入口状态，请刷新后重试。',
-      'Could not confirm the community alert entry. Refresh and try again.'
+      '无法确认策略发布状态，请刷新后重试。',
+      'Could not confirm the publication status. Refresh and try again.'
     )
   } finally {
     if (generation === viewGeneration.value) delete publishLoading.value[row.id]
@@ -295,6 +294,7 @@ function nativePublishLabel(row: NotificationV2.GroupView) {
   if (pendingPublish.value?.groupId === row.id)
     return tx('结果未确认，使用同一请求重试', 'Result unconfirmed; retry the same request')
   const status = publishStatuses.value[row.id]
+  if (status?.published && status.ready === false) return tx('已发布，渠道不可用', 'Published, channel unavailable')
   if (status?.published && status.effectiveGroupRevision === row.revision) return tx('已生效', 'Enabled')
   if (status?.published || status?.status === 'stopped') return tx('发布生效', 'Enable policy')
   if (!status && publishErrors.value[row.id]) return tx('刷新策略状态', 'Refresh policy status')
@@ -386,7 +386,6 @@ async function publishForCommunityAlerts(row: NotificationV2.GroupView) {
         operation: 'publish',
         nativeGroupId: row.id,
         groupRevision: row.revision,
-        name: row.name,
         expectedRouteVersion: status.routeVersion
       },
       groupId: row.id
@@ -605,6 +604,7 @@ function policyState(row: NotificationV2.GroupView) {
   if (row.migrationState !== 'native') return migrationLabel(row.migrationState)
   const status = publishStatuses.value[row.id]
   if (!status) return publishErrors.value[row.id] ? tx('状态读取失败', 'Status unavailable') : tx('读取中', 'Loading')
+  if (status.published && status.ready === false) return tx('已发布，渠道不可用', 'Published, channel unavailable')
   if (status.published)
     return status.effectiveGroupRevision === row.revision
       ? tx('已生效', 'Active')
@@ -1218,20 +1218,8 @@ onMounted(loadPage)
               )
             }}
           </details>
-          <NAlert
-            v-if="selectedGroup && selectedGroup.migrationState === 'projection_pending'"
-            type="warning"
-            class="mb-12px"
-          >
-            {{ tx('历史策略尚未迁移，仅供查看。', 'Historical policy not migrated; read-only.') }}
-          </NAlert>
-          <NAlert v-if="selectedGroup?.migrationState === 'legacy_unmigrated'" type="info" class="mb-12px">
-            {{
-              tx(
-                '历史配置仅供查看，不能用于新告警。',
-                'This historical configuration is read only and cannot be used for new alerts.'
-              )
-            }}
+          <NAlert v-if="selectedGroup?.migrationState === 'binding_upgrade_required'" type="warning" class="mb-12px">
+            {{ tx('当前客户端不支持此策略，请升级后编辑。', 'Upgrade the client to edit this policy.') }}
           </NAlert>
           <div class="policy-section-title">{{ tx('发送设置', 'Delivery settings') }}</div>
           <NAlert v-if="!bindings.length && canClearBindings" type="info" class="mb-12px">

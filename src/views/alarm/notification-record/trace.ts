@@ -24,6 +24,7 @@ export function explainTrace(t: AlarmTrace) {
   const reasons: Record<string, string> = {
     disabled: '未启用通知，未生成发送任务',
     no_default: '当时没有默认策略，未生成发送任务',
+    policy_migration_required: '原策略未迁移，请重新选择已发布的通知策略',
     alias_missing: '指定策略不存在，未生成发送任务',
     resolution_failed: '当时无法解析策略，请检查策略和通知服务'
   }

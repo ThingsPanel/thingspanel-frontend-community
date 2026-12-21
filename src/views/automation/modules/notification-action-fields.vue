@@ -7,7 +7,6 @@ import { getNotificationDefaultPolicy, type NotificationDefaultPolicySummary } f
 
 defineProps<{ path: string }>()
 const policy = defineModel<string | null>('policy')
-const revision = defineModel<number>('revision')
 const content = defineModel<string | null>('content')
 const policies = ref<NotificationDefaultPolicySummary[]>([])
 const loading = ref(false)
@@ -15,7 +14,7 @@ const failed = ref(false)
 const controller = new AbortController()
 const options = computed(() => {
   const items = policies.value.map(p => ({
-    label: p.name + ' · v' + (policy.value === p.nativeGroupId && revision.value ? revision.value : p.groupRevision),
+    label: p.name + ' · v' + p.groupRevision,
     value: p.nativeGroupId,
     disabled: false
   }))
@@ -38,13 +37,9 @@ async function load() {
     loading.value = false
   }
 }
-function selectPolicy(id: string) {
-  policy.value = id
-  revision.value = policies.value.find(p => p.nativeGroupId === id)?.groupRevision
-}
 function usePublished(item: NotificationDefaultPolicySummary) {
   policies.value = [...policies.value.filter(p => p.nativeGroupId !== item.nativeGroupId), item]
-  selectPolicy(item.nativeGroupId)
+  policy.value = item.nativeGroupId
 }
 onMounted(load)
 onBeforeUnmount(() => controller.abort())
@@ -59,12 +54,11 @@ onBeforeUnmount(() => controller.abort())
     :feedback="failed ? $t('common.notificationPolicyLoadFailed') : undefined"
   >
     <NSelect
-      :value="policy"
+      v-model:value="policy"
       :options="options"
       :loading="loading"
       filterable
       class="w-240px"
-      @update:value="selectPolicy"
       @update:show="show => show && failed && load()"
     />
     <QuickSetup direct @published="usePublished" />

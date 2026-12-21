@@ -121,7 +121,6 @@ const actionChange = (actionGroupItem: any, data: any) => {
   actionGroupItem.actionInstructList = []
   actionGroupItem.action_type = null
   actionGroupItem.action_target = null
-  actionGroupItem.notification_revision = undefined
   actionGroupItem.action_value = null
   if (data === '1') {
     const instruction = JSON.parse(JSON.stringify(instructListItem.value))
@@ -684,7 +683,6 @@ onMounted(() => {
               <NotificationActionFields
                 v-if="actionGroupItem.actionType === 'notify'"
                 v-model:policy="actionGroupItem.action_target"
-                v-model:revision="actionGroupItem.notification_revision"
                 v-model:content="actionGroupItem.action_value"
                 :path="`actionGroups[${actionGroupIndex}].action_target`"
               />

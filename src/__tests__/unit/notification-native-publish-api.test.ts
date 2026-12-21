@@ -1,111 +1,50 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { getNativeNotificationGroupPublishStatus, publishNativeNotificationGroup } from '@/service/api/notification'
 
-const { requestMock } = vi.hoisted(() => ({ requestMock: { get: vi.fn(), post: vi.fn() } }))
-vi.mock('@/service/request', () => ({ request: requestMock }))
+const { send } = vi.hoisted(() => ({ send: vi.fn() }))
+vi.mock('@/service/api/notification-v2', () => ({ notificationRequest: send }))
+vi.mock('@/service/request', () => ({ request: {} }))
 
-describe('legacy alert publication adapter', () => {
-  beforeEach(() => {
-    requestMock.get.mockReset()
-    requestMock.post.mockReset()
+const path = '/api/v2/notification-policy-publications'
+const publication = {
+  nativeGroupId: 'group',
+  groupRevision: 4,
+  routeVersion: 1,
+  effectiveGroupRevision: 4,
+  published: true,
+  ready: true
+}
+const body = { operation: 'publish' as const, nativeGroupId: 'group', groupRevision: 4, expectedRouteVersion: 0 }
+
+it('reads the publication without a community alias', async () => {
+  send.mockResolvedValueOnce(publication)
+  expect(await getNativeNotificationGroupPublishStatus('group')).toEqual(publication)
+  expect(send).toHaveBeenCalledWith(path + '?nativeGroupId=group')
+})
+it('uses a stable key for each publication and stop', async () => {
+  send.mockResolvedValueOnce(publication)
+  await publishNativeNotificationGroup(body, 'publish-key')
+  expect(send).toHaveBeenCalledWith(path, { method: 'POST', body, idempotencyKey: 'publish-key' })
+  const stop = { operation: 'unpublish' as const, nativeGroupId: 'group', expectedRouteVersion: 1 }
+  send.mockResolvedValueOnce({
+    ...publication,
+    published: false,
+    ready: false,
+    routeVersion: 2,
+    effectiveGroupRevision: 0
   })
-
-  it('reads publication status through the authenticated legacy request client', async () => {
-    requestMock.get.mockResolvedValue({
-      data: { published: false, status: 'unpublished', routeVersion: 0, effectiveGroupRevision: 0 },
-      error: null
-    })
-    await expect(getNativeNotificationGroupPublishStatus('native-group-1')).resolves.toEqual({
-      published: false,
-      status: 'unpublished',
-      routeVersion: 0,
-      effectiveGroupRevision: 0
-    })
-    expect(requestMock.get).toHaveBeenCalledWith('/notification_group/native-publish', {
-      params: { nativeGroupId: 'native-group-1' },
-      silentError: true
-    })
-  })
-
-  it('sends one publication request with the frozen body, caller key, and automatic retries disabled', async () => {
-    const body = {
-      operation: 'publish' as const,
-      nativeGroupId: 'native-group-1',
-      groupRevision: 4,
-      name: 'Fixture group',
-      expectedRouteVersion: 0
-    }
-    const published = {
-      published: true,
-      nativeGroupId: body.nativeGroupId,
-      legacyGroupId: 'legacy-alias-1',
-      groupRevision: body.groupRevision,
-      effectiveGroupRevision: body.groupRevision,
-      routeVersion: 1,
-      engine: 'ENCORE',
-      enabled: true,
-      name: body.name
-    }
-    requestMock.post.mockResolvedValue({ data: published, error: null })
-
-    await expect(publishNativeNotificationGroup(body, 'fixture-stable-key')).resolves.toEqual(published)
-    expect(requestMock.post).toHaveBeenCalledTimes(1)
-    expect(requestMock.post).toHaveBeenCalledWith('/notification_group/native-publish', body, {
-      headers: { 'Idempotency-Key': 'fixture-stable-key' },
-      silentError: true,
-      'axios-retry': { retries: 0 }
-    })
-  })
-
-  it('sends a stop request once with its original key and route version', async () => {
-    const body = { operation: 'unpublish' as const, nativeGroupId: 'native-group-1', expectedRouteVersion: 7 }
-    const stopped = {
-      published: false,
-      status: 'stopped',
-      legacyGroupId: 'legacy-alias-1',
-      nativeGroupId: body.nativeGroupId,
-      groupRevision: 4,
-      effectiveGroupRevision: 0,
-      routeVersion: 8,
-      engine: 'legacy',
-      enabled: false,
-      name: 'Fixture group'
-    }
-    requestMock.post.mockResolvedValue({ data: stopped, error: null })
-
-    await expect(publishNativeNotificationGroup(body, 'fixture-stop-key')).resolves.toEqual(stopped)
-    expect(requestMock.post).toHaveBeenCalledTimes(1)
-    expect(requestMock.post).toHaveBeenCalledWith('/notification_group/native-publish', body, {
-      headers: { 'Idempotency-Key': 'fixture-stop-key' },
-      silentError: true,
-      'axios-retry': { retries: 0 }
-    })
-  })
-
-  it('rejects a success response for a different native group', async () => {
-    requestMock.post.mockResolvedValue({
-      data: {
-        published: true,
-        nativeGroupId: 'other-group',
-        legacyGroupId: 'legacy-alias-1',
-        groupRevision: 4,
-        effectiveGroupRevision: 4,
-        routeVersion: 1,
-        name: 'Fixture group'
-      },
-      error: null
-    })
-    await expect(
-      publishNativeNotificationGroup(
-        {
-          operation: 'publish',
-          nativeGroupId: 'native-group-1',
-          groupRevision: 4,
-          name: 'Fixture group',
-          expectedRouteVersion: 0
-        },
-        'fixture-stable-key'
-      )
-    ).rejects.toThrow('Invalid alert publication status.')
-  })
+  await publishNativeNotificationGroup(stop, 'disable-key')
+  expect(send).toHaveBeenCalledWith(path, { method: 'POST', body: stop, idempotencyKey: 'disable-key' })
+})
+it.each([
+  { nativeGroupId: 'other' },
+  { routeVersion: 5 },
+  { effectiveGroupRevision: 9 },
+  { published: false },
+  { groupRevision: 8, effectiveGroupRevision: 8 }
+])('rejects stale or unrelated confirmation %o', async patch => {
+  send.mockResolvedValueOnce({ ...publication, ...patch })
+  await expect(publishNativeNotificationGroup(body, 'publish-key')).rejects.toThrow(
+    'Invalid notification publication status.'
+  )
 })

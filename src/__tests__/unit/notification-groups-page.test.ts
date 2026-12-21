@@ -264,7 +264,7 @@ describe('notification group page failure and conflict flow', () => {
     api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
     api.getGroup.mockResolvedValue({ data: group })
     api.updateGroup.mockResolvedValue({ data: group })
-    const published = { published: true, routeVersion: 1, effectiveGroupRevision: 2, legacyGroupId: 'alias' }
+    const published = { published: true, routeVersion: 1, effectiveGroupRevision: 2, ready: true }
     publishNativeGroupMock.mockImplementation(async () => {
       if (!succeeds) throw new Error('network unavailable')
       if (outcome === 'slow-refresh') getPublishStatusMock.mockImplementation(() => new Promise(() => {}))
@@ -917,7 +917,6 @@ describe('notification group page failure and conflict flow', () => {
         operation: 'publish',
         nativeGroupId: group.id,
         groupRevision: group.revision,
-        name: group.name,
         expectedRouteVersion: 0
       },
       'fixture-idempotency-key'

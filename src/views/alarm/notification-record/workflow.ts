@@ -116,3 +116,15 @@ export function describeIntakeStatus(intakeStatus: IntakeStatus, blockedReason?:
 export function getLegacyHistoryStatus(status: string) {
   return `历史记录 · ${status}`
 }
+
+const recipientReasons: Record<string, [string, string]> = {
+  missing_address: ['缺少地址', 'Missing address'],
+  invalid_address: ['地址无效', 'Invalid address'],
+  disabled: ['联系人已停用', 'Contact disabled'],
+  member_unavailable: ['成员不可用', 'Member unavailable'],
+  app_no_active_devices: ['没有可用的推送设备', 'No active device']
+}
+
+export function recipientReason(reason: string, zh = true) {
+  return recipientReasons[reason]?.[zh ? 0 : 1] ?? reason
+}

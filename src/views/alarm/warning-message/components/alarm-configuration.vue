@@ -457,7 +457,6 @@ const submitCallback = async () => {
                     compact
                   />
                 </div>
-                <RouterLink to="/alarm/notification-record?tab=legacy">查看历史发送记录</RouterLink>
               </template>
             </NSpin>
           </NTabPane>

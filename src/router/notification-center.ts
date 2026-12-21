@@ -35,17 +35,12 @@ export function notificationRoutes(routes: ElegantConstRoute[], scope?: 'platfor
     const record = records.includes(page)
     page.redirect = (to: RouteLocationGeneric) => {
       const { tab, ...query } = to.query
-      const legacy = tab === 'legacy' || tab === 'history'
       const destination =
-        record || legacy || tab === 'records'
-          ? 'records'
-          : tab === 'accounts' || tab === 'channels'
-            ? 'channels'
-            : 'policies'
+        record || tab === 'records' ? 'records' : tab === 'accounts' || tab === 'channels' ? 'channels' : 'policies'
       if (destination === 'records' && !records.length) return { path: '/403' }
       return {
         path: '/notification-center/' + destination,
-        query: legacy ? { ...query, tab: 'legacy' } : query,
+        query,
         hash: to.hash
       }
     }

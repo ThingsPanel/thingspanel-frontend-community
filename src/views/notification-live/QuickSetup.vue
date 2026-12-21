@@ -119,7 +119,6 @@ async function save() {
         {
           operation: 'publish',
           nativeGroupId: task.id,
-          name: task.name,
           groupRevision: task.revision!,
           expectedRouteVersion: 0
         },

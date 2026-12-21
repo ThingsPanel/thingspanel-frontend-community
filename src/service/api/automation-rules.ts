@@ -205,7 +205,6 @@ export interface Step {
   wait?: string
   alarm_policy_id?: string
   notification_policy_id?: string
-  notification_revision?: number
   continue_on_failure?: boolean
   then?: Step[]
   else?: Step[]

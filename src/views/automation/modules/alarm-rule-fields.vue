@@ -39,7 +39,7 @@ async function search(input = '') {
     const params = { page: 1, pageSize: 40, search: input }
     const { items } = scopeKind.value === 'device' ? await deviceNative.list(params) : await templateNative.list(params)
     if (generation === searchGeneration)
-      searchOptions.value = items.map((item) => ({
+      searchOptions.value = items.map(item => ({
         value: item.id,
         label: item.name + ('deviceNumber' in item ? ' · ' + item.deviceNumber : '')
       }))
@@ -54,16 +54,16 @@ function changeScope(id: string) {
 }
 const specificDevices = computed(() => [
   ...new Set(
-    [...(definition.value.trigger.groups ?? []), ...(definition.value.recovery?.groups ?? [])].flatMap((g) =>
-      g.conditions.map((c) => c.device_id).filter((id): id is string => !!id)
+    [...(definition.value.trigger.groups ?? []), ...(definition.value.recovery?.groups ?? [])].flatMap(g =>
+      g.conditions.map(c => c.device_id).filter((id): id is string => !!id)
     )
   )
 ])
 const scopeText = computed(
   () =>
-    [...devices.value, ...templates.value].map((id) => names.value[id] || '名称读取中').join('、') ||
+    [...devices.value, ...templates.value].map(id => names.value[id] || '名称读取中').join('、') ||
     (specificDevices.value.length
-      ? specificDevices.value.map((id) => names.value[id] || '指定设备').join('、')
+      ? specificDevices.value.map(id => names.value[id] || '指定设备').join('、')
       : '按规则条件匹配')
 )
 watch(
@@ -79,31 +79,29 @@ watch(
     const found: Record<string, string> = {}
     try {
       const bindings = await Promise.all([
-        ...[...new Set([...devices.value, ...specificDevices.value])].map(async (id) => {
+        ...[...new Set([...devices.value, ...specificDevices.value])].map(async id => {
           const { device } = await deviceNative.get(id)
           found[id] = device.name
           return device.modelBinding
         }),
-        ...templates.value.map(async (id) => {
+        ...templates.value.map(async id => {
           const { template } = await templateNative.get(id)
           found[id] = template.name
           return template.configuration.model
         })
       ])
-      const unique = new Map(
-        bindings.filter((b) => b?.modelId).map((b) => [b!.modelId + ':' + b!.publishedRevision, b!])
-      )
+      const unique = new Map(bindings.filter(b => b?.modelId).map(b => [b!.modelId + ':' + b!.publishedRevision, b!]))
       const snapshots = await Promise.all(
-        [...unique.values()].map((b) => thingModelNative.version(b.modelId, b.publishedRevision))
+        [...unique.values()].map(b => thingModelNative.version(b.modelId, b.publishedRevision))
       )
       if (current) {
         fields.value =
           snapshots[0]?.model.fields.filter(
-            (f) =>
+            f =>
               (f.kind === 'EVENT' ? f.access.observe : f.access.read) &&
-              snapshots.every((s) =>
+              snapshots.every(s =>
                 s.model.fields.some(
-                  (other) =>
+                  other =>
                     other.kind === f.kind &&
                     other.identifier === f.identifier &&
                     other.unit === f.unit &&
@@ -118,7 +116,7 @@ watch(
     } finally {
       if (current)
         names.value = Object.fromEntries(
-          [...new Set([...devices.value, ...templates.value, ...specificDevices.value])].map((id) => [
+          [...new Set([...devices.value, ...templates.value, ...specificDevices.value])].map(id => [
             id,
             found[id] || '名称不可用'
           ])
@@ -159,26 +157,21 @@ function mode(value: string) {
   delete alarm.value.notify_revision
   alarm.value.notify_use_default = value === 'default'
 }
-const policies = computed(() => directory.value?.availablePolicies.filter((item) => item.eventType !== 'direct') ?? [])
+const policies = computed(() => directory.value?.availablePolicies.filter(item => item.eventType !== 'direct') ?? [])
 const selected = computed(() =>
   notifyMode.value === 'default'
     ? directory.value?.selected
-    : policies.value.find(
-        (p) =>
-          p.nativeGroupId === alarm.value.notify_policy_id ||
-          (p.aliasGroupId && p.aliasGroupId === alarm.value.notify_alias_id)
-      )
+    : policies.value.find(p => p.nativeGroupId === alarm.value.notify_policy_id)
 )
 function choosePolicy(id: string) {
-  const policy = policies.value.find((p) => p.nativeGroupId === id)
+  const policy = policies.value.find(p => p.nativeGroupId === id)
   if (!policy) return
   mode('policy')
   alarm.value.notify_policy_id = id
-  alarm.value.notify_revision = policy.groupRevision
 }
 const recipients = ref('')
 watch(
-  () => [selected.value?.nativeGroupId, alarm.value.notify_revision, selected.value?.groupRevision],
+  () => [selected.value?.nativeGroupId, selected.value?.groupRevision],
   async (_, __, cleanup) => {
     let current = true
     cleanup(() => {
@@ -190,13 +183,13 @@ watch(
     try {
       const { data } = await notificationV2.getGroup(policy.nativeGroupId)
       if (!current) return
-      if (data.revision !== (alarm.value.notify_revision || policy.groupRevision)) {
+      if (data.revision !== policy.groupRevision) {
         recipients.value = '按生效版本发送'
         return
       }
       recipients.value = [
         ...new Set(
-          data.bindings.map((b) => {
+          data.bindings.map(b => {
             const r = b.recipientSource
             if (r.kind !== 'literal') return '策略指定成员'
             const address = r.recipient.address
@@ -213,15 +206,14 @@ watch(
 function usePublished(policy: { nativeGroupId: string; groupRevision: number }) {
   mode('policy')
   alarm.value.notify_policy_id = policy.nativeGroupId
-  alarm.value.notify_revision = policy.groupRevision
   void loadPolicies()
 }
 function validation() {
+  delete alarm.value.notify_revision
   if (!name.value.trim()) return '请填写规则名称'
   if (detector.value && !props.editing && !devices.value.length && !templates.value.length)
     return '请选择适用设备或模板'
-  if (notifyMode.value === 'policy' && !alarm.value.notify_policy_id && !alarm.value.notify_alias_id)
-    return '请选择通知策略'
+  if (notifyMode.value === 'policy' && !alarm.value.notify_policy_id) return '请选择通知策略'
   for (const [label, t] of [
     ['触发', definition.value.trigger],
     ['恢复', definition.value.recovery]
@@ -234,7 +226,7 @@ function validation() {
         if (
           changedScope.value &&
           c.signal !== 'status' &&
-          !fields.value.some((f) => f.identifier === c.key && f.kind.toLowerCase() === c.signal)
+          !fields.value.some(f => f.identifier === c.key && f.kind.toLowerCase() === c.signal)
         )
           return '适用范围已变更，请重新选择匹配的指标'
       }
@@ -280,7 +272,7 @@ defineExpose({ validation, names })
               :fallback-option="(id: string) => ({ value: id, label: names[id] || '已选择' })"
               placeholder="按名称搜索"
               @search="search"
-              @update:show="(v) => v && search()"
+              @update:show="v => v && search()"
               @update:value="changeScope"
             />
           </NFlex>
@@ -362,8 +354,8 @@ defineExpose({ validation, names })
           <div v-if="notifyMode !== 'none'" class="policy">
             <NSelect
               v-if="notifyMode === 'policy'"
-              :value="selected?.nativeGroupId || alarm.notify_policy_id || alarm.notify_alias_id || null"
-              :options="policies.filter((p) => p.ready).map((p) => ({ label: p.name, value: p.nativeGroupId }))"
+              :value="selected?.nativeGroupId || alarm.notify_policy_id || null"
+              :options="policies.filter(p => p.ready).map(p => ({ label: p.name, value: p.nativeGroupId }))"
               :fallback-option="(id: string) => ({ value: id, label: '原策略（当前不可选）' })"
               filterable
               placeholder="选择通知策略"
@@ -378,7 +370,7 @@ defineExpose({ validation, names })
           <p v-else-if="notifyMode === 'default' && directory?.selected && !directory.selected.ready">
             默认策略不可用，通知会被阻断。
           </p>
-          <p v-if="notifyMode === 'policy' && !policies.some((p) => p.ready)">暂无可用策略，可快速配置或联系管理员。</p>
+          <p v-if="notifyMode === 'policy' && !policies.some(p => p.ready)">暂无可用策略，可快速配置或联系管理员。</p>
           <p v-if="policyError && notifyMode !== 'none'">
             {{ policyError }}
             <NButton text @click="loadPolicies">重试</NButton>

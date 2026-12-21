@@ -421,12 +421,11 @@ check('联动：一条触发条件都转不了时不留空组', () => {
 
 // ---------------------------------------------------------------------------
 
-check('通知策略、正文、版本及动作顺序可在场景和联动中往返', () => {
+check('通知策略 ID、正文及动作顺序可在场景和联动中往返', () => {
   const notification = {
     action_type: 'notify',
     action_target: 'native-group',
-    action_value: '温度超限',
-    notification_revision: 3
+    action_value: '温度超限'
   }
   const form = { name: '邮件通知', actions: [notification, deviceAction('device-a', 'switch', '1'), notification] }
   const scene = sceneFormToDefinition(form)
@@ -434,8 +433,7 @@ check('通知策略、正文、版本及动作顺序可在场景和联动中往�
   const expected = {
     kind: 'notify',
     notification_policy_id: 'native-group',
-    value: '温度超限',
-    notification_revision: 3
+    value: '温度超限'
   }
   assert.deepEqual(scene.value.steps[0], expected)
   assert.deepEqual(

@@ -6,7 +6,6 @@ import PopUp from '@/views/alarm/warning-message/components/pop-up.vue'
 
 const policy = {
   nativeGroupId: 'native-1',
-  aliasGroupId: 'legacy-1',
   name: 'Main policy',
   groupRevision: 2,
   routeVersion: 3,
@@ -205,14 +204,14 @@ describe('tenant default notification policy', () => {
     const selects = wrapper.findAll('select')
     const policySelect = selects.at(-1)!
     expect(policySelect.text()).toContain('Use tenant default policy (Main policy)')
-    await policySelect.setValue('legacy-1')
+    await policySelect.setValue('native-1')
     await wrapper.findAll('input').at(0)!.setValue('Rule')
     await wrapper
       .findAll('button')
       .find(button => button.text() === 'common.save')!
       .trigger('click')
     await flushPromises()
-    expect(addAlarm).toHaveBeenCalledWith(expect.objectContaining({ notification_group_id: 'legacy-1' }))
+    expect(addAlarm).toHaveBeenCalledWith(expect.objectContaining({ notification_group_id: 'native-1' }))
     expect(addAlarm.mock.calls[0][0]).not.toHaveProperty('send')
     wrapper.findAllComponents(SelectStub).at(-1)!.vm.$emit('update:value', null)
     await flushPromises()
@@ -222,7 +221,7 @@ describe('tenant default notification policy', () => {
       .trigger('click')
     await flushPromises()
     expect(addAlarm).toHaveBeenNthCalledWith(2, expect.objectContaining({ notification_group_id: '' }))
-    expect(wrapper.text()).toContain('An explicit policy takes priority')
+    expect(wrapper.text()).toContain('A stopped policy never falls back')
     wrapper.unmount()
   })
 

@@ -54,7 +54,6 @@ export interface LegacyAction {
   action_param?: string | null
   action_value?: string | null
   remark?: string | null
-  notification_revision?: number
   continue_on_failure?: boolean
 }
 
@@ -276,7 +275,6 @@ export function sceneFormToDefinition(form: SceneForm): MappingResult<RuleDefini
             kind: 'notify',
             notification_policy_id: target,
             value: action.action_value ?? '',
-            ...(action.notification_revision ? { notification_revision: action.notification_revision } : {}),
             ...(action.continue_on_failure ? { continue_on_failure: true } : {})
           })
         return
@@ -363,7 +361,6 @@ function notificationAction(step: Step): LegacyAction {
     action_type: LegacyActionType.notify,
     action_target: text(step.notification_policy_id),
     action_value: step.value ?? '',
-    notification_revision: step.notification_revision,
     continue_on_failure: step.continue_on_failure
   }
 }
@@ -658,7 +655,6 @@ function buildSteps(
             kind: 'notify',
             notification_policy_id: target,
             value: action.action_value ?? '',
-            ...(action.notification_revision ? { notification_revision: action.notification_revision } : {}),
             ...(action.continue_on_failure ? { continue_on_failure: true } : {})
           })
         return
@@ -797,9 +793,9 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
 
   if (uniqueCondConfigs.length === 1 && uniqueCondDevices.length) {
     for (const group of groups) {
-      group.trigger_scope = group.conditions.some((c) => c.source === 'self')
+      group.trigger_scope = group.conditions.some(c => c.source === 'self')
         ? { device_config_ids: uniqueCondConfigs }
-        : { device_ids: uniqueSorted(group.conditions.map((c) => text(c.device_id))) }
+        : { device_ids: uniqueSorted(group.conditions.map(c => text(c.device_id))) }
     }
   }
   if (uniqueCondConfigs.length > 1) {
@@ -812,7 +808,7 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
     )
   } else if (uniqueCondConfigs.length === 1) {
     const only = uniqueCondConfigs[0]
-    const mismatched = uniqueActionConfigs.filter((id) => id !== only)
+    const mismatched = uniqueActionConfigs.filter(id => id !== only)
     if (mismatched.length > 0) {
       issues.push(
         issue(
@@ -899,9 +895,9 @@ export function definitionToLinkageForm(
   const subject = definition.trigger_scope
   const triggerConfigID = subject ? subject.device_config_ids?.[0] : configID
   const triggerDeviceID = subject?.device_ids?.length === 1 ? subject.device_ids[0] : ''
-  const groups: LegacyCondition[][] = (definition.trigger?.groups ?? []).map((group) =>
+  const groups: LegacyCondition[][] = (definition.trigger?.groups ?? []).map(group =>
     (group.conditions ?? [])
-      .map((condition) => {
+      .map(condition => {
         const raw: LegacyCondition = {
           trigger_conditions_type:
             condition.source === 'self' && triggerConfigID
@@ -941,7 +937,7 @@ export function definitionToLinkageForm(
       .concat((group.time_windows ?? []).map(windowCondition))
   )
 
-  const actions: LegacyAction[] = (definition.steps ?? []).flatMap((step) => {
+  const actions: LegacyAction[] = (definition.steps ?? []).flatMap(step => {
     if (step.kind === 'action') {
       const action: LegacyAction = {
         ...formActionTarget(definition, step),

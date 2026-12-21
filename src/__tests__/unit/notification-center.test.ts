@@ -62,7 +62,7 @@ describe('notification center', () => {
       ['group?tab=accounts', 'channels'],
       ['group', 'policies'],
       ['group?tab=records', 'records'],
-      ['record?tab=legacy&id=7', 'records?id=7&tab=legacy']
+      ['record?tab=legacy&id=7', 'records?id=7']
     ]) {
       await router.push('/alarm/notification-' + old)
       expect(router.currentRoute.value.fullPath).toBe('/notification-center/' + target)

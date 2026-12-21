@@ -159,10 +159,8 @@ function errorAt(index: number, field: string) {
           <NotificationActionFields
             :path="`${pathPrefix}[${index}].notification_policy_id`"
             :policy="step.notification_policy_id"
-            :revision="step.notification_revision"
             :content="step.value"
             @update:policy="value => update(index, { notification_policy_id: value || '' })"
-            @update:revision="value => update(index, { notification_revision: value })"
             @update:content="value => update(index, { value: value || '' })"
           />
         </div>
