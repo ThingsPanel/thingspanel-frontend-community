@@ -10,7 +10,7 @@ const { api, getUserListMock, getPublishStatusMock, publishNativeGroupMock, auth
   api: {
     listGroups: vi.fn(),
     listInstances: vi.fn(),
-    listCatalog: vi.fn().mockResolvedValue({ data: { items: [] } }),
+    listCatalog: vi.fn(),
     listPlugins: vi.fn(),
     getGroup: vi.fn(),
     createGroup: vi.fn(),
@@ -230,6 +230,7 @@ describe('notification group page failure and conflict flow', () => {
     api.listInstances
       .mockReset()
       .mockResolvedValue({ data: { items: [{ id: 'email-1', name: 'Email', channel: 'email', enabled: true }] } })
+    api.listCatalog.mockReset().mockResolvedValue({ data: { items: [] } })
     api.listPlugins.mockReset().mockResolvedValue({ data: { items: [] } })
     api.getGroup.mockReset()
     api.createGroup.mockReset()
@@ -241,6 +242,17 @@ describe('notification group page failure and conflict flow', () => {
     authState.token = 'fixture-session'
     authState.userInfo.tenant_id = 'fixture-tenant'
     installTsxShim()
+  })
+
+  it.each([
+    ['thingspanel.smtp', 0],
+    ['fixture.robot', 1]
+  ] as const)('requests installation metadata only for a generic plugin (%s)', async (pluginId, count) => {
+    api.listPlugins.mockResolvedValue({ data: { items: [{ pluginId, manifest: { channels: [] } }] } })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    await flushPromises()
+    expect(api.listCatalog).toHaveBeenCalledTimes(count)
+    wrapper.unmount()
   })
 
   it.each([true, false, 'slow-refresh'])('saves once and reports publication outcome (%s)', async outcome => {

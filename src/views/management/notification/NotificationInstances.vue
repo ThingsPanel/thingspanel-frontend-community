@@ -2,6 +2,7 @@
 import QuickSetup from '@/views/notification-live/QuickSetup.vue'
 import {
   notificationEditableConfigSchema,
+  needsNotificationCatalog,
   dingTalk,
   weCom,
   fixedGroup,
@@ -280,6 +281,7 @@ async function loadInstances() {
     ])
     if (generation !== viewGeneration.value) return
     plugins.value = pluginResponse.data.items
+    if (needsNotificationCatalog(plugins.value)) void notificationV2.listCatalog().catch(() => undefined)
     instances.value = instanceResponse.data.items
     total.value = instanceResponse.data.total
   } catch (error) {
@@ -764,7 +766,6 @@ function updateEnum(name: string, schema: SchemaField, selected: string | null) 
   configValues.value[name] = schema.enum?.find(value => String(value) === selected)
 }
 
-void Promise.resolve(notificationV2.listCatalog()).catch(() => undefined)
 const testPlugin = computed(() => plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
 const isSimulation = computed(() => {
   const declaration = notificationMetadata(testPlugin.value)?.simulation

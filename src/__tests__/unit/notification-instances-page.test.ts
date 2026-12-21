@@ -12,7 +12,7 @@ const testLocale = vi.hoisted(() => ({ value: 'en-us' }))
 
 const { api, authState } = vi.hoisted(() => ({
   api: {
-    listCatalog: vi.fn().mockResolvedValue({ data: { items: [] } }),
+    listCatalog: vi.fn(),
     listPlugins: vi.fn(),
     listInstances: vi.fn(),
     validateInstance: vi.fn(),
@@ -245,6 +245,7 @@ describe('notification instance page submit boundaries', () => {
   beforeEach(() => {
     testLocale.value = 'en-us'
     vi.stubEnv('VITE_NOTIFICATION_API_BASE_URL', 'https://encore.example.test')
+    api.listCatalog.mockReset().mockResolvedValue({ data: { items: [] } })
     api.listPlugins.mockReset().mockResolvedValue({ data: { items: [plugin] } })
     api.listInstances.mockReset().mockResolvedValue({ data: { items: [instance], total: 1 } })
     api.validateInstance.mockReset().mockResolvedValue({ data: { valid: true, errors: [] } })
@@ -262,6 +263,17 @@ describe('notification instance page submit boundaries', () => {
       createElement: (type: Parameters<typeof h>[0], props: Parameters<typeof h>[1], ...children: unknown[]) =>
         h(type, props, () => children)
     }
+  })
+
+  it.each([
+    ['thingspanel.dingtalk', 0],
+    ['fixture.robot', 1]
+  ] as const)('loads the catalog only for channels using generic plugins (%s)', async (pluginId, count) => {
+    api.listPlugins.mockResolvedValue({ data: { items: [{ ...plugin, pluginId }] } })
+    const wrapper = mount(NotificationInstances, { props: { targetTenantId: 'fixture-tenant' }, global: { stubs } })
+    await flushPromises()
+    expect(api.listCatalog).toHaveBeenCalledTimes(count)
+    wrapper.unmount()
   })
 
   it('labels DingTalk credentials in Chinese and sends an empty identity', async () => {

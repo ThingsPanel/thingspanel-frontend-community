@@ -5,6 +5,21 @@ export const weCom = { pluginId: 'thingspanel.wecom', pluginVersion: '1.0.0' } a
 export const aliyunSms = { pluginId: 'thingspanel.aliyunsms', pluginVersion: '1.0.2' } as const
 export const builtInPlugins = ['thingspanel.smtp', 'thingspanel.unipush', 'thingspanel.legacywebhook']
 
+// Mirrors the built-in and dedicated installers excluded by genericSelection in Encore.
+const standalonePlugins = new Set([
+  ...builtInPlugins,
+  'thingspanel.email',
+  'thingspanel.webhook',
+  dingTalk.pluginId,
+  weCom.pluginId,
+  aliyunSms.pluginId,
+  aliyunVoice.pluginId
+])
+
+export function needsNotificationCatalog(plugins: { pluginId: string }[]) {
+  return plugins.some(plugin => !standalonePlugins.has(plugin.pluginId))
+}
+
 function hasExactSchemaKeys(value: unknown, keys: string[]): value is Record<string, unknown> {
   return Boolean(
     value &&

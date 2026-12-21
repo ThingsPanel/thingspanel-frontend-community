@@ -1,5 +1,10 @@
 <script setup lang="tsx">
-import { fixedGroup, aliyunSms, notificationTemplateCodes } from '@/service/api/notification-kit'
+import {
+  fixedGroup,
+  aliyunSms,
+  needsNotificationCatalog,
+  notificationTemplateCodes
+} from '@/service/api/notification-kit'
 import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 import { mode as policyMode } from '@/views/notification-live/PolicyApi'
 import PolicyVersions from './PolicyVersions.vue'
@@ -250,6 +255,7 @@ async function loadPage(waitForStatus = false) {
     total.value = groupResponse.data.total
     instances.value = instanceResponse.data.items
     plugins.value = pluginResponse.data.items
+    if (needsNotificationCatalog(plugins.value)) void notificationV2.listCatalog().catch(() => undefined)
     publishStatuses.value = {}
     publishErrors.value = {}
     const statuses = Promise.all(groupResponse.data.items.map(row => refreshPublishStatus(row, generation)))
@@ -516,7 +522,6 @@ function groupTarget(binding: NotificationV2.GroupBinding) {
   const account = instances.value.find(item => item.id === binding.instanceId)
   return fixedGroup(plugins.value.find(item => item.id === account?.pluginRegistrationId))
 }
-void Promise.resolve(notificationV2.listCatalog()).catch(() => undefined)
 function smsTemplates(binding: NotificationV2.GroupBinding): string[] | undefined {
   const instance = instances.value.find(i => i.id === binding.instanceId)
   const plugin = plugins.value.find(p => p.id === instance?.pluginRegistrationId)
