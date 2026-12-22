@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { $t } from '@/locales'
-import FunctionSetting from './components/function-setting.vue'
 import DataClearSetting from './components/data-clear-setting.vue'
 import AuthenticationSetting from './components/authentication-setting.vue'
 import { useAuthStore } from '@/store/modules/auth'
@@ -10,19 +9,20 @@ import { useI18n } from 'vue-i18n'
 const auth = useAuthStore()
 const { locale } = useI18n()
 const route = useRoute()
-const activeTab = ref(route.query.authTest || route.query.tab === 'authentication' ? 'authentication' : 'data-clear')
+const activeTab = ref(
+  route.query.authTest || ['authentication', 'function'].includes(String(route.query.tab))
+    ? 'authentication'
+    : 'data-clear'
+)
 </script>
 
 <template>
-  <div class="overflow-hidden">
-    <NCard :bordered="false" class="h-full tp-panel">
+  <div class="overflow-y-auto">
+    <NCard :bordered="false" class="min-h-full tp-panel">
       <div class="h-full flex-col">
         <NTabs v-model:value="activeTab" type="line" animated>
           <NTabPane name="data-clear" :tab="$t('page.manage.setting.dataClearSetting.title')">
             <DataClearSetting></DataClearSetting>
-          </NTabPane>
-          <NTabPane name="function" :tab="$t('custom.management.configSetting')">
-            <FunctionSetting></FunctionSetting>
           </NTabPane>
           <NTabPane
             v-if="auth.userInfo.authority === 'SYS_ADMIN'"
