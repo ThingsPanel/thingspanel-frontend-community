@@ -63,7 +63,7 @@ const { locale } = useI18n()
 const router = useRouter()
 const dialog = useDialog()
 const message = useMessage()
-const { isLoggedIn, getToken, clearToken } = useMarketAuth()
+const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
 
 // ========== State ==========
 
@@ -317,7 +317,7 @@ function onMarketLoginSuccess() {
 }
 
 async function performDownload(item: MarketBundleListItem) {
-  const marketToken = getToken()
+  const marketToken = await requireMarketToken()
   if (!marketToken) {
     pendingDownloadBundle.value = item
     marketLoginRef.value?.open()

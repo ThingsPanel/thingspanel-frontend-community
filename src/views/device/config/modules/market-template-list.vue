@@ -19,7 +19,7 @@ const props = defineProps<{ hubView?: string }>()
 const emit = defineEmits(['installed'])
 const message = useMessage()
 
-const { isLoggedIn, getToken, clearToken } = useMarketAuth()
+const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
 
 const loading = ref(false)
 const installingId = ref('')
@@ -168,8 +168,14 @@ const handleInstall = (id: string, version?: string) => {
 }
 
 const doInstall = async (id: string, version: string) => {
-  const token = getToken()
-  if (!token) return
+  const token = await requireMarketToken()
+  if (!token) {
+    pendingInstallId.value = id
+    pendingInstallVersion.value = version
+    marketLoginRef.value?.open()
+    return
+  }
+  if (installingId.value) return
 
   installingId.value = id
   try {

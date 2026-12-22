@@ -28,7 +28,7 @@ const props = defineProps<{
 const formRef = ref<FormInst | null>(null)
 const message = useMessage()
 const dialog = useDialog()
-const { isLoggedIn, getToken, clearToken } = useMarketAuth()
+const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
 const marketLoginRef = ref<InstanceType<typeof MarketLoginModal>>()
 const marketOptions = ref<any[]>([])
 const installedLocalOptions = ref<any[]>([])
@@ -50,7 +50,7 @@ const rules = {
   name: {
     required: true,
     message: $t('custom.devicePage.enterDeviceName'),
-    trigger: 'blur'
+    trigger: 'input'
   }
 }
 
@@ -175,10 +175,18 @@ const fetchMarketTemplateOptions = async () => {
   }
 }
 
+// Keep explicit names intact when the operator switches templates.
+let suggestedName = ''
 const applyLocalSelection = (value: string) => {
   pendingMarketOption.value = null
   selectedTemplateValue.value = value
   formValue.value.device_config_id = value.startsWith('local:') ? value.slice('local:'.length) : ''
+  if (!formValue.value.name.trim() || formValue.value.name === suggestedName) {
+    const option = localOptions.value.find(o => o.id === formValue.value.device_config_id)
+    suggestedName = modbusKind.value === 'standalone' && option?.name ? option.name.slice(0, 64) : ''
+    formValue.value.name = suggestedName
+    formRef.value?.restoreValidation()
+  }
 }
 
 function applyInitialConfigSelection() {
@@ -211,8 +219,12 @@ const showMissingPlugins = (plugins: any[]) => {
 
 const doInstallPendingTemplate = async () => {
   const option = pendingMarketOption.value
-  const token = getToken()
-  if (!option || !token || installLoading.value) return
+  const token = await requireMarketToken()
+  if (!option || installLoading.value) return
+  if (!token) {
+    marketLoginRef.value?.open()
+    return
+  }
 
   installLoading.value = true
   try {

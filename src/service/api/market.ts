@@ -54,5 +54,14 @@ export const installFromMarket = async (data: {
   version: string
   market_token: string
 }) => {
-  return await request.post<any>('/device/template/market/install', data)
+  const result = await request.post<any>('/device/template/market/install', data)
+  const config = result.data?.device_config
+  if (!result.error && config?.protocol_type === 'MODBUS_TCP' && config.device_type === '1') {
+    const [{ templateNative }, { importMarketModbus }] = await Promise.all([
+      import('./template-native'),
+      import('./market-modbus')
+    ])
+    result.data.device_config_id = await importMarketModbus(templateNative, data.market_template_id, config)
+  }
+  return result
 }
