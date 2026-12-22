@@ -134,7 +134,7 @@ function goCreateDevice(binding: CompatibleDeviceBinding) {
 
   if (!binding.localDeviceConfigId) {
     void router.push({
-      name: 'device_config-edit',
+      path: '/device/template/create',
       query: {
         deviceTemplateId: binding.localDeviceTemplateId,
         from: 'dashboard-template',

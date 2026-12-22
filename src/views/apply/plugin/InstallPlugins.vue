@@ -42,6 +42,7 @@ import {
 } from '@/service/api/plugin-install'
 import {
   buildConfig,
+  newerCatalogVersion,
   errorText,
   isBusy,
   isHttpUrl,
@@ -151,6 +152,19 @@ function openInstall(item: CatalogItem) {
   detail.value = item.installation
   modal.open = true
   if (item.installation) void refreshDetail(item.installation.id)
+}
+
+function canUpgrade(item: CatalogItem | null) {
+  return (
+    item?.id === 'modbus' &&
+    item.installation?.state === 'enabled' &&
+    newerCatalogVersion(item.installation.version, item.version)
+  )
+}
+function upgrade(item: CatalogItem) {
+  if (!canUpgrade(item) || locked.value) return
+  openInstall(item)
+  openConfig()
 }
 
 function openConfig() {
@@ -371,6 +385,9 @@ onBeforeUnmount(() => {
           >
             {{ tx('设备模板', 'Device templates') }}
           </NButton>
+          <NButton v-if="canUpgrade(item)" type="primary" size="small" :disabled="locked" @click="upgrade(item)">
+            {{ tx('升级到', 'Upgrade to') }} {{ item.version }}
+          </NButton>
           <NButton
             :type="!item.installation || item.installation.state === 'uninstalled' ? 'primary' : 'default'"
             size="small"
@@ -410,7 +427,7 @@ onBeforeUnmount(() => {
             <tr v-for="item in visibleItems" :key="item.id" :data-testid="`plugin-${item.id}`">
               <td>{{ item.display_name }}</td>
               <td>{{ description(item.description) }}</td>
-              <td>{{ item.version }}</td>
+              <td>{{ canUpgrade(item) ? item.installation?.version : item.version }}</td>
               <td>
                 <NTag :type="stateView(item.installation?.state, tx).type" size="small">
                   {{ stateView(item.installation?.state, tx).label }}
@@ -455,6 +472,9 @@ onBeforeUnmount(() => {
       <div v-if="modal.item" :key="modal.mode" class="modal-body">
         <template v-if="isForm">
           <p v-if="modal.mode === 'install'" class="form-intro">{{ description(modal.item.description) }}</p>
+          <p v-if="modal.mode === 'config' && canUpgrade(modal.item)" class="form-intro">
+            {{ tx('升级插件', 'Upgrade plugin') }} · {{ detail?.version }} → {{ modal.item.version }}
+          </p>
           <NAlert v-if="modal.mode === 'config'" type="info" :bordered="false" class="mb-16px">
             {{
               detail?.state === 'enabled'
@@ -480,7 +500,7 @@ onBeforeUnmount(() => {
               />
             </NFormItem>
           </NForm>
-          <p v-else class="meta">
+          <p v-else-if="modal.mode === 'install'" class="meta">
             {{ tx('无需配置，安装后自动启用。', 'No configuration required. Enables after installation.') }}
           </p>
         </template>
@@ -612,9 +632,11 @@ onBeforeUnmount(() => {
               {{
                 modal.mode === 'install'
                   ? tx('安装并启用', 'Install and enable')
-                  : detail?.state === 'enabled'
-                    ? tx('保存并应用', 'Save and apply')
-                    : tx('保存并启用', 'Save and enable')
+                  : canUpgrade(modal.item)
+                    ? tx('确认升级', 'Confirm upgrade')
+                    : detail?.state === 'enabled'
+                      ? tx('保存并应用', 'Save and apply')
+                      : tx('保存并启用', 'Save and enable')
               }}
             </NButton>
             <NButton

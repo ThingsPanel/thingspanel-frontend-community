@@ -158,7 +158,11 @@ let pendingDeviceUpdate: { etag: string; id: string; key: string; payloadJSON: s
 
 function requestedTabKey() {
   const requested = String(route.query.tab ?? '')
-  return requested === 'algorithms' || requested === 'join' || requested === 'automate' || requested === 'give-an-alarm'
+  return requested === 'telemetry' ||
+    requested === 'algorithms' ||
+    requested === 'join' ||
+    requested === 'automate' ||
+    requested === 'give-an-alarm'
     ? requested
     : ''
 }
@@ -321,10 +325,9 @@ const getDeviceDetail = async () => {
     return
   }
   try {
-    const { device, etag } = await deviceNative.get(id)
+    let { device, etag } = await deviceNative.get(id)
     if (currentRequestId !== detailRequestId) return
-    deviceETag = etag
-    void refreshRuntimeState(id, currentRequestId)
+    let waitForConnector = false
 
     if (!device.templateId) {
       void deviceNative
@@ -344,10 +347,24 @@ const getDeviceDetail = async () => {
       try {
         const { template } = await templateNative.get(device.templateId)
         templateName = template.name
+        waitForConnector = template.configuration.access.mode === 'protocol_connector'
       } catch (error) {
         relatedTemplateError.value = error instanceof Error ? error.message : '设备模板名称暂不可读取。'
       }
     }
+    // Registration and the first connector poll happen asynchronously after creation.
+    if (waitForConnector && route.query.tab === 'telemetry') {
+      for (let attempt = 0; !device.runtimeRef && attempt < 8; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        if (currentRequestId !== detailRequestId) return
+        const latest = await deviceNative.get(id)
+        device = latest.device
+        etag = latest.etag
+      }
+    }
+    if (currentRequestId !== detailRequestId) return
+    deviceETag = etag
+    void refreshRuntimeState(id, currentRequestId)
     let gatewayName = ''
     if (device.gatewayId) {
       try {

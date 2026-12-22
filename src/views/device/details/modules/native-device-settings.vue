@@ -25,6 +25,7 @@ const currentTemplateId = ref<string | null>(null)
 const deviceEtag = ref('')
 const deviceVersion = ref(0)
 const runtimeReady = ref(false)
+const endpoint = ref<{ host: string; port: number; unitId: number } | null>(null)
 const currentNumber = ref('')
 const newNumber = ref('')
 const numberReason = ref('')
@@ -55,6 +56,17 @@ async function load() {
     if (current !== generation) return
     bindingEtag.value = binding.etag
     currentTemplateId.value = binding.binding.templateId
+    const parameters = binding.binding.deviceParameters
+    const access = templatePage.items.find(t => t.id === binding.binding.templateId)?.configuration.access
+    endpoint.value =
+      device.device.deviceKind === 'standalone' &&
+      access?.mode === 'protocol_connector' &&
+      /^modbus[_-]tcp$/i.test(access.protocol) &&
+      typeof parameters?.host === 'string' &&
+      typeof parameters.port === 'number' &&
+      typeof parameters.unitId === 'number'
+        ? { host: parameters.host, port: parameters.port, unitId: parameters.unitId }
+        : null
     selectedTemplateId.value = binding.binding.templateId
     deviceEtag.value = device.etag
     deviceVersion.value = Number(device.device.resourceVersion)
@@ -215,6 +227,13 @@ onBeforeUnmount(() => {
         <NAlert v-if="failure.binding" type="error" class="mt-2">{{ failure.binding }}</NAlert>
       </NCard>
 
+      <NCard v-if="endpoint" title="Modbus TCP 直连" size="small">
+        <NDescriptions :column="3" bordered size="small">
+          <NDescriptionsItem label="IP 地址">{{ endpoint.host }}</NDescriptionsItem>
+          <NDescriptionsItem label="端口">{{ endpoint.port }}</NDescriptionsItem>
+          <NDescriptionsItem label="从站地址">{{ endpoint.unitId }}</NDescriptionsItem>
+        </NDescriptions>
+      </NCard>
       <NCard title="设备编号" size="small">
         <div class="mb-2">当前编号：{{ currentNumber || '--' }}</div>
         <div class="flex flex-wrap items-center gap-3">

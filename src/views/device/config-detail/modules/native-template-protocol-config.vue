@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import ModbusCommands from '../../config-edit/ModbusCommands.vue'
+import type { Command } from '../../config-edit/modbus-commands'
+import { protocolName, supportsTopicMapping, isModbusProtocol } from '../../config-edit/protocol-options'
 import { nanoid } from '@sa/utils'
 import { v4 as uuidv4 } from 'uuid'
 import { computed, h, onBeforeUnmount, ref, watch } from 'vue'
@@ -92,6 +95,8 @@ const canWrite = computed(() => canManageDeviceGroups(authStore.userInfo.roles))
 const configuration = computed(() => template.value?.configuration ?? null)
 const builtinMqtt = computed(() => isBuiltinNativeMqttConfiguration(configuration.value))
 const access = computed(() => configuration.value?.access ?? null)
+const modbus = computed(() => isModbusProtocol(access.value?.protocol))
+const showTopicMapping = computed(() => supportsTopicMapping(access.value))
 const mappings = computed<TopicMapping[]>(() => configuration.value?.topicMappings ?? [])
 const hasModel = computed(() => Boolean(configuration.value?.model))
 const busy = computed(() => saving.value || Boolean(pendingAttempt.value))
@@ -189,6 +194,7 @@ async function loadTemplate(templateId = props.id) {
 }
 
 function openCreate() {
+  if (!showTopicMapping.value) return
   form.value = { ...emptyForm(), id: uuidv4({ random: globalThis.crypto.getRandomValues(new Uint8Array(16)) }) }
   editingId.value = null
   formError.value = ''
@@ -381,6 +387,9 @@ const columns: DataTableColumns<TopicMapping> = [
   }
 ]
 
+const readOnlyMappingColumns = columns.filter(
+  column => !('key' in column) || !['actions', 'enabled'].includes(String(column.key))
+)
 function guardPendingNavigation(): boolean {
   const attempt = getTemplateTopicAttempt(props.id) || pendingAttempt.value
   if (!attempt) return true
@@ -455,7 +464,26 @@ onBeforeUnmount(() => {
       <NSpace vertical>
         <NAlert v-if="!canWrite" type="info" :show-icon="false">当前账号没有设备模板写权限，本页仅可查看。</NAlert>
 
-        <NDescriptions v-if="access" bordered :column="2" size="small" title="接入信息">
+        <NDescriptions v-if="access && modbus" bordered :column="2" size="small" title="Modbus 采集配置">
+          <NDescriptionsItem label="接入协议">{{ protocolName(access.protocol) }}</NDescriptionsItem>
+          <NDescriptionsItem label="插件版本">{{ access.providerVersion || '—' }}</NDescriptionsItem>
+          <NDescriptionsItem v-if="access.parameters.unitId != null" label="从站地址">
+            {{ access.parameters.unitId ?? '—' }}
+          </NDescriptionsItem>
+          <NDescriptionsItem v-if="access.parameters.address != null" label="起始地址">
+            {{ access.parameters.address ?? '—' }}
+          </NDescriptionsItem>
+          <NDescriptionsItem v-if="access.parameters.quantity != null" label="寄存器数量">
+            {{ access.parameters.quantity ?? '—' }}
+          </NDescriptionsItem>
+          <NDescriptionsItem v-if="access.parameters.intervalSeconds != null" label="采集间隔">
+            {{ access.parameters.intervalSeconds }} 秒
+          </NDescriptionsItem>
+          <NDescriptionsItem v-if="access.parameters.identifier" label="属性标识符">
+            {{ access.parameters.identifier }}
+          </NDescriptionsItem>
+        </NDescriptions>
+        <NDescriptions v-else-if="access" bordered :column="2" size="small" title="接入信息">
           <NDescriptionsItem label="接入方式">{{ access.mode }}</NDescriptionsItem>
           <NDescriptionsItem label="协议">{{ access.protocol }}</NDescriptionsItem>
           <NDescriptionsItem label="Provider ID">{{ access.providerId || '—' }}</NDescriptionsItem>
@@ -472,7 +500,12 @@ onBeforeUnmount(() => {
           </NDescriptionsItem>
         </NDescriptions>
 
-        <NSpace justify="space-between" align="center">
+        <ModbusCommands
+          v-if="modbus && Array.isArray(access?.parameters.CommandRawList)"
+          :rows="access.parameters.CommandRawList as Command[]"
+          readonly
+        />
+        <NSpace v-if="showTopicMapping" justify="space-between" align="center">
           <span class="text-gray-500">
             Topic 映射与模板当前配置一起保存；协议插件参数由连接器能力提供，不在本页编辑。
           </span>
@@ -481,13 +514,23 @@ onBeforeUnmount(() => {
           </NButton>
         </NSpace>
 
-        <NDataTable :columns="columns" :data="mappings" :row-key="row => row.id" :pagination="false">
+        <NAlert v-if="!showTopicMapping && mappings.length" type="info">
+          此协议不配置 MQTT 主题。以下为已保存的历史映射，仅供查看。
+        </NAlert>
+        <NDataTable
+          v-if="showTopicMapping || mappings.length"
+          :columns="showTopicMapping ? columns : readOnlyMappingColumns"
+          :data="mappings"
+          :row-key="row => row.id"
+          :pagination="false"
+        >
           <template #empty><NEmpty size="small" description="此模板当前没有 Topic 映射。" /></template>
         </NDataTable>
       </NSpace>
     </NSpin>
 
     <NModal
+      v-if="showTopicMapping"
       v-model:show="editorVisible"
       preset="card"
       :mask-closable="false"

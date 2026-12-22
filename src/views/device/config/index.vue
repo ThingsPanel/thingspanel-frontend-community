@@ -1,7 +1,7 @@
 <script lang="tsx" setup>
 import DeviceActions from '../shared/DeviceActions.vue'
 import ResourceHubNav from '@/components/ResourceHubNav.vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { onMounted, ref, computed, h, onActivated } from 'vue'
 import { NButton, NInput, NIcon, NPagination, NDataTable, NTag, NSpace, NEmpty, NModal } from 'naive-ui'
 import { IosSearch } from '@vicons/ionicons4'
@@ -25,6 +25,7 @@ import { tableThemeOverrides } from '@/utils/table-theme'
 
 defineProps<{ hubView?: string }>()
 const route = useRoute()
+const router = useRouter()
 const { routerPushByKey } = useRouterPush()
 const authStore = useAuthStore()
 const canWrite = computed(() => canManageDeviceGroups(authStore.userInfo.roles))
@@ -115,7 +116,7 @@ const handleReset = async () => {
 // 新建配置
 const handleAddNew = () => {
   if (!canWrite.value) return
-  routerPushByKey('device_config-edit')
+  void router.push('/device/template/create')
 }
 
 // Open the native template detail; editing remains a separate explicit action.

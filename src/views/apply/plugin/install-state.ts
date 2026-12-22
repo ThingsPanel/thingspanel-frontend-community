@@ -132,3 +132,13 @@ export function isHttpUrl(value: string): boolean {
     return false
   }
 }
+
+// Release catalog entries use numeric major.minor.patch versions.
+export function newerCatalogVersion(installed: string, offered: string) {
+  const release = /^\d+\.\d+\.\d+$/
+  if (!release.test(installed) || !release.test(offered)) return false
+  const old = installed.split('.').map(Number)
+  const next = offered.split('.').map(Number)
+  const index = old.findIndex((n, i) => n !== next[i])
+  return index >= 0 && next[index] > old[index]
+}

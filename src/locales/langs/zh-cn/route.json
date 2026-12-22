@@ -93,7 +93,7 @@
   "route.device_details-child": "子设备详情",
   "route.device_config": "设备模板",
   "route.device_config-detail": "设备模板详情",
-  "route.device_config-edit": "编辑设备",
+  "route.device_config-edit": "编辑设备模板",
   "route.system-management-user": "系统管理(租户)",
   "route.system-management-user_system-log": "系统日志",
   "route.visualization": "可视化",
