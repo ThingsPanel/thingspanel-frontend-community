@@ -10,7 +10,6 @@ import { loginModuleRecord } from '@/constants/app'
 import { useSysSettingStore } from '@/store/modules/sys-setting'
 import { fetchTenantSetupState } from '@/service/api/auth'
 import PwdLogin from './modules/pwd-login.vue'
-import CodeLogin from './modules/code-login.vue'
 import Register from './modules/register.vue'
 import RegisterByEmail from './modules/register-email.vue'
 import RegisterSuperAdmin from './modules/register-super-admin.vue'
@@ -50,7 +49,6 @@ interface LoginModule {
 
 const modules: LoginModule[] = [
   { key: 'pwd-login', label: loginModuleRecord['pwd-login'], component: PwdLogin },
-  { key: 'code-login', label: loginModuleRecord['code-login'], component: CodeLogin },
   { key: 'register', label: loginModuleRecord.register, component: Register },
   { key: 'register-email', label: loginModuleRecord.register, component: RegisterByEmail },
   { key: 'register-super-admin', label: loginModuleRecord.register, component: RegisterSuperAdmin },
@@ -92,6 +90,8 @@ const effectiveModule = computed(() => {
   if (setupState.value && !setupState.value.has_admin) {
     return 'register-super-admin'
   }
+  // The SMS form does not yet establish a session. Keep old links usable.
+  if (props.module === 'code-login') return defaultModule.value
   if (props.module && props.module !== 'pwd-login') {
     return props.module
   }
@@ -114,8 +114,6 @@ const moduleTitle = computed(() => {
       return '完成初始化'
     case 'reset-pwd':
       return $t('page.login.resetPwd.title')
-    case 'code-login':
-      return $t('page.login.codeLogin.title')
     default:
       return $t('page.login.pwdLogin.title')
   }
