@@ -85,11 +85,6 @@ const uplinkTopicOptionSource: TopicOptionSource[] = [
     descriptionKey: 'generate.topicMapping.options.uplink.devicesEvent'
   },
   {
-    label: 'ota/devices/progress',
-    value: 'ota/devices/progress',
-    descriptionKey: 'generate.topicMapping.options.uplink.otaProgress'
-  },
-  {
     label: 'gateway/telemetry',
     value: 'gateway/telemetry',
     descriptionKey: 'generate.topicMapping.options.uplink.gatewayTelemetry'
@@ -146,11 +141,6 @@ const downlinkTopicOptionSource: TopicOptionSource[] = [
     label: 'devices/command/{device_number}/+',
     value: 'devices/command/{device_number}/+',
     descriptionKey: 'generate.topicMapping.options.downlink.devicesCommand'
-  },
-  {
-    label: 'ota/devices/inform/{device_number}',
-    value: 'ota/devices/inform/{device_number}',
-    descriptionKey: 'generate.topicMapping.options.downlink.otaInform'
   },
   {
     label: 'gateway/telemetry/control/{device_number}',
