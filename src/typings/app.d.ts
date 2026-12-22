@@ -572,8 +572,6 @@ declare namespace App {
         apply_in: string
         product: string
         product_list: string
-        'product_update-ota': string
-        'product_update-package': string
         'management_ordinary-user': string
         visualization_panel: string
         'visualization_big-screen': string

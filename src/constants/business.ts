@@ -128,22 +128,6 @@ export const dataClearSettingCleanupTypeLabels: Record<GeneralSetting.CleanupTyp
   2: $t('card.operationLog')
 }
 
-export const signModeOptions = [
-  {
-    label: 'MD5',
-    value: 'MD5'
-  },
-  {
-    label: 'HAS256',
-    value: 'HAS256'
-  }
-]
-
-export const packageOptions = [
-  { label: $t('page.product.update-package.diff'), value: 1 },
-  { label: $t('page.product.update-package.full'), value: 2 }
-]
-
 export const memberNotificationLabels: Record<CustomRoute.routerSysFlagKey, string> = {
   EMAIL: $t('card.emailNotice'),
   APP: $t('card.appNotice'),

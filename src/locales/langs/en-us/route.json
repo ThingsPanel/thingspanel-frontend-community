@@ -61,8 +61,6 @@
   "route.data-service": "Data Services",
   "route.product": "Product Management",
   "route.product_list": "Product List",
-  "route.product_update-ota": "OTA",
-  "route.product_update-package": "Upgrade Package Management",
   "route.plugin": "Plugin Example",
   "route.plugin_charts": "Chart",
   "route.plugin_charts_antv": "AntV",
