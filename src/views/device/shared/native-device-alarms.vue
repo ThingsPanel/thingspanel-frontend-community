@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createReusableTemplate } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { NAlert, NButton, NEmpty, NFlex, NPopconfirm, NSelect, NTag, NTabs, NTabPane } from 'naive-ui'
 import { RouterLink, useRoute } from 'vue-router'
@@ -14,7 +15,8 @@ import { alarmLifecycleLabel, formatAlarmEvidence } from '@/utils/alarm-presenta
 import { formatDateTime } from '@/utils/common/datetime'
 import NativeAutomationPanel from './native-automation-panel.vue'
 
-const props = defineProps<{ deviceId: string }>()
+const props = defineProps<{ deviceId: string; historyOnly?: boolean }>()
+const [DefineHistory, HistoryList] = createReusableTemplate()
 const authStore = useAuthStore()
 const canAcknowledge = computed(() => authStore.userInfo.roles?.includes('TENANT_ADMIN') ?? false)
 const route = useRoute()
@@ -231,7 +233,146 @@ watch(
 </script>
 
 <template>
-  <NTabs v-model:value="selectedTab" type="line" animated>
+  <DefineHistory>
+    <NAlert v-if="pageError" class="mb-4" type="error" :show-icon="false">{{ pageError }}</NAlert>
+    <div v-if="loading && !alarms.length" class="py-8 text-center text-secondary">读取告警中…</div>
+    <NEmpty v-else-if="!alarms.length && !pageError" description="暂无告警记录" />
+    <div v-if="alarms.length" class="alarm-list">
+      <table aria-label="告警历史">
+        <thead>
+          <tr>
+            <th>发生时间</th>
+            <th>告警名称</th>
+            <th>级别</th>
+            <th>状态</th>
+            <th>最近检测</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          <template v-for="alarm in alarms" :key="alarm.id">
+            <tr class="alarm-row">
+              <td data-label="发生时间">
+                <time :datetime="alarm.opened_at">{{ formatDateTime(alarm.opened_at) }}</time>
+              </td>
+              <td data-label="告警名称">
+                <RouterLink
+                  v-if="canAcknowledge && ruleNames[alarm.policy_id]"
+                  class="rule-link"
+                  :to="{
+                    path: '/automation/rule-edit',
+                    query: { id: alarm.policy_id, device_id: deviceId, backType: 'device', alarmTab: 'history' }
+                  }"
+                >
+                  {{ ruleNames[alarm.policy_id] }}
+                </RouterLink>
+                <span v-else>{{ ruleNames[alarm.policy_id] || alarm.policy_key || '历史告警（名称不可用）' }}</span>
+              </td>
+              <td data-label="级别">{{ levelLabel(alarm.level) || '—' }}</td>
+              <td data-label="状态">
+                <NTag size="small" :bordered="false" :type="alarm.state === 'active' ? 'warning' : 'default'">
+                  {{ alarmLifecycleLabel(alarm) || '状态未知' }}
+                </NTag>
+              </td>
+              <td data-label="最近检测">{{ formatAlarmEvidence(alarm.last_evidence) || '—' }}</td>
+              <td data-label="操作">
+                <NFlex align="center" :size="12">
+                  <NButton
+                    text
+                    size="small"
+                    type="primary"
+                    :aria-expanded="expandedId === alarm.id"
+                    @click="expandedId = expandedId === alarm.id ? null : alarm.id"
+                  >
+                    {{ expandedId === alarm.id ? '收起' : '详情' }}
+                  </NButton>
+                  <NPopconfirm
+                    v-if="canAcknowledge && alarm.state === 'active' && !alarm.acked_at"
+                    :positive-text="pendingRequestIds[alarm.id] ? '重试确认' : '确认告警'"
+                    negative-text="取消"
+                    @positive-click="acknowledge(alarm)"
+                  >
+                    <template #trigger>
+                      <NButton
+                        size="small"
+                        text
+                        type="primary"
+                        :disabled="isAckPending(alarm.id) || isReadingBack(alarm.id)"
+                        :loading="isAckPending(alarm.id) || isReadingBack(alarm.id)"
+                      >
+                        {{ pendingRequestIds[alarm.id] ? '重试确认' : '确认告警' }}
+                      </NButton>
+                    </template>
+                    确认只记录已知悉，不会恢复或清除告警。
+                  </NPopconfirm>
+                  <NButton
+                    v-else-if="ackWarnings[alarm.id]"
+                    size="small"
+                    :loading="isReadingBack(alarm.id)"
+                    @click="loadAlarms"
+                  >
+                    刷新状态
+                  </NButton>
+                </NFlex>
+              </td>
+            </tr>
+            <tr v-if="expandedId === alarm.id" class="detail-row">
+              <td colspan="6">
+                <div class="timeline">
+                  <span>发生 {{ formatDateTime(alarm.opened_at) }}</span>
+                  <span v-if="alarm.acked_at">确认 {{ formatDateTime(alarm.acked_at) }}</span>
+                  <span v-if="alarm.cleared_at">恢复 {{ formatDateTime(alarm.cleared_at) }}</span>
+                </div>
+                <details class="alarm-details">
+                  <summary>技术详情</summary>
+                  <dl>
+                    <dt>规则标识</dt>
+                    <dd>{{ alarm.policy_key }}</dd>
+                    <dt>规则 ID</dt>
+                    <dd>{{ alarm.policy_id }}</dd>
+                    <dt>设备 ID</dt>
+                    <dd>{{ alarm.subject_id }}</dd>
+                    <template v-if="alarm.acked_by">
+                      <dt>确认人 ID</dt>
+                      <dd>{{ alarm.acked_by }}</dd>
+                    </template>
+                    <template v-if="alarm.last_evidence">
+                      <dt>原始证据</dt>
+                      <dd>{{ alarm.last_evidence }}</dd>
+                    </template>
+                  </dl>
+                </details>
+              </td>
+            </tr>
+            <tr v-if="ackWarnings[alarm.id]">
+              <td colspan="6">
+                <NAlert v-if="ackWarnings[alarm.id]" class="mt-3" type="warning" :show-icon="false">
+                  <NFlex justify="space-between" align="center">
+                    <span>{{ ackWarnings[alarm.id] }}</span>
+                    <NButton size="small" :loading="isReadingBack(alarm.id)" @click="readBackAlarm(alarm.id)">
+                      重新读回
+                    </NButton>
+                  </NFlex>
+                </NAlert>
+              </td>
+            </tr>
+          </template>
+        </tbody>
+      </table>
+    </div>
+    <NFlex v-if="hasMoreAlarms" justify="center" class="mt-4">
+      <NButton :loading="loading" @click="loadMoreAlarms">加载更多告警</NButton>
+    </NFlex>
+  </DefineHistory>
+  <div v-if="historyOnly" class="alarm-history">
+    <NFlex align="center" class="mb-5" :size="12">
+      <NSelect v-model:value="selectedState" aria-label="告警状态" :options="stateOptions" style="width: 156px" />
+      <NButton type="primary" :loading="loading" @click="loadAlarms">刷新</NButton>
+      <span v-if="!loading && !pageError" class="alarm-count">共 {{ totalAlarms }} 条</span>
+    </NFlex>
+    <HistoryList />
+  </div>
+  <NTabs v-else v-model:value="selectedTab" type="line" animated>
     <template #suffix>
       <NFlex v-if="selectedTab === 'history'" align="center" :size="8">
         <NSelect
@@ -249,135 +390,7 @@ watch(
         告警历史
         <span v-if="!loading && !pageError" class="alarm-count">（{{ totalAlarms }}）</span>
       </template>
-      <NAlert v-if="pageError" class="mb-4" type="error" :show-icon="false">{{ pageError }}</NAlert>
-      <div v-if="loading && !alarms.length" class="py-8 text-center text-secondary">读取告警中…</div>
-      <NEmpty v-else-if="!alarms.length && !pageError" description="暂无告警记录" />
-      <div v-if="alarms.length" class="alarm-list">
-        <table aria-label="告警历史">
-          <thead>
-            <tr>
-              <th>发生时间</th>
-              <th>告警名称</th>
-              <th>级别</th>
-              <th>状态</th>
-              <th>最近检测</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-for="alarm in alarms" :key="alarm.id">
-              <tr class="alarm-row">
-                <td data-label="发生时间">
-                  <time :datetime="alarm.opened_at">{{ formatDateTime(alarm.opened_at) }}</time>
-                </td>
-                <td data-label="告警名称">
-                  <RouterLink
-                    v-if="canAcknowledge && ruleNames[alarm.policy_id]"
-                    class="rule-link"
-                    :to="{
-                      path: '/automation/rule-edit',
-                      query: { id: alarm.policy_id, device_id: deviceId, backType: 'device', alarmTab: 'history' }
-                    }"
-                  >
-                    {{ ruleNames[alarm.policy_id] }}
-                  </RouterLink>
-                  <span v-else>{{ ruleNames[alarm.policy_id] || '历史告警（名称不可用）' }}</span>
-                </td>
-                <td data-label="级别">{{ levelLabel(alarm.level) || '—' }}</td>
-                <td data-label="状态">
-                  <NTag size="small" :bordered="false" :type="alarm.state === 'active' ? 'warning' : 'default'">
-                    {{ alarmLifecycleLabel(alarm) || '状态未知' }}
-                  </NTag>
-                </td>
-                <td data-label="最近检测">{{ formatAlarmEvidence(alarm.last_evidence) || '—' }}</td>
-                <td data-label="操作">
-                  <NFlex align="center" :size="12">
-                    <NButton
-                      text
-                      size="small"
-                      type="primary"
-                      :aria-expanded="expandedId === alarm.id"
-                      @click="expandedId = expandedId === alarm.id ? null : alarm.id"
-                    >
-                      {{ expandedId === alarm.id ? '收起' : '详情' }}
-                    </NButton>
-                    <NPopconfirm
-                      v-if="canAcknowledge && alarm.state === 'active' && !alarm.acked_at"
-                      :positive-text="pendingRequestIds[alarm.id] ? '重试确认' : '确认告警'"
-                      negative-text="取消"
-                      @positive-click="acknowledge(alarm)"
-                    >
-                      <template #trigger>
-                        <NButton
-                          size="small"
-                          text
-                          type="primary"
-                          :disabled="isAckPending(alarm.id) || isReadingBack(alarm.id)"
-                          :loading="isAckPending(alarm.id) || isReadingBack(alarm.id)"
-                        >
-                          {{ pendingRequestIds[alarm.id] ? '重试确认' : '确认告警' }}
-                        </NButton>
-                      </template>
-                      确认只记录已知悉，不会恢复或清除告警。
-                    </NPopconfirm>
-                    <NButton
-                      v-else-if="ackWarnings[alarm.id]"
-                      size="small"
-                      :loading="isReadingBack(alarm.id)"
-                      @click="loadAlarms"
-                    >
-                      刷新状态
-                    </NButton>
-                  </NFlex>
-                </td>
-              </tr>
-              <tr v-if="expandedId === alarm.id" class="detail-row">
-                <td colspan="6">
-                  <div class="timeline">
-                    <span>发生 {{ formatDateTime(alarm.opened_at) }}</span>
-                    <span v-if="alarm.acked_at">确认 {{ formatDateTime(alarm.acked_at) }}</span>
-                    <span v-if="alarm.cleared_at">恢复 {{ formatDateTime(alarm.cleared_at) }}</span>
-                  </div>
-                  <details class="alarm-details">
-                    <summary>技术详情</summary>
-                    <dl>
-                      <dt>规则标识</dt>
-                      <dd>{{ alarm.policy_key }}</dd>
-                      <dt>规则 ID</dt>
-                      <dd>{{ alarm.policy_id }}</dd>
-                      <dt>设备 ID</dt>
-                      <dd>{{ alarm.subject_id }}</dd>
-                      <template v-if="alarm.acked_by">
-                        <dt>确认人 ID</dt>
-                        <dd>{{ alarm.acked_by }}</dd>
-                      </template>
-                      <template v-if="alarm.last_evidence">
-                        <dt>原始证据</dt>
-                        <dd>{{ alarm.last_evidence }}</dd>
-                      </template>
-                    </dl>
-                  </details>
-                </td>
-              </tr>
-              <tr v-if="ackWarnings[alarm.id]">
-                <td colspan="6">
-                  <NAlert v-if="ackWarnings[alarm.id]" class="mt-3" type="warning" :show-icon="false">
-                    <NFlex justify="space-between" align="center">
-                      <span>{{ ackWarnings[alarm.id] }}</span>
-                      <NButton size="small" :loading="isReadingBack(alarm.id)" @click="readBackAlarm(alarm.id)">
-                        重新读回
-                      </NButton>
-                    </NFlex>
-                  </NAlert>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
-      <NFlex v-if="hasMoreAlarms" justify="center" class="mt-4">
-        <NButton :loading="loading" @click="loadMoreAlarms">加载更多告警</NButton>
-      </NFlex>
+      <HistoryList />
     </NTabPane>
     <NTabPane name="policies" tab="告警规则">
       <NativeAutomationPanel scope="device" :target-id="deviceId" kind="alarm_policy" />
@@ -386,6 +399,36 @@ watch(
 </template>
 
 <style scoped>
+.alarm-history .alarm-count {
+  margin-left: auto;
+  color: var(--tp-body);
+}
+.alarm-history .alarm-list {
+  max-height: 55vh;
+  overflow: auto;
+  border: 1px solid var(--tp-divider);
+  border-radius: var(--tp-panel-radius);
+  color: var(--tp-body);
+}
+.alarm-history .alarm-list th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-weight: 500;
+  background: var(--tp-header);
+  color: var(--tp-heading);
+}
+.alarm-history .alarm-list :is(th, td) {
+  border-color: var(--tp-divider);
+}
+.alarm-history .alarm-list tr:last-child td {
+  border-bottom: 0;
+}
+.alarm-history .alarm-row:hover,
+.alarm-history .detail-row {
+  background: var(--tp-tint);
+}
+
 .alarm-filter {
   width: clamp(88px, 12vw, 128px);
 }
