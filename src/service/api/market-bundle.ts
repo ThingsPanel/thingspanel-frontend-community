@@ -208,7 +208,7 @@ export interface MarketBundleDetail {
 
 const NOT_IMPLEMENTED: MarketApiError = {
   code: 'NOT_IMPLEMENTED',
-  message: '该接口尚未接通后端，请等待后续版本',
+  message: '该功能暂不可用',
   httpStatus: 501
 }
 
@@ -631,7 +631,7 @@ export async function getBundlePrecheckInfo(
 
 const ERROR_CODE_MESSAGES: Record<string, { zh: string; en: string; isBlocking: boolean }> = {
   NOT_IMPLEMENTED: {
-    zh: '该功能尚未接通后端',
+    zh: '该功能暂不可用',
     en: 'This feature is not yet available',
     isBlocking: true
   },

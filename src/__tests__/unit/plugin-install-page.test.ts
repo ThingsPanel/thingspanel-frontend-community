@@ -61,6 +61,17 @@ describe('plugin install page', () => {
     api.getInstallation.mockResolvedValue({ data: null, error: null })
   })
 
+  it.each(['homeassistant', 'unknown'])('opens only matching resource links without installing %s', async id => {
+    api.getInstallCatalog.mockResolvedValue({ data: catalog(), error: null })
+    const w = mount(InstallPlugins, { attachTo: document.body, props: { requestedPlugin: id } })
+    await flushPromises()
+    const dialog = document.body.querySelector('.n-modal')
+    if (id === 'homeassistant') expect(dialog?.textContent).toContain('Home Assistant')
+    else expect(dialog).toBeNull()
+    expect(api.submitInstall).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
   it('shows the catalog card with its state', async () => {
     api.getInstallCatalog.mockResolvedValue({ data: catalog(installed()), error: null })
     const w = mount(InstallPlugins, { attachTo: document.body })

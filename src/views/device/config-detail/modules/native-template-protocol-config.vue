@@ -312,7 +312,7 @@ async function sendAttempt(attempt: TopicMappingSaveAttempt) {
     }
     const retained = markTemplateTopicUnknown(templateId, generation)
     pendingAttempt.value = retained || attempt
-    message.error('保存结果尚未确认。请重试同一请求；请求内容和并发标识保持不变。')
+    message.error('暂时无法确认是否保存成功。请在当前页面重试，不要修改已提交的内容。')
   } finally {
     if (currentSessionIs(generation, templateId)) saving.value = false
   }

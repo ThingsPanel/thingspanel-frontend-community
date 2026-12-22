@@ -840,8 +840,8 @@ const fetchData = async (params: Record<string, any>) => {
   } catch (error) {
     if (generation !== deviceListRequestGeneration) return { error, data: { list: [], total: 0 } }
     deviceListRefreshing.value = false
-    deviceListError.value = error instanceof Error ? error.message : '原生设备列表读取失败'
-    message.error(error instanceof Error ? error.message : '原生设备列表读取失败')
+    deviceListError.value = error instanceof Error ? error.message : '设备列表读取失败，请刷新重试。'
+    message.error(error instanceof Error ? error.message : '设备列表读取失败，请刷新重试。')
     return { error, data: { list: [], total: 0 } }
   }
   if (generation !== deviceListRequestGeneration) {
