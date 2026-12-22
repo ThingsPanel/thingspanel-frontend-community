@@ -434,9 +434,7 @@ const clickGateway = () => {
     }
   })
 }
-const clickAlarmHistory = () => {
-  tabValue.value = 'give-an-alarm'
-}
+const showAlarmHistory = ref(false)
 
 onBeforeMount(() => {
   getDeviceDetail()
@@ -590,7 +588,17 @@ const isEmbeddedHost = computed(() => {
 
         <DeviceStatusHistory v-model:visible="showStatusHistoryDialog" :device-id="getDeviceId()" />
 
-        <NFlex class="device-details-meta">
+        <NModal
+          v-model:show="showAlarmHistory"
+          preset="card"
+          :title="$t('common.alarmHistory')"
+          :bordered="false"
+          style="width: min(1040px, 96vw); max-height: 92vh; overflow-y: auto"
+        >
+          <GiveAnAlarm :id="getDeviceId()" history-only />
+        </NModal>
+
+        <NFlex class="device-details-meta" align="center">
           <div class="device-details-meta-item">
             <span class="device-details-meta-label">ID:</span>
             <span>{{ getDeviceId() || '--' }}</span>
@@ -635,9 +643,9 @@ const isEmbeddedHost = computed(() => {
             <!-- 历史记录 -->
             <SvgIcon local-icon="history" style="margin-left: 5px" class="text-18px text-primary" />
           </NButton>
-          <NButton quaternary size="small" @click="clickAlarmHistory">
+          <NButton quaternary size="small" @click="showAlarmHistory = true">
             <template #icon><SvgIcon local-icon="AlertFilled" /></template>
-            查看告警
+            {{ $t('common.alarmHistory') }}
           </NButton>
           <NTooltip v-if="runtimeStateError" trigger="hover">
             <template #trigger><span class="device-details-state-error">状态读取失败</span></template>
@@ -764,6 +772,9 @@ const isEmbeddedHost = computed(() => {
 }
 
 .device-details-state-error {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   color: var(--n-error-color, #d03050);
   font-size: 12px;
 }
