@@ -612,9 +612,9 @@ onMounted(async () => {
                   />
                 </NFlex>
                 <NFlex align="center" class="mt-2">
-                  <span class="hint">一次最多影响</span>
-                  <NInputNumber v-model:value="form.maxTargets" :min="1" :max="5000" class="w-120px" />
-                  <span class="hint">台设备，超出会被服务端拒绝，避免误操作全场</span>
+                  <span class="hint">每批执行</span>
+                  <NInputNumber v-model:value="form.maxTargets" :min="1" :max="1000" :precision="0" class="w-120px" />
+                  <span class="hint">台设备（1–1000），超出后自动分批执行</span>
                 </NFlex>
               </div>
             </NFormItem>

@@ -62,7 +62,6 @@ interface FieldForm {
   defaultIsNull: boolean
   booleanDefault: boolean | null
   description: string
-  descriptionIsNull: boolean
   enabled: boolean
   enumValues: CustomFieldEnumValue[]
 }
@@ -96,7 +95,6 @@ function defaultForm(): FieldForm {
     defaultIsNull: false,
     booleanDefault: false,
     description: '',
-    descriptionIsNull: true,
     enabled: false,
     enumValues: []
   }
@@ -108,10 +106,10 @@ function cloneDefinition(definition: CustomFieldDefinition): CustomFieldDefiniti
 
 const definitions = computed(() => template.value?.configuration.customFieldDefinitions || [])
 const typeOptions = [
-  { label: 'String', value: 'string' },
-  { label: 'Number', value: 'number' },
-  { label: 'Boolean', value: 'boolean' },
-  { label: 'Enum', value: 'enum' }
+  { label: '文本', value: 'string' },
+  { label: '数值', value: 'number' },
+  { label: '布尔值', value: 'boolean' },
+  { label: '枚举', value: 'enum' }
 ]
 
 function loadForm(definition?: CustomFieldDefinition) {
@@ -133,7 +131,6 @@ function loadForm(definition?: CustomFieldDefinition) {
     defaultIsNull: definition.defaultValue === null,
     booleanDefault: typeof definition.defaultValue === 'boolean' ? definition.defaultValue : null,
     description: definition.description ?? '',
-    descriptionIsNull: definition.description === null,
     enabled: definition.enabled,
     enumValues: definition.enumValues.map(value => ({ ...value }))
   }
@@ -236,7 +233,7 @@ function fullNewDefinition(): CustomFieldDefinition {
     name: form.value.name,
     type: form.value.type,
     defaultValue,
-    description: form.value.descriptionIsNull ? null : form.value.description,
+    description: form.value.description || null,
     enumValues
   })
 }
@@ -249,7 +246,7 @@ function editedDefinitionChanges(): ReturnType<typeof buildCustomFieldUpsert> {
     if (key === 'name') proposed.name = form.value.name
     else if (key === 'type') proposed.type = form.value.type
     else if (key === 'defaultValue') proposed.defaultValue = parsedDefault()
-    else if (key === 'description') proposed.description = form.value.descriptionIsNull ? null : form.value.description
+    else if (key === 'description') proposed.description = form.value.description || null
     else if (key === 'enabled') proposed.enabled = form.value.enabled
     else if (key === 'enumValues')
       proposed.enumValues = form.value.type === 'enum' ? form.value.enumValues.map(value => ({ ...value })) : []
@@ -598,7 +595,7 @@ onBeforeUnmount(() => {
           </NButton>
         </NAlert>
         <NAlert v-if="formError" type="error" :show-icon="false" class="mb-3">{{ formError }}</NAlert>
-        <NFormItem label="Key" required>
+        <NFormItem label="标识符" required>
           <NInput
             v-model:value="form.key"
             :disabled="Boolean(editingKey) || Boolean(pendingAttempt)"
@@ -641,7 +638,7 @@ onBeforeUnmount(() => {
           <NCheckbox
             v-if="form.type === 'string'"
             v-model:checked="form.defaultIsNull"
-            class="ml-3"
+            class="ml-3 shrink-0 whitespace-nowrap"
             :disabled="Boolean(pendingAttempt)"
             @update:checked="markDirty('defaultValue')"
           >
@@ -674,26 +671,13 @@ onBeforeUnmount(() => {
           </NDynamicInput>
         </NFormItem>
         <NFormItem :label="$t('custom.groupPage.description')">
-          <NSpace vertical class="w-full">
-            <NInput
-              v-model:value="form.description"
-              type="textarea"
-              :disabled="Boolean(pendingAttempt)"
-              @update:value="
-                () => {
-                  form.descriptionIsNull = false
-                  markDirty('description')
-                }
-              "
-            />
-            <NCheckbox
-              v-model:checked="form.descriptionIsNull"
-              :disabled="Boolean(pendingAttempt)"
-              @update:checked="markDirty('description')"
-            >
-              保存为 null
-            </NCheckbox>
-          </NSpace>
+          <NInput
+            v-model:value="form.description"
+            type="textarea"
+            placeholder="选填"
+            :disabled="Boolean(pendingAttempt)"
+            @update:value="markDirty('description')"
+          />
         </NFormItem>
         <NSpace justify="end">
           <NButton :disabled="saving || Boolean(pendingAttempt)" @click="closeEditor">

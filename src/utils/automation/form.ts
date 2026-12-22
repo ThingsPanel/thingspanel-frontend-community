@@ -92,7 +92,7 @@ export function emptyStep(kind: Step['kind'] = 'action'): FormStep {
   return {
     kind,
     device_ref: 'target',
-    action: 'telemetry',
+    action: 'attribute',
     identifier: '',
     value: '',
     wait: '',
@@ -176,7 +176,7 @@ function stepToForm(step: Step): FormStep {
   return {
     ...base,
     device_ref: step.device_ref ?? 'target',
-    action: (step.action as FormStep['action']) ?? 'telemetry',
+    action: (step.action as FormStep['action']) ?? base.action,
     identifier: step.identifier ?? '',
     value: step.value ?? '',
     wait: step.wait ?? '',
@@ -369,10 +369,23 @@ export function validateForm(form: FormModel): FormIssue[] {
   if (form.steps.length === 0) {
     issues.push({ field: 'definition.steps', code: 'empty_steps', message: '至少需要一个执行动作' })
   }
+  function checkActions(steps: FormStep[], path: string) {
+    steps.forEach((step, index) => {
+      const field = `${path}[${index}]`
+      if (step.kind === 'branch') {
+        checkActions(step.then, `${field}.then`)
+        checkActions(step.else, `${field}.else`)
+      }
+      if (step.kind === 'action' && !['attribute', 'command'].includes(step.action)) {
+        issues.push({ field: `${field}.action`, code: 'invalid_action', message: '请改选写属性或下发命令' })
+      }
+    })
+  }
+  checkActions(form.steps, 'definition.steps')
   form.steps.forEach((step, index) => {
     const field = `definition.steps[${index}]`
     if (step.kind === 'action' && !step.identifier) {
-      issues.push({ field: `${field}.identifier`, code: 'required', message: '请选择要写入的指标或命令' })
+      issues.push({ field: `${field}.identifier`, code: 'required', message: '请填写属性或命令标识符' })
     }
     if (step.kind === 'wait' && durationFromText(step.wait) === null) {
       issues.push({ field: `${field}.wait`, code: 'invalid_duration', message: '等待时长格式不正确，例如 30s、5m' })
@@ -389,10 +402,12 @@ export function validateForm(form: FormModel): FormIssue[] {
   if (form.holdFor.trim() && durationFromText(form.holdFor) === null) {
     issues.push({ field: 'definition.trigger.for', code: 'invalid_duration', message: '持续时长格式不正确，例如 5m' })
   }
-  if (form.mode === 'queued' || form.mode === 'parallel') {
-    if (!form.maxTargets || form.maxTargets <= 0) {
-      issues.push({ field: 'definition.targets.max_targets', code: 'required', message: '请填写目标设备上限' })
-    }
+  if (!Number.isInteger(form.maxTargets) || form.maxTargets < 1 || form.maxTargets > 1000) {
+    issues.push({
+      field: 'definition.targets.max_targets',
+      code: 'invalid_limit',
+      message: '每批设备数应为 1 到 1000 的整数'
+    })
   }
   return issues
 }
