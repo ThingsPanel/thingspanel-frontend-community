@@ -4,6 +4,7 @@ import type { VNodeChild } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationClientError } from '@/service/api/notification-v2'
+import { peopleApi } from '@/views/notification-live/people-api'
 import NotificationGroups from '@/views/alarm/notification-group/NotificationGroups.vue'
 
 const { api, getDefault, putDefault, getUserListMock, getPublishStatusMock, publishNativeGroupMock, authState } =
@@ -40,6 +41,7 @@ vi.mock('@/service/api/notification-v2', async importOriginal => {
   const original = await importOriginal<typeof import('@/service/api/notification-v2')>()
   return { ...original, notificationV2: api }
 })
+vi.mock('@/views/notification-live/people-api', () => ({ peopleApi: { groups: vi.fn() } }))
 vi.mock('@/service/api/notification', () => ({
   getNotificationDefaultPolicy: getDefault,
   putNotificationDefaultPolicy: putDefault,
@@ -429,6 +431,153 @@ describe('notification group page failure and conflict flow', () => {
     wrapper.unmount()
   })
 
+  it('uses email only for SMTP and submits original text or a customized message with translated tokens', async () => {
+    const wrapper = mount(NotificationGroups, { attachTo: document.body, global: { stubs } })
+    await flushPromises()
+    const click = (name: string) =>
+      wrapper
+        .findAll('button')
+        .find(b => b.text() === name)!
+        .trigger('click')
+    await click('Create custom policy')
+    await wrapper.get('#notification-group-name').setValue('Mail')
+    await wrapper.get('select').setValue('email-1')
+    expect(wrapper.text()).toContain('Recipient email')
+    expect(wrapper.text()).not.toMatch(/Provider template|Recipient kind|Contact field|Locale|JSON/)
+    const field = wrapper.get('[id$="-recipient-address"]')
+    await field.setValue('13800000000')
+    await click('Save')
+    expect(api.createGroup).not.toHaveBeenCalled()
+    await field.setValue('test@example.test')
+    await wrapper.get('input[value="custom"]').setValue(true)
+    await wrapper.get('[id$="-title"]').setValue('Alert')
+    await wrapper.get('[id$="-text"]').setValue('Now: ')
+    await click('Message body')
+    expect(wrapper.get('.policy-preview').text()).toContain('Now: {{Message body}}')
+    await wrapper.get('input[value="original"]').setValue(true)
+    await wrapper.get('input[value="custom"]').setValue(true)
+    await click('Save')
+    await flushPromises()
+    expect(api.createGroup.mock.calls[0][0].bindings[0]).toMatchObject({
+      recipientSource: { kind: 'literal', recipient: { kind: 'email', address: 'test@example.test' } },
+      contentBinding: { kind: 'text', title: 'Alert', text: 'Now: {{text}}' }
+    })
+    expect(api.testInstance).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('loads and edits a group recipient without changing the group or pinning a template version', async () => {
+    const group = {
+      id: 'policy',
+      name: 'Team alert',
+      enabled: true,
+      version: 2,
+      revision: 1,
+      migrationState: 'native',
+      bindings: [
+        {
+          bindingId: 'send',
+          instanceId: 'email-1',
+          recipientSource: { kind: 'recipientGroup', recipientGroupId: 'ops' },
+          contentBinding: { kind: 'text', title: '{{subject}}', text: '{{text}}' }
+        }
+      ]
+    }
+    const ops = { id: 'ops', name: 'Operations', version: 1, reachable: { email: 1, sms: 0 }, missing: [], members: [] }
+    vi.mocked(peopleApi.groups).mockResolvedValue({ items: [ops], total: 1 })
+    api.listGroups.mockResolvedValue({ data: { items: [group], total: 1 } })
+    api.getGroup.mockResolvedValue({ data: group })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    const click = (name: string) =>
+      wrapper
+        .findAll('button')
+        .find(b => b.text() === name)!
+        .trigger('click')
+    await flushPromises()
+    await click('Edit')
+    await flushPromises()
+    expect(wrapper.get<HTMLSelectElement>('select[id$="-recipient-group"]').element.value).toBe('ops')
+    expect(wrapper.text()).toContain('Operations')
+    expect(wrapper.find('[id$="-recipient-address"]').exists()).toBe(false)
+    await wrapper.get('input[value="literal"]').setValue(true)
+    await wrapper.get('input[value="recipientGroup"]').setValue(true)
+    await click('Save')
+    expect(api.updateGroup).not.toHaveBeenCalled()
+    await wrapper.get('select[id$="-recipient-group"]').setValue('ops')
+    await click('Save')
+    await flushPromises()
+    expect(api.updateGroup.mock.calls[0][1].bindings).toEqual(group.bindings)
+    wrapper.unmount()
+  })
+
+  it('switches from email to SMS without retaining an address and maps a pasted template without sending its text', async () => {
+    api.listInstances.mockResolvedValue({
+      data: {
+        items: [
+          { id: 'email-1', channel: 'email', enabled: true, name: 'Email' },
+          {
+            id: 'sms',
+            channel: 'sms',
+            enabled: true,
+            name: 'SMS',
+            pluginRegistrationId: 'ali',
+            config: { template_allowlist: ['SMS_1', 'SMS_2'] }
+          }
+        ]
+      }
+    })
+    api.listPlugins.mockResolvedValue({
+      data: {
+        items: [{ id: 'ali', pluginId: 'thingspanel.aliyunsms', manifest: { name: 'SMS', contentModes: ['template'] } }]
+      }
+    })
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    const click = (name: string) =>
+      wrapper
+        .findAll('button')
+        .find(b => b.text().startsWith(name))!
+        .trigger('click')
+    await flushPromises()
+    await click('Create custom policy')
+    await wrapper.get('#notification-group-name').setValue('SMS')
+    const account = wrapper.get('select')
+    await account.setValue('email-1')
+    await wrapper.get('[id$="-recipient-address"]').setValue('test@example.test')
+    await account.setValue('sms')
+    const phone = wrapper.get<HTMLInputElement>('[id$="-recipient-address"]')
+    expect(phone.element.value).toBe('')
+    expect(phone.attributes('aria-label')).toBe('Recipient phone')
+    await phone.setValue('13900000000')
+    await wrapper.get('select[id$="-template-id"]').setValue('SMS_2')
+    await wrapper.get('details.sample input').setValue('Value: ${event}, again: ${event}')
+    await click('Add detected variables')
+    await click('Save')
+    expect(api.createGroup).not.toHaveBeenCalled()
+    await wrapper.get('select[aria-label="Source 1"]').setValue('text')
+    expect(wrapper.get('.sample-output').text()).toContain('Water reached 31')
+    await click('Add variable')
+    await wrapper.get('input[aria-label="Variable name 2"]').setValue('event')
+    await wrapper.get('select[aria-label="Source 2"]').setValue('subject')
+    await click('Save')
+    expect(api.createGroup).not.toHaveBeenCalled()
+    await wrapper.get('input[aria-label="Variable name 2"]').setValue('title')
+    await click('Save')
+    await flushPromises()
+    const payload = api.createGroup.mock.calls[0][0]
+    expect(payload.bindings[0]).toMatchObject({
+      recipientSource: { kind: 'literal', recipient: { kind: 'phone', address: '13900000000' } },
+      contentBinding: {
+        kind: 'template',
+        templateId: 'SMS_2',
+        locale: '',
+        paramsMapping: { event: 'text', title: 'subject' }
+      }
+    })
+    expect(JSON.stringify(payload)).not.toContain('again')
+    expect(api.testInstance).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('groups members for editing and preserves each binding identity when saved', async () => {
     const group = {
       id: 'multi',
@@ -526,15 +675,24 @@ describe('notification group page failure and conflict flow', () => {
     await clickButton('Edit')
     await flushPromises()
     expect(wrapper.text()).not.toContain('Locale')
-    const code = wrapper.findAll('input').find(i => i.element.value === 'SMS_1234')!
-    await code.setValue('SMS_REJECT')
+    expect(wrapper.text()).not.toContain('Parameter mapping JSON')
+    const code = wrapper.get('#notification-group-sms-item-template-id')
+    expect(code.element.tagName).toBe('SELECT')
+    expect(code.text()).toContain('SMS_1234')
+    expect(code.text()).not.toContain('SMS_REJECT')
+    const selector = wrapper.findAllComponents(SelectStub).find(s => s.element === code.element)!
+    await selector.vm.$emit('update:value', 'SMS_REJECT')
     await clickButton('Save')
     await flushPromises()
     expect(api.updateGroup).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Choose an approved template code')
     await code.setValue('SMS_1234')
+    await flushPromises()
     expect(wrapper.text()).not.toContain('Choose an approved template code')
     expect(wrapper.text()).not.toContain('Fix the policy configuration errors.')
+    await clickButton('Add variable')
+    await wrapper.get('input[aria-label="Variable name 1"]').setValue('event')
+    await wrapper.get('select[aria-label="Source 1"]').setValue('subject')
     await clickButton('Save')
     await flushPromises()
     expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({
@@ -615,16 +773,11 @@ describe('notification group page failure and conflict flow', () => {
         .trigger('click')
     await clickButton('Edit')
     await flushPromises()
-    expect(wrapper.text()).toContain('Locale')
-    const code = wrapper.findAll('input').find(i => i.element.value === 'SMS_1234')!
-    await code.setValue('SMS_REJECT')
-    await clickButton('Save')
-    await flushPromises()
-    expect(api.updateGroup).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('Choose an approved template code')
-    await code.setValue('SMS_1234')
-    expect(wrapper.text()).not.toContain('Choose an approved template code')
-    expect(wrapper.text()).not.toContain('Fix the policy configuration errors.')
+    expect(wrapper.text()).not.toContain('Locale')
+    const code = wrapper.get('#notification-group-sms-item-template-id')
+    expect(code.text()).toContain('SMS_1234')
+    expect(wrapper.get<HTMLInputElement>('input[aria-label="Variable name 1"]').element.value).toBe('event')
+    expect(wrapper.get<HTMLSelectElement>('select[aria-label="Source 1"]').element.value).toBe('subject')
     await clickButton('Save')
     await flushPromises()
     expect(api.updateGroup.mock.calls[0][1].bindings[0].contentBinding).toEqual({
@@ -792,7 +945,7 @@ describe('notification group page failure and conflict flow', () => {
     await flushPromises()
     await wrapper
       .findAll('button')
-      .find(button => button.text() === 'Create policy')!
+      .find(button => button.text() === 'Create custom policy')!
       .trigger('click')
     await wrapper
       .findAll('button')
@@ -807,11 +960,7 @@ describe('notification group page failure and conflict flow', () => {
       expect((select.props('inputProps') as Record<string, unknown>)['aria-label']).toBeTruthy()
     }
     await selects[0].setValue('email-1')
-    await wrapper
-      .findAllComponents(SelectStub)
-      .find(select => select.element.closest('label')?.textContent?.includes('Recipient source'))!
-      .get('select')
-      .setValue('member')
+    await wrapper.get('input[value="member"]').setValue(true)
     await flushPromises()
 
     const memberSelect = wrapper
@@ -844,14 +993,14 @@ describe('notification group page failure and conflict flow', () => {
     await flushPromises()
     await wrapper
       .findAll('button')
-      .find(button => button.text() === 'Create policy')!
+      .find(button => button.text() === 'Create custom policy')!
       .trigger('click')
     await wrapper
       .findAll('button')
       .find(button => button.text() === 'Add binding')!
       .trigger('click')
     await wrapper.findAll('select')[0].setValue('email-1')
-    await wrapper.findAll('select')[1].setValue('member')
+    await wrapper.get('input[value="member"]').setValue(true)
     await flushPromises()
     const memberSelect = wrapper
       .findAllComponents(SelectStub)
@@ -1171,7 +1320,7 @@ describe('notification group page failure and conflict flow', () => {
       .find(button => button.text() === 'Edit')!
       .trigger('click')
     await flushPromises()
-    expect(wrapper.find('input').attributes('aria-label')).toBe('Group name')
+    expect(wrapper.find('input').attributes('aria-label')).toBe('Policy name')
     await wrapper.find('input').setValue('Updated group')
     await wrapper
       .findAll('button')

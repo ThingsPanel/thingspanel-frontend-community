@@ -22,6 +22,7 @@ import {
 } from 'naive-ui'
 import {
   getNotificationUiCapabilities,
+  notificationV2,
   registerNotificationSessionCleanup,
   NotificationClientError
 } from '@/service/api/notification-v2'
@@ -195,7 +196,7 @@ async function editGroup(g?: RecipientGroup) {
 }
 function keyFor(payload: unknown) {
   const encoded = JSON.stringify(payload)
-  if (retry?.payload !== encoded) retry = { payload: encoded, key: crypto.randomUUID() }
+  if (retry?.payload !== encoded) retry = { payload: encoded, key: notificationV2.createIdempotencyKey() }
   return retry.key
 }
 async function save() {

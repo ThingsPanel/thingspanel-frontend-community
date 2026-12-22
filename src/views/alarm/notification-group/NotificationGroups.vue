@@ -7,6 +7,21 @@ import {
 } from '@/service/api/notification-kit'
 import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 import { mode as policyMode } from '@/views/notification-live/PolicyApi'
+import { peopleApi, type RecipientGroup } from '@/views/notification-live/people-api'
+import DeliveryChoice from './DeliveryChoice.vue'
+import PolicyMessage from './PolicyMessage.vue'
+import {
+  addressKind,
+  displayTokens,
+  messageVariables,
+  isOriginal,
+  mappingError,
+  mappingPayload,
+  mappingRows,
+  newTemplate,
+  originalMessage,
+  type MappingRow
+} from './delivery'
 import { saveState, usePolicyActions } from './usePolicyActions'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { AddOutline, RefreshOutline } from '@vicons/ionicons5'
@@ -79,8 +94,7 @@ const pendingSave = ref<{
 const actions = usePolicyActions(loadPage, tx)
 const { statuses, selected, blocked, defaultError, pending, busy, message } = actions
 const versionConflict = ref(false)
-const advancedBindings = reactive<Record<string, boolean>>({})
-const templateMappings = reactive<Record<string, string>>({})
+const templateMappings = reactive<Record<string, MappingRow[]>>({})
 const formReadOnly = computed(() => editorMode.value === 'view' || Boolean(pendingSave.value))
 
 function resetDraft() {
@@ -91,7 +105,10 @@ function resetDraft() {
   bindingErrorFields.value = {}
   Object.keys(memberSelections).forEach(key => delete memberSelections[key])
   Object.keys(memberBindingIds).forEach(key => delete memberBindingIds[key])
-  Object.keys(advancedBindings).forEach(key => delete advancedBindings[key])
+  groupController?.abort()
+  groupController = undefined
+  recipientGroups.value = []
+  groupsLoading.value = groupLoadFailed.value = false
   Object.keys(templateMappings).forEach(key => delete templateMappings[key])
   selectedGroup.value = null
 }
@@ -101,19 +118,18 @@ function groupFieldId(field: string, bindingId?: string) {
 }
 function groupFieldLabel(field: string) {
   const labels: Record<string, [string, string]> = {
-    name: ['组名称', 'Group name'],
-    instance: ['通知实例', 'Notification instance'],
-    'recipient-source': ['目标类型', 'Recipient source'],
-    'recipient-kind': ['接收地址类型', 'Recipient kind'],
-    'recipient-address': ['接收地址', 'Recipient address'],
+    name: ['方案名称', 'Policy name'],
+    instance: ['通知渠道', 'Notification channel'],
+    'recipient-source': ['发送给谁', 'Send to'],
+    'recipient-kind': ['收件人', 'Recipient'],
+    'recipient-address': ['收件人', 'Recipient'],
+    'recipient-group': ['接收组', 'Recipient group'],
     member: ['成员', 'Member'],
-    'contact-field': ['联系字段', 'Contact field'],
-    'content-mode': ['内容模式', 'Content mode'],
-    title: ['标题', 'Title'],
-    text: ['文本', 'Text'],
-    'template-id': ['模板 ID', 'Template ID'],
-    locale: ['语言', 'Locale'],
-    params: ['参数映射 JSON', 'Parameter mapping JSON']
+    'content-mode': ['消息内容', 'Message content'],
+    title: ['标题', 'Subject'],
+    text: ['正文', 'Message'],
+    'template-id': ['服务商模板', 'Provider template'],
+    params: ['模板变量', 'Template variables']
   }
   const label = labels[field]
   return label ? tx(label[0], label[1]) : field
@@ -139,11 +155,12 @@ function bindingControlForErrorPath(path: string) {
   if (path.includes('recipientSource.recipient.address')) return 'recipient-address'
   if (path.includes('recipientSource.recipient.kind')) return 'recipient-kind'
   if (path.includes('recipientSource.userId')) return 'member'
-  if (path.includes('recipientSource.contactField')) return 'contact-field'
+  if (path.includes('recipientSource.contactField')) return 'member'
+  if (path.includes('recipientSource.recipientGroupId')) return 'recipient-group'
   if (path.includes('contentBinding.title')) return 'title'
   if (path.includes('contentBinding.text')) return 'text'
   if (path.includes('contentBinding.templateId')) return 'template-id'
-  if (path.includes('contentBinding.locale')) return 'locale'
+  if (path.includes('contentBinding.locale')) return 'template-id'
   if (path.includes('contentBinding.paramsMapping')) return 'params'
   if (path.includes('recipientSource.kind')) return 'recipient-source'
   if (path.includes('contentBinding.kind')) return 'content-mode'
@@ -256,12 +273,14 @@ function newBinding(): NotificationV2.GroupBinding {
     bindingId: notificationV2.createIdempotencyKey(),
     instanceId: '',
     recipientSource: { kind: 'literal', recipient: { kind: 'phone', address: '' } },
-    contentBinding: { kind: 'text', title: '', text: '' }
+    contentBinding: originalMessage()
   }
 }
 
 function addBinding() {
-  bindings.value.push(newBinding())
+  const item = newBinding()
+  bindings.value.push(item)
+  templateMappings[item.bindingId] = []
 }
 
 function removeBinding(bindingId: string) {
@@ -280,7 +299,7 @@ function useAppAlarm(binding: NotificationV2.GroupBinding) {
   binding.recipientSource = { kind: 'member', userId, contactField: 'appDevice' }
   const paramsMapping = { title: 'subject', text: 'text', alarmId: 'alarmId', alarmKind: 'alarmKind' }
   binding.contentBinding = { kind: 'template', templateId: 'device_alarm', locale: 'zh-CN', paramsMapping }
-  templateMappings[binding.bindingId] = JSON.stringify(paramsMapping, null, 2)
+  templateMappings[binding.bindingId] = mappingRows(binding.contentBinding)
 }
 
 function selectedMembers(binding: NotificationV2.GroupBinding): string[] {
@@ -329,73 +348,71 @@ function groupMemberBindings(items: NotificationV2.GroupBinding[]) {
   return grouped
 }
 
+function instanceOf(binding: NotificationV2.GroupBinding) {
+  return instances.value.find(i => i.id === binding.instanceId)
+}
+
+function pluginOf(binding: NotificationV2.GroupBinding) {
+  const instance = instanceOf(binding)
+  return plugins.value.find(p => p.id === instance?.pluginRegistrationId)
+}
+
 function groupTarget(binding: NotificationV2.GroupBinding) {
-  const account = instances.value.find(item => item.id === binding.instanceId)
-  return fixedGroup(plugins.value.find(item => item.id === account?.pluginRegistrationId))
+  return fixedGroup(pluginOf(binding))
 }
-function smsTemplates(binding: NotificationV2.GroupBinding): string[] | undefined {
-  const instance = instances.value.find(i => i.id === binding.instanceId)
-  const plugin = plugins.value.find(p => p.id === instance?.pluginRegistrationId)
-  return notificationTemplateCodes(plugin, instance?.config)
+
+function smsTemplates(binding: NotificationV2.GroupBinding) {
+  return notificationTemplateCodes(pluginOf(binding), instanceOf(binding)?.config)
 }
+
 function legacySms(binding: NotificationV2.GroupBinding) {
-  const instance = instances.value.find(item => item.id === binding.instanceId)
-  return plugins.value.some(
-    plugin => plugin.id === instance?.pluginRegistrationId && plugin.pluginId === aliyunSms.pluginId
-  )
+  return pluginOf(binding)?.pluginId === aliyunSms.pluginId
 }
-function prepareSMS(binding: NotificationV2.GroupBinding) {
-  const codes = smsTemplates(binding)
-  if (!codes) return
-  if (binding.contentBinding.kind !== 'template') {
-    binding.contentBinding = {
-      kind: 'template',
-      templateId: codes.length === 1 ? codes[0] : '',
-      locale: legacySms(binding) ? '' : 'zh-CN',
-      paramsMapping: {}
-    }
-    templateMappings[binding.bindingId] = '{}'
-  } else if (legacySms(binding)) binding.contentBinding.locale = ''
+
+function contentModes(binding: NotificationV2.GroupBinding): ('text' | 'template')[] {
+  if (smsTemplates(binding)) return ['template']
+  return pluginOf(binding)?.manifest.contentModes ?? [binding.contentBinding.kind]
 }
-function changeInstance(binding: NotificationV2.GroupBinding) {
+
+function changeInstance(binding: NotificationV2.GroupBinding, id: string) {
+  if (binding.instanceId === id) return
+  const before = binding.recipientSource
+  const wasFixed = groupTarget(binding)
+  binding.instanceId = id
+  const instance = instanceOf(binding)
+  if (!instance) return
+  const channel = instance.channel
+  delete bindingErrors.value[binding.bindingId]
+  delete bindingErrorFields.value[binding.bindingId]
   if (isAppInstance(binding)) {
     useAppAlarm(binding)
     return
   }
-  const instance = instances.value.find(item => item.id === binding.instanceId)
-  prepareSMS(binding)
   const fixed = groupTarget(binding)
-  if (fixed) binding.recipientSource = { kind: 'literal', recipient: fixed }
-  else if (
-    binding.recipientSource.kind === 'literal' &&
-    binding.recipientSource.recipient.kind === 'chat_id' &&
-    binding.recipientSource.recipient.address === 'default'
-  )
-    binding.recipientSource.recipient = { kind: 'chat_id', address: '' }
-  const contact =
-    instance?.channel === 'email'
-      ? 'email'
-      : instance?.channel === 'sms' || instance?.channel === 'voice'
-        ? 'phone'
-        : undefined
-  if (contact && binding.recipientSource.kind === 'member') {
-    binding.recipientSource.contactField = contact
+  if (fixed) {
+    binding.recipientSource = { kind: 'literal', recipient: { ...fixed } }
   } else if (
-    contact &&
-    binding.recipientSource.kind === 'literal' &&
-    binding.recipientSource.recipient.kind !== contact
+    supportsNotificationMemberTarget(channel) &&
+    before.kind === 'member' &&
+    before.contactField !== 'applicationUserId'
   ) {
-    binding.recipientSource.recipient = { kind: contact, address: '' }
+    before.contactField = channel === 'email' ? 'email' : 'phone'
+  } else if (supportsNotificationMemberTarget(channel) && before.kind === 'recipientGroup') {
+    // The same group can resolve different addresses for each channel.
+    void loadRecipientGroups()
+  } else {
+    const kind = addressKind(channel)
+    const address =
+      !wasFixed && before.kind === 'literal' && before.recipient.kind === kind ? before.recipient.address : ''
+    binding.recipientSource = { kind: 'literal', recipient: { kind, address } }
   }
-  const plugin = plugins.value.find(item => item.id === instance?.pluginRegistrationId)
-  if (
-    binding.contentBinding.kind === 'template' &&
-    plugin?.manifest.contentModes?.includes('text') &&
-    !plugin.manifest.contentModes.includes('template')
-  ) {
-    binding.contentBinding = { kind: 'text', title: '{{subject}}', text: '{{text}}' }
-    delete templateMappings[binding.bindingId]
+  if (binding.recipientSource.kind !== 'member') delete memberSelections[binding.bindingId]
+  if (!contentModes(binding).includes('text')) {
+    binding.contentBinding = newTemplate(smsTemplates(binding), legacySms(binding))
+  } else if (binding.contentBinding.kind !== 'text') {
+    binding.contentBinding = originalMessage()
   }
+  templateMappings[binding.bindingId] = []
 }
 
 function isAppAlarmPreset(binding: NotificationV2.GroupBinding) {
@@ -438,44 +455,95 @@ function hasChanges(row: NotificationV2.GroupView) {
   return status?.published && status.effectiveGroupRevision !== row.revision
 }
 
-function updateRecipientKind(binding: NotificationV2.GroupBinding, kind: 'literal' | 'member') {
-  delete memberSelections[binding.bindingId]
-  const instance = instances.value.find(item => item.id === binding.instanceId)
-  const contact = instance?.channel === 'email' ? 'email' : 'phone'
-  binding.recipientSource =
-    kind === 'literal'
-      ? { kind, recipient: { kind: contact, address: '' } }
-      : { kind, userId: '', contactField: isAppInstance(binding) ? 'appDevice' : contact }
-}
+type SourceKind = NotificationV2.RecipientSource['kind']
 
-function updateContentKind(binding: NotificationV2.GroupBinding, kind: 'text' | 'template') {
-  binding.contentBinding =
-    kind === 'text' ? { kind, title: '', text: '' } : { kind, templateId: '', locale: 'zh-CN', paramsMapping: {} }
-  if (kind === 'template') templateMappings[binding.bindingId] = '{}'
-  else delete templateMappings[binding.bindingId]
+function updateRecipientKind(binding: NotificationV2.GroupBinding, kind: SourceKind) {
+  const channel = instanceOf(binding)?.channel
+  if (!channel || kind === binding.recipientSource.kind) return
+  delete memberSelections[binding.bindingId]
+  delete bindingErrors.value[binding.bindingId]
+  delete bindingErrorFields.value[binding.bindingId]
+  if (kind === 'recipientGroup') {
+    binding.recipientSource = { kind, recipientGroupId: '' }
+    void loadRecipientGroups()
+  } else if (kind === 'member') {
+    binding.recipientSource = { kind, userId: '', contactField: channel === 'email' ? 'email' : 'phone' }
+  } else {
+    binding.recipientSource = { kind, recipient: { kind: addressKind(channel), address: '' } }
+  }
 }
 
 function isUnsupportedMemberTarget(binding: NotificationV2.GroupBinding) {
-  if (binding.recipientSource.kind !== 'member') return false
-  const instance = instances.value.find(item => item.id === binding.instanceId)
   return (
-    (instance?.channel === 'im' && !isAppInstance(binding)) ||
-    binding.recipientSource.contactField === 'applicationUserId'
+    binding.recipientSource.kind === 'member' &&
+    ((instanceOf(binding)?.channel === 'im' && !isAppInstance(binding)) ||
+      binding.recipientSource.contactField === 'applicationUserId')
   )
 }
 
-function recipientSourceOptions(binding: NotificationV2.GroupBinding): SelectOption[] {
-  const instance = instances.value.find(item => item.id === binding.instanceId)
+function recipientSourceOptions(binding: NotificationV2.GroupBinding): { value: SourceKind; label: string }[] {
   return [
-    { label: tx('外部接收地址', 'Literal recipient'), value: 'literal' },
     {
-      label: isAppInstance(binding)
-        ? tx('应用成员（App 支持多设备）', 'Application member (App supports multiple devices)')
-        : tx('应用成员', 'Application member'),
-      value: 'member',
-      disabled: Boolean(instance && !supportsNotificationMemberTarget(instance.channel) && !isAppInstance(binding))
-    }
+      value: 'literal',
+      label:
+        instanceOf(binding)?.channel === 'email'
+          ? tx('手动填写邮箱', 'Enter email')
+          : tx('手动填写手机号', 'Enter phone number')
+    },
+    { value: 'member', label: tx('选择平台成员', 'Choose members') },
+    { value: 'recipientGroup', label: tx('选择接收组', 'Choose a recipient group') }
   ]
+}
+
+function changeChatTarget(binding: NotificationV2.GroupBinding, kind: string) {
+  if (kind === 'user_id' || kind === 'chat_id') {
+    binding.recipientSource = { kind: 'literal', recipient: { kind, address: '' } }
+  }
+}
+
+function addressLabel(binding: NotificationV2.GroupBinding) {
+  switch (instanceOf(binding)?.channel) {
+    case 'email':
+      return tx('收件邮箱', 'Recipient email')
+    case 'webhook':
+      return tx('Webhook 地址', 'Webhook URL')
+    case 'im':
+      return binding.recipientSource.kind === 'literal' && binding.recipientSource.recipient.kind === 'user_id'
+        ? tx('用户编号', 'User ID')
+        : tx('群聊编号', 'Chat ID')
+    default:
+      return tx('接收手机号', 'Recipient phone')
+  }
+}
+
+const recipientGroups = ref<RecipientGroup[]>([])
+const groupsLoading = ref(false)
+const groupLoadFailed = ref(false)
+let groupController: AbortController | undefined
+async function loadRecipientGroups(refresh = false) {
+  if (groupsLoading.value || (!refresh && groupController && !groupLoadFailed.value)) return
+  const controller = new AbortController()
+  groupController = controller
+  groupsLoading.value = true
+  groupLoadFailed.value = false
+  try {
+    const result = await peopleApi.groups(controller.signal)
+    if (!controller.signal.aborted) recipientGroups.value = result.items
+  } catch {
+    if (!controller.signal.aborted) groupLoadFailed.value = true
+  } finally {
+    if (!controller.signal.aborted) groupsLoading.value = false
+  }
+}
+function recipientGroupOptions(binding: NotificationV2.GroupBinding) {
+  const channel = instanceOf(binding)?.channel
+  return recipientGroups.value.map(g => {
+    const count = channel === 'voice' ? undefined : g.reachable?.[channel === 'email' ? 'email' : 'sms']
+    return {
+      label: count == null ? g.name : g.name + ' · ' + tx(`${count} 人可达`, `${count} reachable`),
+      value: g.id
+    }
+  })
 }
 
 async function searchMembers(query = '') {
@@ -524,39 +592,51 @@ function validateBindings() {
   bindings.value.forEach(binding => {
     const recipient = binding.recipientSource
     if (!binding.instanceId)
-      setBindingError(binding.bindingId, 'instance', tx('请选择通知实例。', 'Choose a notification instance.'))
-    const instance = instances.value.find(item => item.id === binding.instanceId)
-    if (recipient.kind === 'literal') {
-      if (!recipient.recipient.address.trim())
-        setBindingError(
+      return setBindingError(binding.bindingId, 'instance', tx('请选择通知渠道。', 'Choose a channel.'))
+    const instance = instanceOf(binding)
+    if (recipient.kind === 'recipientGroup') {
+      if (!recipient.recipientGroupId)
+        return setBindingError(binding.bindingId, 'recipient-group', tx('请选择接收组。', 'Select a recipient group.'))
+      if (instance && !supportsNotificationMemberTarget(instance.channel))
+        return setBindingError(
+          binding.bindingId,
+          'instance',
+          tx('该渠道不支持接收组。', 'This channel does not support groups.')
+        )
+    }
+    if (recipient.kind === 'literal' && !groupTarget(binding)) {
+      const { kind, address } = recipient.recipient
+      if (!address.trim())
+        return setBindingError(binding.bindingId, 'recipient-address', tx('请填写', 'Enter ') + addressLabel(binding))
+      if (instance && kind !== addressKind(instance.channel) && !(instance.channel === 'im' && kind === 'user_id'))
+        return setBindingError(
+          binding.bindingId,
+          'instance',
+          tx('请重新选择对应的通知渠道。', 'Select the matching channel again.')
+        )
+      if (kind === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address.trim()))
+        return setBindingError(
           binding.bindingId,
           'recipient-address',
-          tx('请填写直接接收目标。', 'Enter a literal recipient.')
+          tx('请填写有效的收件邮箱。', 'Enter a valid email address.')
         )
-      const compatibleRecipient: Record<NotificationV2.Channel, string[]> = {
-        email: ['email'],
-        sms: ['phone'],
-        voice: ['phone'],
-        im: ['chat_id', 'user_id'],
-        webhook: ['webhook']
-      }
-      if (instance && !compatibleRecipient[instance.channel].includes(recipient.recipient.kind))
-        setBindingError(
+      if (kind === 'phone' && !/^\+?[1-9]\d{6,14}$/.test(address.trim()))
+        return setBindingError(
           binding.bindingId,
-          'recipient-kind',
-          tx('接收地址类型与实例通道不匹配。', 'Recipient kind does not match the instance channel.')
+          'recipient-address',
+          tx('请输入 7 至 15 位手机号，可加国际区号。', 'Enter 7–15 digits with an optional country code.')
         )
     }
     if (recipient.kind === 'member' && !recipient.userId)
       setBindingError(binding.bindingId, 'member', tx('请选择成员。', 'Choose a member.'))
     if (recipient.kind === 'member') {
-      if ((instance?.channel === 'im' && !isAppInstance(binding)) || recipient.contactField === 'applicationUserId') {
+      if (isUnsupportedMemberTarget(binding)) {
         setBindingError(
           binding.bindingId,
           'member',
           tx(
-            '当前成员接收方式不可用，请更换联系字段或使用外部接收地址。',
-            'This member contact is unsupported. Choose another contact field or use an external recipient.'
+            '当前成员接收方式不可用，请重新选择收件人。',
+            'This member contact is unsupported. Choose a new recipient.'
           )
         )
       } else if (
@@ -566,48 +646,46 @@ function validateBindings() {
       ) {
         setBindingError(
           binding.bindingId,
-          'contact-field',
-          tx('成员联系字段与实例通道不匹配。', 'Member contact field does not match the instance channel.')
+          'member',
+          tx('请选择支持当前渠道的成员。', 'Choose members for this channel.')
         )
       }
     }
+    if (errors[binding.bindingId]) return
     const content = binding.contentBinding
+    if (!contentModes(binding).includes(content.kind))
+      return setBindingError(
+        binding.bindingId,
+        'instance',
+        tx('当前渠道不支持此消息内容，请重新选择。', 'Choose content supported by the channel.')
+      )
     if (content.kind === 'text' && !content.text.trim())
-      setBindingError(binding.bindingId, 'text', tx('请填写文本内容。', 'Enter text content.'))
+      setBindingError(binding.bindingId, 'text', tx('请填写正文。', 'Enter the message body.'))
     if (content.kind === 'template') {
       const codes = smsTemplates(binding)
       if (codes && !codes.includes(content.templateId.trim()))
-        setBindingError(
+        return setBindingError(
           binding.bindingId,
           'template-id',
           tx(
-            '该模板未获此渠道授权。请选择允许的模板代码，或联系平台管理员添加。',
+            '请选择已授权的模板。没有可用模板时请联系管理员。',
             'Choose an approved template code or ask your administrator to add it.'
           )
         )
-      else if (!content.templateId.trim() || (!codes && !content.locale.trim()))
-        setBindingError(
-          binding.bindingId,
-          'template-id',
-          tx('模板 ID 与语言不能为空。', 'Template ID and locale are required.')
-        )
-      try {
-        const parsed = JSON.parse(templateMappings[binding.bindingId] || '{}')
-        if (
-          !parsed ||
-          typeof parsed !== 'object' ||
-          Array.isArray(parsed) ||
-          Object.values(parsed).some(value => typeof value !== 'string')
-        )
-          throw new Error()
-        content.paramsMapping = parsed
-      } catch {
+      if (!content.templateId.trim())
+        return setBindingError(binding.bindingId, 'template-id', tx('请填写服务商模板编号。', 'Enter a template code.'))
+      const issue = mappingError(templateMappings[binding.bindingId] || [])
+      if (issue)
         setBindingError(
           binding.bindingId,
           'params',
-          tx('参数映射必须是字符串值 JSON 对象。', 'Parameter mapping must be a JSON object with string values.')
+          issue === 'duplicate'
+            ? tx('变量名重复，请为每个变量只选择一次数据。', 'Each template variable must be unique.')
+            : tx(
+                '请补全变量名和对应数据，或删除空行。',
+                'Complete the variable name and source or delete the empty row.'
+              )
         )
-      }
     }
   })
   bindingErrors.value = errors
@@ -668,10 +746,9 @@ async function openEdit(row: NotificationV2.GroupView) {
     if (status) editState.value = saveState(group, status)
     bindings.value = groupMemberBindings(cloneNotificationGroupBindings(group.bindings))
     bindings.value.forEach(binding => {
-      prepareSMS(binding)
-      if (binding.contentBinding.kind === 'template') {
-        templateMappings[binding.bindingId] = JSON.stringify(binding.contentBinding.paramsMapping, null, 2)
-      }
+      const content = binding.contentBinding
+      templateMappings[binding.bindingId] = content.kind === 'template' ? mappingRows(content) : []
+      if (binding.recipientSource.kind === 'recipientGroup') void loadRecipientGroups()
     })
     modal.value = true
     if (bindings.value.some(binding => binding.recipientSource.kind === 'member')) void searchMembers()
@@ -703,6 +780,7 @@ function buildGroupBody(): NotificationV2.GroupCreate | NotificationV2.GroupUpda
       binding.contentBinding.title = binding.contentBinding.title.trim()
       binding.contentBinding.text = binding.contentBinding.text.trim()
     } else {
+      binding.contentBinding.paramsMapping = mappingPayload(templateMappings[binding.bindingId] || [])
       binding.contentBinding.templateId = binding.contentBinding.templateId.trim()
       binding.contentBinding.locale = legacySms(binding) ? '' : binding.contentBinding.locale.trim()
     }
@@ -780,7 +858,7 @@ async function saveGroup() {
           if (binding) {
             bindingErrors.value[binding.bindingId] =
               field.reason === 'template_not_allowed'
-                ? tx('模板授权已变更，请刷新并选择允许的模板代码。', 'Reload and select an approved template code.')
+                ? tx('模板授权已变更，请刷新并重新选择模板。', 'Reload and select an approved template.')
                 : field.reason
             bindingErrorFields.value[binding.bindingId] = bindingControlForErrorPath(field.field)
           }
@@ -934,23 +1012,32 @@ const previewText = computed(() =>
   bindings.value
     .map((binding, index) => {
       const instance = instances.value.find(item => item.id === binding.instanceId)
+      const source = binding.recipientSource
       const recipient =
-        binding.recipientSource.kind === 'member'
-          ? `${selectedMembers(binding)
-              .map(
-                id =>
-                  memberOptions.value.find(option => option.value === id)?.label || tx('所选成员', 'Selected member')
-              )
-              .join(
-                '、'
-              )}${binding.recipientSource.contactField === 'appDevice' ? tx('的全部有效手机', ' — all active phones') : ''}`
-          : `${binding.recipientSource.recipient.kind}:${binding.recipientSource.recipient.address || '—'}`
+        source.kind === 'recipientGroup'
+          ? recipientGroups.value.find(g => g.id === source.recipientGroupId)?.name ||
+            tx('所选接收组', 'Selected group')
+          : source.kind === 'member'
+            ? `${selectedMembers(binding)
+                .map(
+                  id =>
+                    memberOptions.value.find(option => option.value === id)?.label || tx('所选成员', 'Selected member')
+                )
+                .join('、')}${source.contactField === 'appDevice' ? tx('的全部有效手机', ' — all active phones') : ''}`
+            : groupTarget(binding)
+              ? tx('账号绑定的群', 'Linked group')
+              : source.recipient.address || '—'
       const content =
         binding.contentBinding.kind === 'text'
-          ? binding.contentBinding.text || '—'
+          ? isOriginal(binding.contentBinding)
+            ? tx('原始消息', 'Original message')
+            : displayTokens(
+                [binding.contentBinding.title, binding.contentBinding.text].filter(Boolean).join(' · '),
+                messageVariables(tx)
+              ) || '—'
           : isAppAlarmPreset(binding)
             ? tx('告警标题 + 告警详情，点击查看对应告警', 'Alert title and details, with a link to the alert')
-            : `${binding.contentBinding.templateId || '—'} · ${binding.contentBinding.locale || '—'}`
+            : binding.contentBinding.templateId || '—'
       return `${index + 1}. ${instance?.name || binding.instanceId || '—'} → ${recipient} → ${content}`
     })
     .join('\n')
@@ -973,19 +1060,22 @@ onMounted(loadPage)
           }}
         </div>
       </div>
-      <NSpace align="center">
+      <div class="flex flex-wrap items-center gap-12px">
         <NButton :loading="loading" :disabled="blocked" @click="refreshList">
           <template #icon><RefreshOutline /></template>
           {{ tx('刷新', 'Refresh') }}
         </NButton>
-        <NButton v-if="capabilities.canManage" :disabled="blocked || loading" @click="createFromTemplate">
-          {{ tx('按接收组和模板新建', 'Use group and template') }}
-        </NButton>
-        <NButton v-if="capabilities.canManage" type="primary" :disabled="blocked || loading" @click="openCreate">
-          <template #icon><AddOutline /></template>
-          {{ tx('新建通知方案', 'Create policy') }}
-        </NButton>
-      </NSpace>
+        <div v-if="capabilities.canManage" class="policy-create-actions">
+          <NButton type="primary" :disabled="blocked || loading" @click="createFromTemplate">
+            <template #icon><AddOutline /></template>
+            {{ tx('从消息模板新建', 'Create from template') }}
+          </NButton>
+          <NButton type="primary" :disabled="blocked || loading" @click="openCreate">
+            <template #icon><AddOutline /></template>
+            {{ tx('自定义新建', 'Create custom policy') }}
+          </NButton>
+        </div>
+      </div>
     </div>
     <NAlert v-if="message" type="warning" class="mb-12px">
       {{ message }}
@@ -1097,7 +1187,7 @@ onMounted(loadPage)
             </div>
             <NFormItem :label="tx('通知渠道', 'Notification channel')">
               <NSelect
-                v-model:value="binding.instanceId"
+                :value="binding.instanceId"
                 :options="instanceOptions"
                 :disabled="formReadOnly"
                 :aria-label="tx('通知渠道', 'Notification channel')"
@@ -1109,89 +1199,79 @@ onMounted(loadPage)
                 "
                 :input-props="groupFieldAriaProps('instance', binding.bindingId)"
                 filterable
-                @update:value="changeInstance(binding)"
+                @update:value="id => changeInstance(binding, id)"
               />
             </NFormItem>
-            <div v-if="binding.instanceId" class="delivery-fields">
-              <NButton
-                v-if="isAppInstance(binding) && !isAppAlarmPreset(binding)"
-                class="mb-12px"
-                :disabled="formReadOnly"
-                @click="useAppAlarm(binding)"
-              >
-                {{ tx('使用 App 告警模板', 'Use App alert template') }}
-              </NButton>
-              <p v-if="groupTarget(binding)">
-                {{ tx('发送至所选账号绑定的钉钉群。', 'Sends to the DingTalk group linked to this account.') }}
+            <div v-if="binding.instanceId && instanceOf(binding)" class="delivery-fields">
+              <p v-if="groupTarget(binding)" class="target-hint">
+                {{ tx('发送到此渠道账号绑定的群，无需填写收件人。', 'Sends to the group linked to this account.') }}
               </p>
               <template v-else>
-                <NFormItem
-                  v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]"
-                  :label="tx('接收对象', 'Recipient source')"
-                >
-                  <NSelect
-                    :value="binding.recipientSource.kind"
-                    :options="recipientSourceOptions(binding)"
-                    :disabled="formReadOnly"
-                    :aria-label="tx('接收对象', 'Recipient source')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-source' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'recipient-source'
-                        ? `${groupFieldId('recipient-source', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('recipient-source', binding.bindingId)"
-                    filterable
-                    @update:value="value => updateRecipientKind(binding, value as 'literal' | 'member')"
-                  />
-                </NFormItem>
+                <DeliveryChoice
+                  v-if="supportsNotificationMemberTarget(instanceOf(binding)!.channel)"
+                  :name="groupFieldId('recipient-source', binding.bindingId)"
+                  :label="tx('发送给谁', 'Send to')"
+                  :value="binding.recipientSource.kind"
+                  :options="recipientSourceOptions(binding)"
+                  :disabled="formReadOnly"
+                  @select="kind => updateRecipientKind(binding, kind)"
+                />
                 <template v-if="binding.recipientSource.kind === 'literal'">
-                  <NFormItem :label="tx('接收地址类型', 'Recipient kind')">
-                    <NSelect
-                      v-model:value="binding.recipientSource.recipient.kind"
-                      :options="[
-                        { label: tx('邮箱', 'Email'), value: 'email' },
-                        { label: tx('手机号', 'Phone'), value: 'phone' },
-                        { label: 'chat_id', value: 'chat_id' },
-                        { label: 'user_id', value: 'user_id' },
-                        { label: 'Webhook', value: 'webhook' }
-                      ]"
-                      :disabled="formReadOnly"
-                      :aria-label="tx('接收地址类型', 'Recipient kind')"
-                      :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-kind' ? 'true' : undefined"
-                      :aria-describedby="
-                        bindingErrorFields[binding.bindingId] === 'recipient-kind'
-                          ? `${groupFieldId('recipient-kind', binding.bindingId)}-error`
-                          : undefined
-                      "
-                      :input-props="groupFieldAriaProps('recipient-kind', binding.bindingId)"
-                      filterable
-                    />
-                  </NFormItem>
-                  <NFormItem :label="tx('接收地址', 'Recipient address')">
+                  <DeliveryChoice
+                    v-if="instanceOf(binding)?.channel === 'im' && !isAppInstance(binding)"
+                    :name="groupFieldId('recipient-kind', binding.bindingId)"
+                    :label="tx('发送给谁', 'Send to')"
+                    :value="binding.recipientSource.recipient.kind"
+                    :options="[
+                      { label: tx('群聊', 'Group chat'), value: 'chat_id' },
+                      { label: tx('个人', 'Individual'), value: 'user_id' }
+                    ]"
+                    :disabled="formReadOnly"
+                    @select="kind => changeChatTarget(binding, kind)"
+                  />
+                  <NFormItem :label="addressLabel(binding)">
                     <NInput
                       v-model:value="binding.recipientSource.recipient.address"
                       :disabled="formReadOnly"
-                      :input-props="groupInputProps('recipient-address', binding.bindingId)"
+                      :placeholder="tx('请输入', 'Enter ') + addressLabel(binding)"
+                      :input-props="{
+                        ...groupInputProps('recipient-address', binding.bindingId),
+                        'aria-label': addressLabel(binding)
+                      }"
                     />
                   </NFormItem>
                 </template>
-                <template v-else>
-                  <NAlert v-if="isUnsupportedMemberTarget(binding)" type="warning" class="mb-12px">
+                <div v-else-if="binding.recipientSource.kind === 'recipientGroup'">
+                  <NFormItem :label="tx('接收组', 'Recipient group')">
+                    <NSelect
+                      v-model:value="binding.recipientSource.recipientGroupId"
+                      filterable
+                      :options="recipientGroupOptions(binding)"
+                      :loading="groupsLoading"
+                      :disabled="formReadOnly"
+                      :input-props="groupFieldAriaProps('recipient-group', binding.bindingId)"
+                      :placeholder="tx('请选择接收组', 'Choose a group')"
+                    />
+                  </NFormItem>
+                  <div v-if="groupLoadFailed" class="target-hint">
+                    {{ tx('接收组加载失败。', 'Could not load groups.') }}
+                    <NButton text type="primary" @click="loadRecipientGroups(true)">{{ tx('重试', 'Retry') }}</NButton>
+                  </div>
+                  <p v-else-if="!groupsLoading && !recipientGroups.length" class="target-hint">
+                    {{ tx('暂无接收组，可在「接收对象」中创建。', 'Create a group under Recipients first.') }}
+                  </p>
+                </div>
+                <div v-else>
+                  <NAlert v-if="isUnsupportedMemberTarget(binding)" type="warning">
                     {{
                       tx(
-                        '当前成员接收方式不可用，请更换联系字段或使用外部接收地址。',
-                        'This member contact is unsupported. Choose another contact field or use an external recipient.'
+                        '当前成员接收方式不可用，请重新选择收件人。',
+                        'This member contact is unsupported. Choose a new recipient.'
                       )
                     }}
                   </NAlert>
                   <NFormItem :label="tx('接收成员（可多选）', 'Members (multiple)')">
-                    <NAlert v-if="memberError" type="error" class="mb-8px">{{ memberError }}</NAlert>
-                    <NButton v-if="memberError" size="small" :disabled="memberLoading" @click="searchMembers()">
-                      {{ tx('重试读取成员', 'Retry member lookup') }}
-                    </NButton>
                     <NSelect
-                      :id="groupFieldId('member', binding.bindingId)"
                       :value="selectedMembers(binding)"
                       multiple
                       :options="memberOptions"
@@ -1200,144 +1280,55 @@ onMounted(loadPage)
                       filterable
                       remote
                       clearable
+                      :placeholder="tx('输入姓名搜索平台成员', 'Search members by name')"
                       :aria-label="tx('成员', 'Member')"
-                      :aria-invalid="bindingErrorFields[binding.bindingId] === 'member' ? 'true' : undefined"
-                      :aria-describedby="
-                        bindingErrorFields[binding.bindingId] === 'member'
-                          ? `${groupFieldId('member', binding.bindingId)}-error`
-                          : undefined
-                      "
                       :input-props="groupFieldAriaProps('member', binding.bindingId)"
                       @update:value="value => updateMembers(binding, value)"
                       @search="searchMembers"
                       @focus="searchMembers()"
                     />
                   </NFormItem>
-                  <NFormItem
-                    v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]"
-                    :label="tx('联系字段', 'Contact field')"
-                  >
-                    <NSelect
-                      v-model:value="binding.recipientSource.contactField"
-                      :options="[
-                        { label: tx('邮箱', 'Email'), value: 'email' },
-                        { label: tx('手机号', 'Phone'), value: 'phone' },
-                        ...(isAppInstance(binding)
-                          ? [{ label: tx('App 全部有效手机', 'All active App devices'), value: 'appDevice' }]
-                          : [])
-                      ]"
-                      :disabled="formReadOnly"
-                      :aria-label="tx('联系字段', 'Contact field')"
-                      :aria-invalid="bindingErrorFields[binding.bindingId] === 'contact-field' ? 'true' : undefined"
-                      :aria-describedby="
-                        bindingErrorFields[binding.bindingId] === 'contact-field'
-                          ? `${groupFieldId('contact-field', binding.bindingId)}-error`
-                          : undefined
-                      "
-                      :input-props="groupFieldAriaProps('contact-field', binding.bindingId)"
-                      filterable
-                    />
-                  </NFormItem>
-                </template>
+                  <div v-if="memberError" class="target-hint">
+                    {{ memberError }}
+                    <NButton text type="primary" @click="searchMembers()">
+                      {{ tx('重试读取成员', 'Retry member lookup') }}
+                    </NButton>
+                  </div>
+                  <p v-else-if="!isAppInstance(binding)" class="target-hint">
+                    {{
+                      instanceOf(binding)?.channel === 'email'
+                        ? tx('发送至成员资料中登记的邮箱。', 'Uses each member’s registered email.')
+                        : tx('发送至成员资料中登记的手机号。', 'Uses each member’s registered phone number.')
+                    }}
+                  </p>
+                </div>
               </template>
-              <div v-if="isAppAlarmPreset(binding)" class="mb-16px rounded border border-solid border-gray-200 p-12px">
-                <div class="font-600">{{ tx('设备告警内容', 'Device alarm content') }}</div>
-                <div class="mt-4px text-secondary">
+              <div v-if="isAppInstance(binding)">
+                <p v-if="isAppAlarmPreset(binding)" class="target-hint">
                   {{
                     tx(
                       '发送告警标题和详情至所选成员的全部有效手机。',
                       'Sends alert details to all active phones of the selected members.'
                     )
                   }}
-                </div>
-                <NButton
-                  text
-                  class="mt-8px"
-                  @click="advancedBindings[binding.bindingId] = !advancedBindings[binding.bindingId]"
-                >
-                  {{
-                    advancedBindings[binding.bindingId]
-                      ? tx('收起高级设置', 'Hide advanced settings')
-                      : tx('高级设置', 'Advanced settings')
-                  }}
+                </p>
+                <NButton v-else :disabled="formReadOnly" @click="useAppAlarm(binding)">
+                  {{ tx('使用 App 告警模板', 'Use App alert template') }}
                 </NButton>
               </div>
-              <div v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]">
-                <NFormItem v-if="smsTemplates(binding)" :label="tx('内容模式', 'Content mode')">
-                  {{ tx('供应商模板', 'Provider template') }}
-                </NFormItem>
-                <NFormItem v-else :label="tx('内容模式', 'Content mode')">
-                  <NSelect
-                    :value="binding.contentBinding.kind"
-                    :options="[
-                      { label: tx('文本', 'Text'), value: 'text' },
-                      { label: tx('供应商模板', 'Provider template'), value: 'template' }
-                    ]"
-                    :disabled="formReadOnly"
-                    :aria-label="tx('内容模式', 'Content mode')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'content-mode' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'content-mode'
-                        ? `${groupFieldId('content-mode', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('content-mode', binding.bindingId)"
-                    filterable
-                    @update:value="value => updateContentKind(binding, value as 'text' | 'template')"
-                  />
-                </NFormItem>
-                <template v-if="binding.contentBinding.kind === 'text'">
-                  <NFormItem :label="tx('标题', 'Title')">
-                    <NInput
-                      v-model:value="binding.contentBinding.title"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('title', binding.bindingId)"
-                    />
-                  </NFormItem>
-                  <NFormItem :label="tx('文本', 'Text')">
-                    <NInput
-                      v-model:value="binding.contentBinding.text"
-                      type="textarea"
-                      :autosize="{ minRows: 3, maxRows: 8 }"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('text', binding.bindingId)"
-                    />
-                  </NFormItem>
-                </template>
-                <template v-else>
-                  <NFormItem :label="tx('模板 ID', 'Template ID')">
-                    <NInput
-                      v-model:value="binding.contentBinding.templateId"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('template-id', binding.bindingId)"
-                      @update:value="recheckSmsTemplate(binding)"
-                    />
-                  </NFormItem>
-                  <NFormItem v-if="!legacySms(binding)" :label="tx('语言', 'Locale')">
-                    <NInput
-                      v-model:value="binding.contentBinding.locale"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('locale', binding.bindingId)"
-                    />
-                  </NFormItem>
-                  <p v-if="smsTemplates(binding)" class="mb-3 break-words text-sm">
-                    {{ tx('允许的模板代码', 'Approved template codes') }} ·
-                    {{ smsTemplates(binding)?.join('、') || tx('请联系平台管理员配置', 'Contact your administrator') }}
-                    <br />
-                    {{ tx('映射模板变量，例如', 'Map template variables, e.g.') }}
-                    <code v-text="`{&quot;event&quot;:&quot;subject&quot;,&quot;detail&quot;:&quot;text&quot;}`" />
-                  </p>
-                  <NFormItem :label="tx('参数映射 JSON', 'Parameter mapping JSON')">
-                    <NInput
-                      v-model:value="templateMappings[binding.bindingId]"
-                      type="textarea"
-                      :autosize="{ minRows: 2, maxRows: 6 }"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('params', binding.bindingId)"
-                    />
-                  </NFormItem>
-                </template>
-              </div>
+              <PolicyMessage
+                v-if="!isAppAlarmPreset(binding)"
+                :key="binding.instanceId"
+                v-model="binding.contentBinding"
+                v-model:rows="templateMappings[binding.bindingId]"
+                :channel="instanceOf(binding)!.channel"
+                :modes="contentModes(binding)"
+                :codes="smsTemplates(binding)"
+                :legacy="legacySms(binding)"
+                :disabled="formReadOnly"
+                :field="name => groupFieldAriaProps(name, binding.bindingId)"
+                @template-changed="recheckSmsTemplate(binding)"
+              />
             </div>
             <div v-else class="empty-channel-hint">
               {{ tx('请选择通知渠道。', 'Choose a channel.') }}
@@ -1385,6 +1376,15 @@ onMounted(loadPage)
 </template>
 
 <style scoped>
+.policy-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.policy-create-actions > button {
+  flex: 1 0 150px;
+  min-width: max-content;
+}
 .policy-editor-scroll {
   max-height: min(65vh, 650px);
   overflow-y: auto;
@@ -1405,13 +1405,19 @@ onMounted(loadPage)
   border-radius: var(--tp-panel-radius);
 }
 .delivery-fields {
+  --delivery-primary: rgb(var(--primary-color, 88 92 248));
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 4px;
 }
-.delivery-fields > div:not(.n-form-item),
-.delivery-fields > button {
-  grid-column: 1 / -1;
+.policy-form .delivery-fields :deep(.n-form-item) {
+  margin-bottom: 0;
+}
+.target-hint {
+  font-size: 13px;
+  margin: 6px 0 0;
+  opacity: 0.8;
 }
 .empty-channel-hint {
   color: var(--n-text-color);
@@ -1428,10 +1434,5 @@ onMounted(loadPage)
 .policy-preview summary {
   cursor: pointer;
   font-size: 13px;
-}
-@media (max-width: 640px) {
-  .delivery-fields {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

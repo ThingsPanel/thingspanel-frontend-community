@@ -1,7 +1,6 @@
 import { notificationRequest } from '@/service/api/notification-v2'
 import type { GroupView, GroupBinding } from '@/service/api/notification-v2.types'
-export type Item = Omit<GroupBinding, 'recipientSource' | 'contentBinding'> & {
-  recipientSource: GroupBinding['recipientSource'] | { kind: 'recipientGroup'; recipientGroupId: string }
+export type Item = Omit<GroupBinding, 'contentBinding'> & {
   contentBinding: GroupBinding['contentBinding'] | { kind: 'templateVersion'; templateVersionId: string }
 }
 export type Policy = Omit<GroupView, 'bindings'> & { bindings: Item[]; readOnly?: boolean; bindingVersion?: number }
@@ -32,7 +31,7 @@ export function mode(p: Policy, listSummary = false) {
       c = b?.contentBinding?.kind
     if (!['literal', 'member', 'recipientGroup'].includes(r) || !['template', 'text', 'templateVersion'].includes(c))
       return 'locked'
-    if (r === 'recipientGroup' || c === 'templateVersion') references = true
+    if (c === 'templateVersion') references = true
   }
   return references ? 'references' : 'standard'
 }

@@ -165,6 +165,7 @@ export interface AcceptedData {
 
 export type RecipientSource =
   | { kind: 'literal'; recipient: Recipient }
+  | { kind: 'recipientGroup'; recipientGroupId: string }
   | { kind: 'member'; userId: string; contactField: 'email' | 'phone' | 'appDevice' | 'applicationUserId' }
 
 export type ContentBinding =
