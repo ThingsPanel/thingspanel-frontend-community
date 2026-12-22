@@ -64,7 +64,7 @@ const description = (text: string) => catalogDescription(text, locale.value)
 const health = (value: string | undefined) => healthLabel(value, locale.value)
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 
-const props = defineProps<{ grid?: boolean; keyword?: string }>()
+const props = defineProps<{ grid?: boolean; keyword?: string; requestedPlugin?: string }>()
 const [DefineActions, Actions] = createReusableTemplate<{ item: CatalogItem }>()
 const items = ref<CatalogItem[]>([])
 const visibleItems = computed(() => items.value.filter(item => matchesResourceName(props.keyword, item.display_name)))
@@ -85,6 +85,7 @@ const formError = ref('')
 const detail = ref<Installation | null>(null)
 let timer: ReturnType<typeof setInterval> | undefined
 let clickKey = ''
+let initialCatalog = true
 
 function describeError(error: unknown): string {
   const code = installErrorCode(error)
@@ -117,6 +118,15 @@ async function load() {
     }
     notice.value = ''
     items.value = data || []
+    // Only open an exact catalog match on first load. Polling must never reopen a dismissed dialog.
+    if (initialCatalog) {
+      initialCatalog = false
+      const requested = props.requestedPlugin && items.value.find(item => item.id === props.requestedPlugin)
+      if (requested && !modal.open) {
+        openInstall(requested)
+        return
+      }
+    }
     if (modal.open && modal.item) {
       const fresh = items.value.find(i => i.id === modal.item?.id)
       if (fresh) modal.item = fresh

@@ -313,7 +313,13 @@ watch(
         />
         <NotificationAvailablePlugins v-else :keyword="keyword" :grid="filters.grid" />
       </template>
-      <NCard v-else-if="available" :bordered="false"><InstallPlugins :keyword="keyword" :grid="filters.grid" /></NCard>
+      <NCard v-else-if="available" :bordered="false">
+        <InstallPlugins
+          :keyword="keyword"
+          :grid="filters.grid"
+          :requested-plugin="typeof route.query.plugin === 'string' ? route.query.plugin : undefined"
+        />
+      </NCard>
       <div v-else>
         <NCard
           v-if="configId"
