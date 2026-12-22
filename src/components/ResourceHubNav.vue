@@ -158,8 +158,9 @@ function go(name: string, localView = true) {
 <style scoped>
 .hub-nav {
   margin: 16px 16px 0;
-  background: v-bind('theme.cardColor');
-  border-radius: 10px;
+  background: var(--tp-surface);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
   padding: 0 24px;
 }
 header :deep(.n-button + .n-button-group) {
@@ -191,7 +192,7 @@ header {
   display: flex;
   align-items: center;
   min-height: 60px;
-  border-bottom: 1px solid v-bind('theme.dividerColor');
+  border-bottom: 1px solid var(--tp-divider);
 }
 h1 {
   margin: 0;
@@ -208,12 +209,13 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 20px;
+  gap: 4px 16px;
   min-height: 30px;
 }
 .hub-label {
   width: v-bind("zh ? '5em' : '8em'");
-  color: v-bind('theme.textColor3');
+  color: var(--tp-secondary);
+  flex-shrink: 0;
 }
 .hub-filter :deep(button) {
   color: inherit;
@@ -221,14 +223,20 @@ h1 {
   border: 0;
   font: inherit;
   text-align: left;
-  min-width: v-bind("zh ? '4em' : '11em'");
+  min-width: 0;
+  white-space: nowrap;
   padding: 4px 0;
   cursor: pointer;
 }
 .hub-filter :deep(button[aria-pressed='true']),
 .hub-filter :deep(button:hover) {
   color: v-bind('theme.primaryColor');
-  font-weight: 600;
+  font-weight: 500;
+}
+.hub-filter :deep(button:focus-visible) {
+  outline: 2px solid var(--tp-accent);
+  outline-offset: 2px;
+  border-radius: var(--tp-control-radius);
 }
 @media (max-width: 560px) {
   .hub-nav {

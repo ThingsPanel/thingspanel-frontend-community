@@ -223,10 +223,30 @@ function getNaiveThemeColors(colors: App.Theme.ThemeColor) {
 export function getNaiveTheme(colors: App.Theme.ThemeColor) {
   const { primary: colorLoading } = colors
 
+  // Both native table variants use the same neutral surfaces and hierarchy.
+  const table = {
+    thColor: 'var(--tp-header)',
+    thTextColor: 'var(--tp-heading)',
+    thFontWeight: '500',
+    tdTextColor: 'var(--tp-body)',
+    borderColor: 'var(--tp-divider)'
+  }
   const theme: GlobalThemeOverrides = {
     common: {
-      ...getNaiveThemeColors(colors)
+      ...getNaiveThemeColors(colors),
+      borderRadius: 'var(--tp-control-radius)'
     },
+    Card: {
+      titleFontWeight: '600',
+      borderRadius: 'var(--tp-panel-radius)',
+      borderColor: 'var(--tp-edge)'
+    },
+    DataTable: table,
+    Table: { ...table, borderRadius: 'var(--tp-panel-radius)' },
+    Form: { labelFontWeight: '500', labelTextColor: 'var(--tp-heading)' },
+    Drawer: { titleFontWeight: '600', borderRadius: '12px' },
+    Tabs: { tabTextColorLine: 'var(--tp-secondary)', tabTextColorBar: 'var(--tp-secondary)' },
+    Popover: { borderRadius: 'var(--tp-panel-radius)' },
     LoadingBar: {
       colorLoading
     }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -48,22 +49,6 @@ import { useAuthStore } from '@/store/modules/auth'
 
 const group_data = ref<DeviceGroup[]>([])
 const device_data = ref<GroupMember[]>([])
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 const groupRowKey = (row: DeviceGroup) => row.id
 const deviceRowKey = (row: GroupMember) => row.device.id
 const { loading, startLoading, endLoading } = useLoadingEmpty(false)
@@ -535,7 +520,7 @@ watch(
             </NSpace>
             <NSpace class="mt4">
               <NDataTable
-                class="device-data-table h-auto"
+                class="thingspanel-data-table device-data-table h-auto"
                 :columns="group_column"
                 :data="group_data"
                 :loading="loading"
@@ -593,7 +578,7 @@ watch(
             </NAlert>
 
             <NDataTable
-              class="device-data-table h-auto"
+              class="thingspanel-data-table device-data-table h-auto"
               :columns="deviceColumns"
               :data="device_data"
               :loading="memberLoading"
@@ -750,50 +735,5 @@ watch(
 
 .device-data-table {
   min-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
-
-  :deep(.n-data-table-th) {
-    height: 44px;
-    color: var(--text-color);
-    background: var(--body-color) !important;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-  }
-
-  :deep(.n-data-table-th),
-  :deep(.n-data-table-td) {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  :deep(.n-data-table-td) {
-    color: var(--text-color);
-    background: var(--card-color) !important;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-    transition:
-      background-color 180ms ease,
-      box-shadow 180ms ease;
-  }
-
-  :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
-    box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
-  }
-
-  :deep(.n-data-table-td--last-col),
-  :deep(.n-data-table-th--last-col) {
-    padding-right: 20px;
-  }
 }
 </style>

@@ -1,5 +1,6 @@
 <!-- eslint-disable require-atomic-updates -->
 <script setup lang="tsx">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NDataTable, NEmpty, NPopconfirm, NSpace } from 'naive-ui'
@@ -18,23 +19,6 @@ const pageData = ref<any>({
   loading: false,
   tableData: []
 })
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const serviceAccessRowKey = (row: any) => row.id
 
@@ -167,7 +151,7 @@ getList()
 
 <template>
   <div>
-    <NCard :bordered="false" class="h-full rounded-8px shadow-sm" :title="route.query.service_name || '--'">
+    <NCard :bordered="false" class="h-full tp-panel" :title="route.query.service_name || '--'">
       <div class="header">
         <NButton type="primary" @click="addData">{{ $t('card.newAccess') }}</NButton>
       </div>

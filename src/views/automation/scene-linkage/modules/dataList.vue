@@ -278,12 +278,7 @@ else getData()
           <NFlex justify="space-between" align="center">
             <strong>{{ row.name }}</strong>
             <NFlex align="center">
-              <NSwitch
-                v-if="row.direct && row.rule"
-                :value="row.rule.enabled"
-
-                @update:value="linkActivation(row)"
-              />
+              <NSwitch v-if="row.direct && row.rule" :value="row.rule.enabled" @update:value="linkActivation(row)" />
               <span v-else-if="row.rule">{{ row.rule.enabled ? '已启用' : '已停用' }}</span>
               <NButton v-if="row.binding" size="small" @click="emit('manage', row.id)">管理规则</NButton>
               <NButton v-if="row.direct && !row.binding" size="small" @click="linkEdit(row)">编辑</NButton>
@@ -291,14 +286,7 @@ else getData()
               <NButton v-if="row.binding && canManage" size="small" @click="emit('detach', row.binding)">
                 解除引用
               </NButton>
-              <NButton
-                v-if="row.direct && !row.binding"
-                size="small"
-                type="error"
-                ghost
-
-                @click="deleteLink(row)"
-              >
+              <NButton v-if="row.direct && !row.binding" size="small" type="error" ghost @click="deleteLink(row)">
                 删除
               </NButton>
             </NFlex>
@@ -361,7 +349,6 @@ else getData()
           <template #top-right-icon>
             <n-switch
               v-model:value="item.enabled"
-
               checked-value="Y"
               unchecked-value="N"
               @update-value="() => linkActivation(item)"
@@ -605,7 +592,7 @@ else getData()
 
   h2 {
     margin: 0;
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 20px;
     font-weight: 700;
     line-height: 1.35;
@@ -685,35 +672,35 @@ else getData()
 .detail-table {
   width: 100%;
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
+  box-shadow: var(--tp-shadow);
 
   :deep(th),
   :deep(td) {
     padding: 12px;
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 14px;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%);
+    border-bottom: 1px solid var(--tp-divider);
   }
 
   :deep(th) {
     height: 44px;
-    background: var(--body-color);
+    background: var(--tp-header);
     font-weight: 400;
   }
 
   :deep(td) {
-    background: var(--card-color);
+    background: var(--tp-surface);
   }
 
   :deep(tbody tr:hover > td) {
-    background: rgb(239 246 255) !important;
+    background: var(--tp-tint) !important;
     box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%);
+      inset 0 1px 0 var(--tp-edge),
+      inset 0 -1px 0 var(--tp-edge);
   }
 }
 </style>

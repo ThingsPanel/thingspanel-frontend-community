@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, h, nextTick, reactive, ref, watch } from 'vue'
 import { useLoading } from '@sa/hooks'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
@@ -31,23 +32,6 @@ const { loading, startLoading, endLoading } = useLoading()
 const tableData = ref<StatusHistoryItem[]>([])
 const total = ref(0)
 const loadError = ref('')
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const statusRowKey = (row: StatusHistoryItem) => `${row.change_time ?? ''}-${row.status}`
 

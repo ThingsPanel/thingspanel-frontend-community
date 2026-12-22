@@ -703,13 +703,14 @@ const isEmbeddedHost = computed(() => {
 
 .device-details-shell {
   overflow: hidden;
-  border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
+  border-radius: var(--tp-panel-radius);
+  border: 1px solid var(--tp-edge);
+  background: var(--tp-surface);
+  box-shadow: var(--tp-shadow);
 }
 
 .device-details-page--embedded .device-details-shell {
-  border-radius: 10px;
+  border-radius: var(--tp-panel-radius);
 }
 
 .device-details-header {
@@ -729,9 +730,9 @@ const isEmbeddedHost = computed(() => {
 
 .device-details-title {
   font-size: 18px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
-  color: inherit;
+  color: var(--tp-title);
 }
 
 .device-details-meta {
@@ -748,11 +749,11 @@ const isEmbeddedHost = computed(() => {
 
 .device-details-meta-label {
   margin-right: 8px;
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .device-details-link {
-  color: blue;
+  color: var(--tp-accent);
   cursor: pointer;
 }
 
@@ -792,7 +793,7 @@ const isEmbeddedHost = computed(() => {
 }
 
 :deep(.device-details-tabs .n-tabs-nav::before) {
-  border-bottom-color: #e5e7eb;
+  border-bottom-color: var(--tp-divider);
 }
 
 /* Web 图表 Tab：与内容区视觉连续，不显示标签栏底部分隔线 */
@@ -805,6 +806,11 @@ const isEmbeddedHost = computed(() => {
   font-weight: 500;
 }
 
+:deep(.device-details-tabs .n-tabs-tab:not(.n-tabs-tab--active):not(:hover)) {
+  color: var(--tp-secondary);
+  font-weight: 400;
+}
+
 :deep(.device-details-tabs .n-tab-pane) {
   padding-top: 0;
 }
@@ -813,15 +819,15 @@ const isEmbeddedHost = computed(() => {
 :deep(.device-detail-table) {
   overflow: hidden;
   border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 }
 
 :deep(.device-detail-table .n-data-table-th) {
   height: 44px;
   padding: 0 14px;
-  background: #f7f8fa;
-  color: #4b5563;
+  background: var(--tp-header);
+  color: var(--tp-heading);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -830,12 +836,12 @@ const isEmbeddedHost = computed(() => {
 :deep(.device-detail-table .n-data-table-td) {
   height: 48px;
   padding: 0 14px;
-  color: #374151;
+  color: var(--tp-body);
   font-variant-numeric: tabular-nums;
 }
 
 :deep(.device-detail-table .n-data-table-tr:hover .n-data-table-td) {
-  background: #f8fbff;
+  background: var(--tp-tint);
 }
 
 :deep(.device-detail-table .n-data-table-th--last-col),
@@ -858,8 +864,8 @@ const isEmbeddedHost = computed(() => {
 :deep(.detail-table) {
   overflow: hidden;
   border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 }
 
 :deep(.detail-table th),
@@ -867,7 +873,7 @@ const isEmbeddedHost = computed(() => {
   height: 48px;
   padding: 0 14px;
   border-bottom: 1px solid #edf0f3;
-  color: #374151;
+  color: var(--tp-body);
   font-size: 14px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
@@ -875,13 +881,13 @@ const isEmbeddedHost = computed(() => {
 
 :deep(.detail-table th) {
   height: 44px;
-  background: #f7f8fa;
-  color: #4b5563;
+  background: var(--tp-header);
+  color: var(--tp-heading);
   font-size: 13px;
   font-weight: 600;
 }
 
 :deep(.detail-table tbody tr:hover > td) {
-  background: #f8fbff;
+  background: var(--tp-tint);
 }
 </style>

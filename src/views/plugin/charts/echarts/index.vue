@@ -784,25 +784,25 @@ onUnmounted(() => {
 
 <template>
   <NSpace :vertical="true" :size="16">
-    <NCard :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :bordered="false" class="tp-panel">
       <div ref="pieRef" class="h-400px"></div>
     </NCard>
-    <NCard :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :bordered="false" class="tp-panel">
       <div ref="lineRef" class="h-400px"></div>
     </NCard>
-    <NCard :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :bordered="false" class="tp-panel">
       <div ref="barRef" class="h-400px"></div>
     </NCard>
-    <NCard :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :bordered="false" class="tp-panel">
       <div ref="pictorialBarRef" class="h-600px"></div>
     </NCard>
-    <NCard :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :bordered="false" class="tp-panel">
       <div ref="scatterRef" class="h-600px"></div>
     </NCard>
-    <NCard :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :bordered="false" class="tp-panel">
       <div ref="radarRef" class="h-400px"></div>
     </NCard>
-    <NCard :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :bordered="false" class="tp-panel">
       <div ref="gaugeRef" class="h-640px"></div>
     </NCard>
   </NSpace>

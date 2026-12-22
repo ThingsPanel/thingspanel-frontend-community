@@ -219,7 +219,7 @@ init()
 
 <template>
   <div>
-    <NCard :bordered="false" class="h-full rounded-8px shadow-sm">
+    <NCard :bordered="false" class="h-full tp-panel">
       <div class="h-full flex-col">
         <div class="search-toolbar">
           <h3 class="search-context">{{ $t('generate.rule-engine') }}</h3>
@@ -280,10 +280,10 @@ init()
 <style scoped>
 .table-standard {
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
+  box-shadow: var(--tp-shadow);
 
   :deep(.n-data-table-th),
   :deep(.n-data-table-td) {
@@ -296,25 +296,25 @@ init()
 
   :deep(.n-data-table-th) {
     height: 44px;
-    color: var(--text-color);
-    background: var(--body-color) !important;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    color: var(--tp-heading);
+    background: var(--tp-header) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-td) {
-    color: var(--text-color);
-    background: var(--card-color) !important;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    color: var(--tp-body);
+    background: var(--tp-surface) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
     transition:
       background-color 180ms ease,
       box-shadow 180ms ease;
   }
 
   :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
+    background: var(--tp-tint) !important;
     box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
+      inset 0 1px 0 var(--tp-edge),
+      inset 0 -1px 0 var(--tp-edge) !important;
   }
 
   :deep(.n-data-table-td--last-col),
@@ -335,7 +335,7 @@ init()
 .search-context {
   flex: 0 0 auto;
   margin: 0;
-  color: var(--text-color);
+  color: var(--tp-body);
   font-size: 16px;
   font-weight: 600;
   line-height: 36px;

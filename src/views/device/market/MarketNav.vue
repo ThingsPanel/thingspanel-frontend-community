@@ -91,7 +91,7 @@ function isActive(key: string): boolean {
 
 <style scoped lang="scss">
 .market-nav {
-  background: #fff;
+  background: var(--tp-surface);
   border-bottom: 1px solid #e0e0e0;
   padding: 0 24px;
   margin-bottom: 24px;

@@ -3,9 +3,12 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { NButton, NCard, NEmpty, NModal, NPopconfirm, NSpin, NTag, useMessage } from 'naive-ui'
+import { useAuthStore } from '@/store/modules/auth'
 import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { type Algorithm, installAlgorithm, listAlgorithms, uninstallAlgorithm } from '@/service/api/algorithm'
 
+const auth = useAuthStore()
+const needsTenant = computed(() => auth.userInfo.authority === 'SYS_ADMIN' && !auth.userInfo.tenant_id?.trim())
 const route = useRoute()
 const router = useRouter()
 const { locale } = useI18n()
@@ -58,6 +61,10 @@ function marketLink(id: string) {
   }
 }
 async function load() {
+  if (needsTenant.value) {
+    loading.value = false
+    return
+  }
   loading.value = true
   failed.value = false
   try {
@@ -115,7 +122,22 @@ onMounted(load)
     <NSpin :show="loading">
       <section class="catalog" :class="{ gridView: route.query.view === 'grid' }">
         <NEmpty
-          v-if="failed"
+          v-if="needsTenant"
+          :description="
+            label(
+              '算法按租户管理。请在租户管理中点击「进入」，再查看该租户的算法。',
+              'Enter a tenant from Tenant management to view its algorithms.'
+            )
+          "
+        >
+          <template #extra>
+            <NButton type="primary" @click="router.push('/management/user')">
+              {{ label('前往租户管理', 'Go to tenant management') }}
+            </NButton>
+          </template>
+        </NEmpty>
+        <NEmpty
+          v-else-if="failed"
           :description="
             label(
               '无法加载算法，请检查租户管理员权限或稍后重试。',

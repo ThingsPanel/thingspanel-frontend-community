@@ -222,8 +222,9 @@ const handleTopRightIconClick = () => {
 .item-card {
   width: 100%;
   height: 160px;
-  border-radius: 12px;
-  border: 1px solid #e1e5e9;
+  border-radius: var(--tp-panel-radius);
+  border: 1px solid var(--tp-edge);
+  box-shadow: var(--tp-shadow);
   cursor: pointer;
   position: relative;
   transition: all 0.3s ease;
@@ -231,7 +232,7 @@ const handleTopRightIconClick = () => {
 
 /* 悬停效果 - 调整为与用户提供的HTML示例一致 (无特定transform, box-shadow, border-color变化) */
 .item-card:hover {
-  border-color: #646cff;
+  border-color: var(--tp-accent);
 }
 
 /* 点击时的动画 - kept subtle, can be removed if not desired */
@@ -280,7 +281,7 @@ const handleTopRightIconClick = () => {
 }
 
 .title-row.clickable:hover .card-title {
-  color: #1890ff;
+  color: var(--tp-accent);
   transition: color 0.2s ease;
 }
 
@@ -291,7 +292,8 @@ const handleTopRightIconClick = () => {
 }
 
 .card-title {
-  font-size: 18px;
+  color: var(--tp-title);
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.2;
   min-width: 0;
@@ -347,7 +349,7 @@ const handleTopRightIconClick = () => {
 }
 
 .subtitle-row.clickable:hover .subtitle-text {
-  color: #1890ff;
+  color: var(--tp-accent);
   transition: color 0.2s ease;
 }
 
@@ -374,7 +376,7 @@ const handleTopRightIconClick = () => {
 
 .subtitle-text {
   font-size: 12px;
-  color: #888;
+  color: var(--tp-secondary);
   transition: color 0.2s ease;
 }
 
@@ -396,7 +398,7 @@ const handleTopRightIconClick = () => {
   white-space: nowrap;
   flex-wrap: nowrap;
   height: 24px;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
   transition:
     transform 0.2s ease,
     background-color 0.2s ease;
@@ -441,14 +443,14 @@ const handleTopRightIconClick = () => {
   justify-content: center;
   width: 44px;
   height: 35.5px;
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
   flex-shrink: 0;
 }
 
 .default-device-icon {
   width: 18px;
   height: 18px;
-  fill: #666;
+  fill: var(--tp-secondary);
   opacity: 0.8;
 }
 
@@ -460,8 +462,9 @@ const handleTopRightIconClick = () => {
 }
 
 .footer-text {
-  font-size: 14px;
-  color: #888;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--tp-secondary);
   max-width: 150px;
 }
 </style>

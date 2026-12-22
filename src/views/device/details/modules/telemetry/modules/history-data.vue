@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides as baseTableTheme } from '@/utils/table-theme'
 import { defineProps, onMounted, reactive, ref } from 'vue'
 import { NDataTable, NEmpty, useMessage } from 'naive-ui'
 import dayjs from 'dayjs'
@@ -51,22 +52,7 @@ const params = reactive<Params>({
 
 const tableData = ref<HistoryData[]>([])
 
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '600',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '9px 12px'
-}
+const tableThemeOverrides = { ...baseTableTheme, tdPaddingMedium: '9px 12px' }
 
 const historyRowKey = (row: HistoryData) => `${row.ts}-${row.key}`
 

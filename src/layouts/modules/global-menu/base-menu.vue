@@ -125,7 +125,7 @@ watch(
 :deep(.collapsed-sidebar-menu .n-menu-item-content::before) {
   left: 10px;
   right: 10px;
-  border-radius: 10px;
+  border-radius: var(--tp-panel-radius);
 }
 
 :deep(.collapsed-sidebar-menu .n-menu-item-content--child-active::before) {

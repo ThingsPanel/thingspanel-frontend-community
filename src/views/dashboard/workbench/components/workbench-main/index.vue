@@ -135,12 +135,7 @@ const shortcuts: Shortcuts[] = [
   <NGrid :item-responsive="true" :x-gap="16" :y-gap="16">
     <NGridItem span="0:24 640:24 1024:16">
       <NSpace :vertical="true" :size="16">
-        <NCard
-          :title="$t('generate.project-main-tech-stack')"
-          :bordered="false"
-          size="small"
-          class="rounded-8px shadow-sm"
-        >
+        <NCard :title="$t('generate.project-main-tech-stack')" :bordered="false" size="small" class="tp-panel">
           <template #header-extra>
             <a class="text-primary" href="javascript:;">{{ $t('generate.more-tech-stack') }}</a>
           </template>
@@ -150,7 +145,7 @@ const shortcuts: Shortcuts[] = [
             </NGridItem>
           </NGrid>
         </NCard>
-        <NCard :title="$t('generate.dynamic')" :bordered="false" size="small" class="rounded-8px shadow-sm">
+        <NCard :title="$t('generate.dynamic')" :bordered="false" size="small" class="tp-panel">
           <template #header-extra>
             <a class="text-primary" href="javascript:;">{{ $t('generate.more-dynamics') }}</a>
           </template>
@@ -167,14 +162,14 @@ const shortcuts: Shortcuts[] = [
     </NGridItem>
     <NGridItem span="0:24 640:24 1024:8">
       <NSpace :vertical="true" :size="16">
-        <NCard :title="$t('generate.quick-operation')" :bordered="false" size="small" class="rounded-8px shadow-sm">
+        <NCard :title="$t('generate.quick-operation')" :bordered="false" size="small" class="tp-panel">
           <NGrid :item-responsive="true" responsive="screen" cols="m:2 l:3" :x-gap="8" :y-gap="8">
             <NGridItem v-for="item in shortcuts" :key="item.id">
               <ShortcutsCard v-bind="item" />
             </NGridItem>
           </NGrid>
         </NCard>
-        <NCard :title="$t('generate.creativity')" :bordered="false" size="small" class="rounded-8px shadow-sm">
+        <NCard :title="$t('generate.creativity')" :bordered="false" size="small" class="tp-panel">
           <div class="h-380px flex-center">
             <IconLocalBanner class="text-400px text-primary sm:text-320px" />
           </div>

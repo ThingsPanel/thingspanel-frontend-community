@@ -9,7 +9,7 @@ defineOptions({ name: 'DashboardAnalysisTopCard' })
 <template>
   <NGrid :x-gap="16" :y-gap="16" :item-responsive="true">
     <NGridItem span="0:24 640:24 1024:6">
-      <NCard :bordered="false" class="rounded-8px shadow-sm">
+      <NCard :bordered="false" class="tp-panel">
         <div class="h-360px w-full py-12px">
           <h3 class="text-16px font-bold">Dashboard</h3>
           <p class="text-#aaa">{{ $t('card.lastMonthOverview') }}</p>
@@ -26,12 +26,12 @@ defineOptions({ name: 'DashboardAnalysisTopCard' })
       </NCard>
     </NGridItem>
     <NGridItem span="0:24 640:24 1024:10">
-      <NCard :bordered="false" class="rounded-8px shadow-sm">
+      <NCard :bordered="false" class="tp-panel">
         <LineChart />
       </NCard>
     </NGridItem>
     <NGridItem span="0:24 640:24 1024:8">
-      <NCard :bordered="false" class="rounded-8px shadow-sm">
+      <NCard :bordered="false" class="tp-panel">
         <PieChart />
       </NCard>
     </NGridItem>

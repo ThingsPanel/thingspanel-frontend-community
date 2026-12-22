@@ -64,7 +64,9 @@ async function fetchVersionInfo(): Promise<VersionInfoSnapshot> {
   if (versionInfoCache) return versionInfoCache
   if (versionInfoPending) return versionInfoPending
 
-  const cachedLatestVersion = getCachedLatestVersion()
+  // Isolated review builds can use a release tag resolved from the remote at startup.
+  const snapshotTag = import.meta.env.VITE_REVIEW_RELEASE_TAG?.trim()
+  const cachedLatestVersion = snapshotTag || getCachedLatestVersion()
 
   versionInfoPending = Promise.allSettled([
     getSysVersion(),
@@ -81,7 +83,7 @@ async function fetchVersionInfo(): Promise<VersionInfoSnapshot> {
           ? normalizeVersion(latestResult.value?.data?.[0]?.name)
           : cachedLatestVersion
 
-      setCachedLatestVersion(latestVersion)
+      if (!snapshotTag) setCachedLatestVersion(latestVersion)
 
       versionInfoCache = {
         currentVersion,

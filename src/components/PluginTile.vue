@@ -33,10 +33,10 @@ defineProps<{ kind: keyof typeof icons; thumbnail?: string }>()
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--n-border-color, #e1e6ef);
-  border-radius: 12px;
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
   background: v-bind('theme.cardColor');
-  box-shadow: 0 2px 5px rgb(30 50 90 / 5%);
+  box-shadow: var(--tp-shadow);
   transition:
     box-shadow 0.18s,
     border-color 0.18s;
@@ -45,7 +45,7 @@ section img {
   width: 100%;
   height: 126px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
 }
 [data-kind='dashboard'] {
   --accent: #326ccc;
@@ -58,7 +58,7 @@ section img {
 }
 .plugin-tile:hover {
   border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  box-shadow: 0 5px 14px rgb(30 50 90 / 10%);
+  box-shadow: 0 3px 9px rgb(30 50 90 / 7%);
 }
 header,
 footer {
@@ -75,7 +75,7 @@ header .n-icon {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   padding: 8px;
   box-sizing: content-box;
-  border-radius: 10px;
+  border-radius: var(--tp-panel-radius);
 }
 strong {
   font-size: 16px;
@@ -96,7 +96,7 @@ section :deep(p) {
   line-height: 1.6;
 }
 footer {
-  border-top: 1px solid var(--n-border-color, #e1e6ef);
+  border-top: 1px solid var(--tp-edge);
   justify-content: flex-end;
   flex-wrap: wrap;
   padding-block: 12px;

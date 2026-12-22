@@ -93,7 +93,7 @@ const columns: DataTableColumns<Northbound.Connection> = [
     render: row =>
       row.secretFieldsSet?.length
         ? row.secretFieldsSet.map(s => h(NTag, { size: 'small', class: 'mr-4px' }, { default: () => s }))
-        : h('span', { class: 'text-gray-400' }, $t('page.northbound.none'))
+        : h('span', { class: 'tp-secondary' }, $t('page.northbound.none'))
   },
   { title: $t('page.northbound.revision'), key: 'revision', width: 80 },
   {

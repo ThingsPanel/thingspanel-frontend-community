@@ -361,7 +361,26 @@ onUnmounted(() => {
   }
 }
 
+.telemetry-panel .n-card:not(:hover) {
+  box-shadow: var(--tp-shadow);
+}
+.telemetry-panel .n-card-header {
+  background: var(--tp-subtle);
+  border-color: var(--tp-divider);
+}
+.telemetry-panel .line1 {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--tp-heading);
+}
+.telemetry-panel .n-card__action {
+  background: var(--tp-surface);
+  border-color: var(--tp-divider);
+}
 .telemetry-card-body {
+  font-variant-numeric: tabular-nums;
+  color: var(--tp-title);
+  font-weight: 600;
   padding: 10px 0 10px;
   display: flex;
   align-items: end;
@@ -433,9 +452,9 @@ onUnmounted(() => {
 .simulation-layout-section {
   margin-bottom: 0;
   padding: 14px 16px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 }
 
 .simulation-layout-section .n-form-item:last-child {
@@ -493,7 +512,7 @@ onUnmounted(() => {
   margin-top: 0;
   padding: 10px 12px;
   border: 1px solid rgba(208, 48, 80, 0.22);
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
   background: rgba(208, 48, 80, 0.06);
 }
 

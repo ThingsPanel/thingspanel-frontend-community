@@ -655,13 +655,13 @@ onMounted(() => {
             <dd class="whitespace-pre-wrap">{{ selectedDelivery.error.reason || selectedDelivery.error.message }}</dd>
           </template>
         </dl>
-        <div v-if="selectedNotification" class="mt-12px text-xs opacity-70">
+        <div v-if="selectedNotification" class="request-summary">
           {{ tx('请求 ID', 'Request ID') }}: {{ selectedNotification.id }} ·
           {{ tx('请求接收时间', 'Request received') }}: {{ dateText(selectedNotification.createdAt) }} ·
           {{ tx('处理状态', 'Intake status') }}:
           {{ isZh ? intakeLabel(selectedNotification).zh : intakeLabel(selectedNotification).en }}
         </div>
-        <div v-if="selectedNotification" class="mt-8px break-all text-sm">
+        <div v-if="selectedNotification" class="request-source">
           <div v-if="selectedNotification.source">
             {{ tx('业务来源', 'Source') }} · {{ sourceLabel(selectedNotification.source.type) }} ·
             {{ selectedNotification.source.id }}
@@ -722,7 +722,7 @@ onMounted(() => {
             </li>
           </ul>
         </div>
-        <div class="mt-12px text-xs opacity-60">
+        <div class="mt-12px text-xs tp-secondary">
           {{
             tx('系统不会在未知结果下提供一键重发。', 'No one-click resend is available when the outcome is unknown.')
           }}
@@ -733,10 +733,38 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.request-summary {
+  padding: 12px 16px;
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-subtle);
+  color: var(--tp-body);
+  font-size: 13px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.request-source {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--tp-divider);
+  color: var(--tp-body);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.request-source a {
+  color: var(--tp-accent);
+  width: fit-content;
+  max-width: 100%;
+}
+.request-source a:hover {
+  text-decoration: underline;
+}
+
 .handoff {
   margin-bottom: 16px;
   border: 1px solid rgba(208, 138, 20, 0.32);
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
   overflow-wrap: anywhere;
 }
 .handoff > summary {
@@ -798,14 +826,14 @@ onMounted(() => {
   margin-bottom: 20px;
 }
 .record-title {
-  font-size: 16px;
+  color: var(--tp-title);
+  font-size: 18px;
   font-weight: 600;
   line-height: 24px;
 }
 .record-description {
   margin-top: 4px;
-  color: var(--n-text-color);
-  opacity: 0.65;
+  color: var(--tp-secondary);
   font-size: 13px;
   line-height: 20px;
 }

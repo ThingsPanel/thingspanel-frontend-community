@@ -22,7 +22,7 @@ function handleCopy() {
 
 <template>
   <div class="h-full">
-    <NCard :title="$t('generate.text-copy')" :bordered="false" class="h-full rounded-8px shadow-sm">
+    <NCard :title="$t('generate.text-copy')" :bordered="false" class="h-full tp-panel">
       <NInputGroup>
         <NInput v-model:value="source" :placeholder="$t('generate.enterTextToCopy')" />
         <NButton type="primary" @click="handleCopy">{{ $t('generate.copy') }}</NButton>

@@ -1,5 +1,6 @@
 <!-- eslint-disable require-atomic-updates -->
 <script setup lang="tsx">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { NAlert, NDataTable, NEmpty, NInput, NSelect } from 'naive-ui'
@@ -29,23 +30,6 @@ const pageData = ref<any>({
   loading: false,
   tableData: []
 })
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const normalizeTemplateOptions = (options: unknown) => {
   if (!Array.isArray(options)) return []

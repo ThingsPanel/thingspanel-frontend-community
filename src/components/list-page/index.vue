@@ -363,6 +363,7 @@ onUnmounted(() => {
 
 /* 卡片容器：占满剩余高度 */
 .full-height-card {
+  box-shadow: var(--tp-shadow);
   height: 100%;
   display: flex;
   flex-direction: column;

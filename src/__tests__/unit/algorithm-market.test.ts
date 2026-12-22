@@ -2,6 +2,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import AlgorithmMarket from '@/views/resource-hub/algorithms/index.vue'
 
+const userInfo = vi.hoisted(() => ({ authority: 'TENANT_ADMIN', tenant_id: 'tenant-1' }))
+vi.mock('@/store/modules/auth', () => ({ useAuthStore: () => ({ userInfo }) }))
 const api = vi.hoisted(() => ({
   listAlgorithms: vi.fn(),
   installAlgorithm: vi.fn(),
@@ -49,5 +51,16 @@ it('does not mark a rejected installation as installed', async () => {
   await flushPromises()
   expect(page.text()).not.toContain('已安装')
   expect(page.text()).toContain('一键安装')
+  page.unmount()
+})
+
+it('guides a platform administrator without a tenant before requesting the tenant catalog', async () => {
+  api.listAlgorithms.mockClear()
+  userInfo.authority = 'SYS_ADMIN'
+  userInfo.tenant_id = ''
+  const page = mount(AlgorithmMarket)
+  await flushPromises()
+  expect(api.listAlgorithms).not.toHaveBeenCalled()
+  expect(page.text()).toContain('前往租户管理')
   page.unmount()
 })

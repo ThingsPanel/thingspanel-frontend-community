@@ -924,6 +924,7 @@ function goBack() {
 .section-title {
   margin: 20px 0 14px;
   font-size: 16px;
+  color: var(--tp-title);
   font-weight: 600;
 }
 
@@ -950,7 +951,7 @@ function goBack() {
 
 .unit-label {
   align-self: center;
-  color: var(--n-text-color-3);
+  color: var(--tp-secondary);
 }
 
 .provider-list,

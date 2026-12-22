@@ -114,7 +114,7 @@ function selectCard(scope: Api.UserManagement.TenantActivityScope | null) {
 <style scoped>
 .statistics-overview {
   border: 1px solid var(--n-border-color);
-  border-radius: 8px;
+  border-radius: var(--tp-control-radius);
   overflow: hidden;
 }
 .statistics-card {
@@ -148,10 +148,10 @@ function selectCard(scope: Api.UserManagement.TenantActivityScope | null) {
 }
 .statistics-card--selected {
   background: rgba(100, 108, 255, 0.08);
-  box-shadow: inset 0 -2px #646cff;
+  box-shadow: inset 0 -2px var(--tp-accent);
 }
 .statistics-card:focus-visible {
-  outline: 2px solid #646cff;
+  outline: 2px solid var(--tp-accent);
   outline-offset: -2px;
 }
 .statistics-card--warning strong {

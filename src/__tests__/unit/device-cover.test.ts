@@ -1,14 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
+import { ThermometerOutline, WifiOutline } from '@vicons/ionicons5'
 import DeviceCover from '@/components/dev-card-item/device-cover.vue'
 import { fileAssetsNative } from '@/service/api/file-assets-native'
 
 vi.mock('@/service/api/file-assets-native', () => ({ fileAssetsNative: { get: vi.fn() } }))
-const options = { global: { stubs: { SvgIcon: true } } }
 
 describe('device card cover', () => {
   it('shows a fallback without a cover and when an image fails', async () => {
-    const wrapper = mount(DeviceCover, options)
+    const wrapper = mount(DeviceCover)
     expect(wrapper.find('img').exists()).toBe(false)
     expect(fileAssetsNative.get).not.toHaveBeenCalled()
     vi.mocked(fileAssetsNative.get).mockResolvedValueOnce({ asset: { downloadUrl: '/cover.png' } } as any)
@@ -17,7 +17,14 @@ describe('device card cover', () => {
     expect(wrapper.get('img').attributes('src')).toBe('/cover.png')
     await wrapper.get('img').trigger('error')
     expect(wrapper.find('img').exists()).toBe(false)
-    expect(wrapper.find('svg-icon-stub').exists()).toBe(true)
+    expect(wrapper.find('svg.device-cover-fallback').exists()).toBe(true)
+  })
+
+  it('selects the template icon unless the device is a gateway', async () => {
+    const wrapper = mount(DeviceCover, { props: { templateName: '温湿度传感器' } })
+    expect(wrapper.findComponent(ThermometerOutline).exists()).toBe(true)
+    await wrapper.setProps({ kind: 'gateway' })
+    expect(wrapper.findComponent(WifiOutline).exists()).toBe(true)
   })
 
   it('ignores a stale response after switching templates', async () => {
@@ -27,7 +34,7 @@ describe('device card cover', () => {
         resolve = done
       })
     )
-    const wrapper = mount(DeviceCover, { ...options, props: { assetId: 'old' } })
+    const wrapper = mount(DeviceCover, { props: { assetId: 'old' } })
     await wrapper.setProps({ assetId: null })
     resolve({ asset: { downloadUrl: '/old.png' } })
     await flushPromises()

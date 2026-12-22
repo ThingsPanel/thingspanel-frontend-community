@@ -33,7 +33,7 @@ onUnmounted(() => {
 
 <template>
   <div class="h-full">
-    <NCard :title="$t('generate.videoPlayerPlugin')" :bordered="false" class="h-full rounded-8px shadow-sm">
+    <NCard :title="$t('generate.videoPlayerPlugin')" :bordered="false" class="h-full tp-panel">
       <div ref="domRef" class=""></div>
     </NCard>
   </div>

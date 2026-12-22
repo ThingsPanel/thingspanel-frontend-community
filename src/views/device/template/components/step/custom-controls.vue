@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { tableThemeOverrides as customControlTableThemeOverrides } from '@/utils/table-theme'
 import { computed, defineProps, getCurrentInstance, nextTick, onMounted, reactive, ref } from 'vue'
 import { NButton, NDataTable, NEmpty, NForm, NFormItem, NInput, NModal, NPagination, NPopconfirm, NTag } from 'naive-ui'
 import CodeMirror from 'vue-codemirror6'
@@ -76,21 +77,6 @@ const handleDeleteTable = async id => {
 const handleEditTable = (row: any) => {
   openCommandDialog()
   commandjson.formjson = row
-}
-const customControlTableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
 }
 
 const customControlTableRowKey = (row: any) => row.id
@@ -306,16 +292,16 @@ const inputFeedback = computed(() => {
 }
 
 .custom-control-table {
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 
   :deep(.n-data-table-th) {
-    color: var(--text-color);
+    color: var(--tp-heading);
     font-size: 14px;
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-th),
@@ -325,18 +311,18 @@ const inputFeedback = computed(() => {
   }
 
   :deep(.n-data-table-td) {
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 14px;
     font-weight: 400;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
+    background: var(--tp-tint) !important;
     box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
+      inset 0 1px 0 var(--tp-edge),
+      inset 0 -1px 0 var(--tp-edge) !important;
   }
 }
 </style>

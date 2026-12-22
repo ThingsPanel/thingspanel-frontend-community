@@ -96,12 +96,12 @@ async function search() {
   :deep(.n-input),
   :deep(.n-base-selection) {
     min-height: 36px;
-    border-radius: 8px;
+    border-radius: var(--tp-control-radius);
   }
 
   :deep(.n-button) {
     height: 36px;
-    border-radius: 8px;
+    border-radius: var(--tp-control-radius);
   }
 }
 

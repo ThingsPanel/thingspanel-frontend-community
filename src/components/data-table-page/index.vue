@@ -54,6 +54,7 @@ interface DeviceItem {
   device_status: number
   warn_status: string // 例如 'N' 表示正常, 'Y' 表示告警
   device_type: string
+  deviceKind?: string
   image_url?: string
   // 根据实际情况可以添加更多字段
   title?: string // DevCardItem 可能用到的备用字段
@@ -745,7 +746,12 @@ const formSize = ref(undefined)
               @click-card="() => props.rowClick && props.rowClick(item)"
             >
               <template #leading>
-                <DeviceCover :asset-id="props.rowImageAsset?.(item)" :name="item.name" />
+                <DeviceCover
+                  :asset-id="props.rowImageAsset?.(item)"
+                  :name="item.name"
+                  :template-name="item.device_config_name"
+                  :kind="item.deviceKind"
+                />
               </template>
               <template #subtitle-icon>
                 <span
@@ -1170,13 +1176,15 @@ const formSize = ref(undefined)
 }
 
 :deep(.item-card.device-card) {
-  border-radius: 4px;
-  border-color: var(--device-card-border, #d8dee8);
+  border-radius: var(--tp-panel-radius);
+  border-color: var(--tp-edge);
   background: var(--n-color);
+  box-shadow: var(--tp-shadow);
 }
 
-:global(.dark) .device-card-grid {
-  --device-card-border: #414957;
+:deep(.item-card.device-card .card-title) {
+  font-size: 16px;
+  color: var(--tp-title);
 }
 
 :deep(.item-card.device-card:hover) {
@@ -1188,7 +1196,9 @@ const formSize = ref(undefined)
   transform: none;
 }
 :deep(.item-card.device-card .footer-right:first-child) {
-  opacity: 0.65;
+  opacity: 1;
+  color: var(--tp-secondary);
+  font-size: 12px;
 }
 
 :deep(.item-card.device-card .card-container) {
@@ -1220,6 +1230,7 @@ const formSize = ref(undefined)
 :deep(.item-card.device-card .status-dot) {
   width: 8px;
   height: 8px;
+  box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 12%, transparent);
 }
 :deep(.item-card.device-card .subtitle-row) {
   gap: 6px;
@@ -1230,8 +1241,7 @@ const formSize = ref(undefined)
 }
 :deep(.item-card.device-card .subtitle-text-container) {
   overflow: hidden;
-  color: var(--n-text-color);
-  opacity: 0.65;
+  color: var(--tp-secondary);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1251,7 +1261,9 @@ const formSize = ref(undefined)
 }
 :deep(.item-card.device-card .footer-text) {
   max-width: 100%;
-  opacity: 0.65;
+  color: var(--tp-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .map-view-container {
@@ -1271,49 +1283,8 @@ const formSize = ref(undefined)
 
 .device-data-table {
   min-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
-
   :deep(.n-data-table-th) {
-    height: 44px;
-    color: var(--text-color);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.5;
     letter-spacing: 0.01em;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-  }
-
-  :deep(.n-data-table-th),
-  :deep(.n-data-table-td) {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  :deep(.n-data-table-td) {
-    color: var(--text-color);
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-    transition:
-      background-color 180ms ease,
-      box-shadow 180ms ease;
-  }
-
-  :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
-    box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
-  }
-
-  :deep(.n-data-table-td--last-col),
-  :deep(.n-data-table-th--last-col) {
-    padding-right: 20px;
   }
 
   :deep(.device-name-cell) {

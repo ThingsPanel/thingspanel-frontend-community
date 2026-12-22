@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { tableThemeOverrides as baseTableTheme } from '@/utils/table-theme'
 import { computed, reactive, ref } from 'vue'
 import type { Ref } from 'vue'
 import { NButton, NPopconfirm, NSpace, NTag } from 'naive-ui'
@@ -11,7 +12,6 @@ import { useAuthStore } from '@/store/modules/auth'
 import { $t } from '@/locales'
 import TableActionModal from './components/table-action-modal.vue'
 import EditPasswordModal from './components/edit-password-modal.vue'
-import TenantGrowthCharts from './components/tenant-growth-charts.vue'
 import TenantStatisticsOverview from './components/tenant-statistics-overview.vue'
 import type { ModalType } from './components/table-action-modal.vue'
 import pwData from './components/pw.json'
@@ -28,16 +28,7 @@ const { bool: visible, setTrue: openModal } = useBoolean()
 const { bool: editPwdVisible, setTrue: openEditPwdModal } = useBoolean()
 const showEmpty = ref(false)
 const showAdvancedFilters = ref(false)
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thFontWeight: '600',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '10px 12px'
-}
+const tableThemeOverrides = { ...baseTableTheme, tdPaddingMedium: '10px 12px' }
 
 const customUserStatusOptions = computed(() => {
   return userStatusOptions.map(item => {
@@ -314,16 +305,16 @@ const columns: Ref<DataTableColumns<UserManagement.User>> = ref([
             {{
               default: () => $t('common.confirm'),
               trigger: () => (
-                <NButton type="warning" size={'small'}>
+                <NButton quaternary size={'small'}>
                   {$t('page.manage.user.enter')}
                 </NButton>
               )
             }}
           </NPopconfirm>
-          <NButton type="warning" size={'small'} onClick={() => handleEditPwd(row.id)}>
+          <NButton quaternary size={'small'} onClick={() => handleEditPwd(row.id)}>
             {$t('page.login.resetPwd.title')}
           </NButton>
-          <NButton type="primary" size={'small'} onClick={() => handleEditTable(row.id)}>
+          <NButton quaternary size={'small'} onClick={() => handleEditTable(row.id)}>
             {$t('common.edit')}
           </NButton>
           <NPopconfirm
@@ -334,7 +325,7 @@ const columns: Ref<DataTableColumns<UserManagement.User>> = ref([
             {{
               default: () => $t('common.confirm'),
               trigger: () => (
-                <NButton type="error" size={'small'}>
+                <NButton quaternary type="error" size={'small'}>
                   {$t('common.delete')}
                 </NButton>
               )
@@ -445,7 +436,7 @@ init()
 
 <template>
   <div class="tenant-page">
-    <NCard :title="$t('route.management_user')" :bordered="false" class="h-full rounded-8px shadow-sm">
+    <NCard :title="$t('route.management_user')" :bordered="false" class="h-full tp-panel">
       <template #header-extra>
         <NButton type="primary" @click="handleAddTable">{{ $t('generate.create') }}</NButton>
       </template>
@@ -457,7 +448,6 @@ init()
           @select-scope="handleActivityScopeChange"
         />
 
-        <TenantGrowthCharts :trend="tenantStatistics?.trend ?? []" :loading="statisticsLoading" />
         <NForm
           class="tenant-filters"
           label-placement="left"
@@ -603,7 +593,7 @@ init()
 .standard-table :deep(.n-data-table-th) {
   height: 44px;
   padding: 12px;
-  font-weight: 600;
+  font-weight: 500;
   background-color: var(--n-th-color);
   border-bottom: 1px solid var(--n-border-color);
 }
