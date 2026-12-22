@@ -300,6 +300,48 @@ describe('notification delivery page async lifecycle', () => {
     wrapper.unmount()
   })
 
+  it('clears the reminder for one tenant and account, keeps history and alerts on a new failure', async () => {
+    const failure = {
+      id: 'event-1',
+      source: '告警',
+      source_id: 'alarm-id',
+      created_at: '2026-11-01T00:00:00Z',
+      reason: '未提交'
+    }
+    api.failures.mockResolvedValue({ items: [failure], total: 1 })
+    const open = async () => {
+      const page = mount(NotificationDeliveries, { global: { stubs } })
+      await flushPromises()
+      return page
+    }
+    const auth = authStateProxy.current as typeof authState
+    const key = 'notification:cleared:' + JSON.stringify([auth.userInfo.tenant_id, auth.userInfo.userId])
+    localStorage.removeItem(key)
+    try {
+      const first = await open()
+      await first.get('.clear-reminder').trigger('click')
+      expect(first.find('.handoff').exists()).toBe(false)
+      expect(localStorage.getItem(key)).not.toContain('alarm-id')
+      first.unmount()
+      const next = await open()
+      expect(next.find('.handoff').exists()).toBe(false)
+      await next.get('.failure-history').trigger('click')
+      expect(next.get('.handoff.history').text()).toContain('未提交')
+      next.unmount()
+      auth.userInfo.tenant_id = 'another-tenant'
+      const other = await open()
+      expect(other.find('.clear-reminder').exists()).toBe(true)
+      other.unmount()
+      auth.userInfo.tenant_id = 'fixture-tenant'
+      api.failures.mockResolvedValue({ items: [{ ...failure, id: 'event-2' }], total: 1 })
+      const changed = await open()
+      expect(changed.find('.clear-reminder').exists()).toBe(true)
+      changed.unmount()
+    } finally {
+      localStorage.removeItem(key)
+    }
+  })
+
   it('shows a blocked request with zero deliveries as not sent and keeps the block reason', async () => {
     api.listNotifications.mockResolvedValue({ data: { items: [blockedRequest('blocked-1')], total: 1 } })
     const wrapper = mount(NotificationDeliveries, { global: { stubs } })

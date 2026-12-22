@@ -33,10 +33,36 @@ import CopyDiagnostics from './CopyDiagnostics.vue'
 import RecordStatus from './RecordStatus.vue'
 import { listNotificationFailures, type NotificationFailure } from '@/service/api/automation-rules'
 
+const auth = useAuthStore()
 const failures = ref<NotificationFailure[]>([])
 const failureTotal = ref<number | null>(null)
 const failurePage = ref(1)
 const failureError = ref(false)
+const failureBatch = ref('')
+const dismissedBatch = ref('')
+const showFailureHistory = ref(false)
+const reminderCleared = computed(() => !!failureBatch.value && dismissedBatch.value === failureBatch.value)
+const failureStorageKey = computed(() => {
+  const { tenant_id: tenant, userId, id } = auth.userInfo
+  const user = userId || id
+  return tenant && user ? 'notification:cleared:' + JSON.stringify([tenant, user]) : ''
+})
+
+function onFailureToggle(event: Event) {
+  if (reminderCleared.value && !(event.currentTarget as HTMLDetailsElement).open) showFailureHistory.value = false
+}
+
+function clearReminder() {
+  dismissedBatch.value = failureBatch.value
+  showFailureHistory.value = false
+  if (!failureStorageKey.value) return
+  try {
+    localStorage.setItem(failureStorageKey.value, dismissedBatch.value)
+  } catch {
+    // Private browsing may only allow dismissal until the page is closed.
+  }
+}
+
 let failureGeneration = 0
 
 function resetFailures() {
@@ -45,6 +71,8 @@ function resetFailures() {
   failureTotal.value = null
   failurePage.value = 1
   failureError.value = false
+  failureBatch.value = ''
+  showFailureHistory.value = false
 }
 
 async function loadFailures(page: number) {
@@ -52,6 +80,17 @@ async function loadFailures(page: number) {
   try {
     const result = await listNotificationFailures((page - 1) * 10)
     if (generation !== failureGeneration) return
+    if (page === 1) {
+      // Failures are ordered newest first. Keep a bounded marker, never the reasons or recipients.
+      failureBatch.value = JSON.stringify([result.total, result.items.map(item => item.id)])
+      if (failureStorageKey.value) {
+        try {
+          dismissedBatch.value = localStorage.getItem(failureStorageKey.value) ?? ''
+        } catch {
+          // Keep the in-memory dismissal for this session.
+        }
+      }
+    }
     failures.value = result.items
     failureTotal.value = result.total
     failurePage.value = page
@@ -62,7 +101,6 @@ async function loadFailures(page: number) {
   }
 }
 
-const auth = useAuthStore()
 const notificationApiConfigured = Boolean(import.meta.env.VITE_NOTIFICATION_API_BASE_URL)
 const { tx } = useRecordText()
 function notificationErrorMessage(error: unknown, zhFallback: string, enFallback: string) {
@@ -129,6 +167,7 @@ onDeactivated(() => {
 
 function clearSession() {
   resetFailures()
+  dismissedBatch.value = ''
   listController.value?.abort()
   requestController.value?.abort()
   rows.value = []
@@ -393,6 +432,19 @@ onMounted(refreshRecords)
         </button>
       </div>
       <div class="header-actions">
+        <NButton
+          v-if="failureTotal && reminderCleared"
+          class="failure-history"
+          text
+          :aria-expanded="showFailureHistory"
+          @click="showFailureHistory = !showFailureHistory"
+        >
+          {{
+            showFailureHistory
+              ? tx('收起失败记录', 'Hide failures')
+              : tx('提交失败记录', 'Submission history') + ' (' + failureTotal + ')'
+          }}
+        </NButton>
         <NButton v-if="narrow" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
           <template #icon><FilterOutline /></template>
           {{ filtersOpen ? tx('收起', 'Hide') : tx('筛选', 'Filter') }}{{ filterCount ? ' (' + filterCount + ')' : '' }}
@@ -406,18 +458,27 @@ onMounted(refreshRecords)
     <NAlert v-if="failureError" type="warning" class="mb-12px">
       {{ tx('无法读取自动化提交失败的记录，请刷新重试。', 'Could not load failed submissions. Refresh to retry.') }}
     </NAlert>
-    <details v-else-if="failureTotal" class="handoff">
+    <details
+      v-else-if="failureTotal && (!reminderCleared || showFailureHistory)"
+      class="handoff"
+      :class="{ history: reminderCleared }"
+      :open="showFailureHistory"
+      @toggle="onFailureToggle"
+    >
       <summary>
         <strong>{{ tx('未能提交通知', 'Not submitted to the notification center') }}</strong>
         <span>{{ tx('全部时间', 'All time') }} · {{ failureTotal }} {{ tx('条', 'records') }}</span>
         <span class="handoff-action">{{ tx('查看原因', 'Details') }}</span>
+        <NButton v-if="!reminderCleared" class="clear-reminder" text size="small" @click.stop.prevent="clearReminder">
+          {{ tx('清除提醒', 'Clear reminder') }}
+        </NButton>
       </summary>
       <div class="handoff-body">
         <p>
           {{
             tx(
-              '以下通知未能提交到通知中心，尚未发出，不计入下方发送记录。',
-              'Automation could not submit these notifications. They are excluded from the records below.'
+              '以下通知未发出，不计入下方发送记录。清除提醒会保留历史记录，新失败仍会提醒。',
+              'These notifications were not submitted. Clearing the reminder keeps the history and allows new alerts.'
             )
           }}
         </p>
@@ -752,6 +813,15 @@ onMounted(refreshRecords)
 }
 .handoff[open] .handoff-action {
   display: none;
+}
+.handoff[open] .clear-reminder {
+  margin-left: auto;
+}
+.handoff.history {
+  border-color: var(--tp-edge);
+}
+.handoff.history > summary {
+  background: var(--tp-subtle);
 }
 .handoff-body {
   max-height: min(40vh, 340px);

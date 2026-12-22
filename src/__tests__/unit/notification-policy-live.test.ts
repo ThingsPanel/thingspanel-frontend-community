@@ -51,6 +51,7 @@ it('only calls preview', async () => {
 })
 
 import { mount, flushPromises } from '@vue/test-utils'
+import PolicyPreview from '@/views/notification-live/PolicyPreview.vue'
 import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
 it.each(['direct', 'alarm'])('previews %s and saves the original pinned revision separately', async eventType => {
   const api = vi.mocked(notificationRequest)
@@ -119,4 +120,43 @@ it('blocks mixed policy preview, save and publication', async () => {
     )
   expect(api).toHaveBeenCalledTimes(4)
   w.unmount()
+})
+
+it('cancels an obsolete preview and keeps alarm sample fields out of direct notifications', async () => {
+  vi.useFakeTimers()
+  const api = vi.mocked(notificationRequest)
+  let resolveOld!: () => void
+  api
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolveOld = () => resolve({ status: 'ready', title: '旧消息', targetCount: 2 })
+        })
+    )
+    .mockResolvedValueOnce({ status: 'ready', targetCount: 1, title: '新消息', text: '最新内容' })
+  const w = mount(PolicyPreview, { props: { items: [refItem], source: 'alarm', ready: true } })
+  try {
+    await vi.advanceTimersByTimeAsync(500)
+    const old = api.mock.calls[0][1]
+    expect(old?.body).toMatchObject({
+      event: { sourceType: 'alarm', variables: { alarmId: expect.any(String), alarmKind: expect.any(String) } }
+    })
+    await w.setProps({ source: 'direct' })
+    expect(old?.signal?.aborted).toBe(true)
+    await w.get('button').trigger('click')
+    await w.get('textarea').setValue('最新内容')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(api).toHaveBeenCalledTimes(2)
+    expect(api.mock.calls[1][1]?.body).toMatchObject({ event: { sourceType: 'direct', text: '最新内容' } })
+    expect((api.mock.calls[1][1]?.body as { event: { variables: unknown } }).event.variables).toEqual({})
+    resolveOld()
+    await flushPromises()
+    expect(w.text()).toContain('新消息')
+    expect(w.text()).not.toContain('旧消息')
+    await w.setProps({ ready: false })
+    expect(w.text()).not.toContain('新消息')
+  } finally {
+    w.unmount()
+    vi.useRealTimers()
+  }
 })

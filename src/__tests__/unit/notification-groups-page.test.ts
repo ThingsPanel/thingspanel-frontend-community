@@ -270,6 +270,46 @@ describe('notification group page failure and conflict flow', () => {
     installTsxShim()
   })
 
+  it('recovers from the gateway HTML 404 during restart without retrying writes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    api.listGroups.mockRejectedValueOnce(new NotificationClientError('Request failed with status code 404', 404))
+    const wrapper = mount(NotificationGroups, { global: { stubs } })
+    try {
+      await flushPromises()
+      expect(wrapper.text()).toContain('Reconnecting')
+      expect(wrapper.text()).not.toContain('status code 404')
+      await vi.advanceTimersByTimeAsync(2000)
+      await flushPromises()
+      expect(api.listGroups).toHaveBeenCalledTimes(2)
+      expect(wrapper.text()).not.toContain('Reconnecting')
+      expect(api.createGroup).not.toHaveBeenCalled()
+      expect(api.updateGroup).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops retrying if the policy view is closed and preserves specific domain failures', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      api.listPlugins.mockRejectedValueOnce(new NotificationClientError('Bad gateway', 502))
+      const wrapper = mount(NotificationGroups, { global: { stubs } })
+      await flushPromises()
+      wrapper.unmount()
+      await vi.advanceTimersByTimeAsync(20000)
+      expect(api.listGroups).toHaveBeenCalledTimes(1)
+      api.listGroups.mockRejectedValueOnce(new NotificationClientError('Group missing', 404, 'group_not_found'))
+      const next = mount(NotificationGroups, { global: { stubs } })
+      await flushPromises()
+      expect(next.text()).toContain('Group missing')
+      expect(next.text()).not.toContain('Reconnecting')
+      next.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each([
     ['thingspanel.smtp', 0],
     ['fixture.robot', 1]

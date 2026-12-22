@@ -64,6 +64,8 @@ const instances = ref<NotificationInstance[]>([])
 const plugins = ref<NotificationPlugin[]>([])
 const total = ref(0)
 const loading = ref(false)
+const retrying = ref(false)
+const listUnavailable = ref(false)
 const saving = ref(false)
 const errorText = ref('')
 const successText = ref('')
@@ -209,6 +211,8 @@ function clearSession() {
   modal.value = false
   pendingSave.value = null
   actions.reset()
+  retrying.value = false
+  listUnavailable.value = false
   errorText.value = ''
   successText.value = ''
   resetDraft()
@@ -233,20 +237,53 @@ const migrationLabel = (state: NotificationV2.GroupView['migrationState']) => {
   return labels[state]
 }
 
+// A restarting gateway may return its HTML error page as a 404. Only retry
+// collection reads, never a record lookup, a permission error or a write.
+function isTemporaryListError(error: unknown) {
+  if (!(error instanceof NotificationClientError)) return false
+  return (error.httpStatus === 404 && error.code == null) || [502, 503, 504].includes(error.httpStatus ?? 0)
+}
+
+async function readPolicyLists(signal: AbortSignal) {
+  const delays = [2000, 5000, 10000]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await Promise.all([
+        notificationV2.listGroups({ page: currentPage.value, pageSize: pageSize.value }, signal),
+        notificationV2.listInstances({ page: 1, pageSize: 100 }),
+        notificationV2.listPlugins()
+      ])
+    } catch (error) {
+      const delay = delays[attempt]
+      if (signal.aborted || !delay || !isTemporaryListError(error)) throw error
+      retrying.value = true
+      await new Promise<void>(resolve => {
+        function done() {
+          clearTimeout(timer)
+          signal.removeEventListener('abort', done)
+          resolve()
+        }
+        const timer = setTimeout(done, delay)
+        signal.addEventListener('abort', done, { once: true })
+      })
+      if (signal.aborted) throw error
+    }
+  }
+}
+
 async function loadPage() {
   const generation = ++viewGeneration.value
   listController.value?.abort()
   const controller = new AbortController()
   listController.value = controller
   loading.value = true
+  retrying.value = false
+  listUnavailable.value = false
   errorText.value = ''
   try {
-    const [groupResponse, instanceResponse, pluginResponse] = await Promise.all([
-      notificationV2.listGroups({ page: currentPage.value, pageSize: pageSize.value }, controller.signal),
-      notificationV2.listInstances({ page: 1, pageSize: 100 }),
-      notificationV2.listPlugins()
-    ])
+    const [groupResponse, instanceResponse, pluginResponse] = await readPolicyLists(controller.signal)
     if (generation !== viewGeneration.value) return
+    retrying.value = false
     rows.value = groupResponse.data.items
     total.value = groupResponse.data.total
     instances.value = instanceResponse.data.items
@@ -262,9 +299,15 @@ async function loadPage() {
       return
     rows.value = []
     total.value = 0
-    errorText.value = notificationErrorMessage(error, '加载通知方案失败。', 'Could not load notification groups.')
+    listUnavailable.value = true
+    errorText.value = isTemporaryListError(error)
+      ? tx('暂时无法连接通知服务，请稍后点击“刷新”。', 'Notification service unavailable. Select Refresh to try again.')
+      : notificationErrorMessage(error, '加载通知方案失败。', 'Could not load notification groups.')
   } finally {
-    if (generation === viewGeneration.value) loading.value = false
+    if (generation === viewGeneration.value) {
+      loading.value = false
+      retrying.value = false
+    }
   }
 }
 
@@ -1066,11 +1109,11 @@ onMounted(loadPage)
           {{ tx('刷新', 'Refresh') }}
         </NButton>
         <div v-if="capabilities.canManage" class="policy-create-actions">
-          <NButton type="primary" :disabled="blocked || loading" @click="createFromTemplate">
+          <NButton type="primary" :disabled="blocked || loading || listUnavailable" @click="createFromTemplate">
             <template #icon><AddOutline /></template>
             {{ tx('从消息模板新建', 'Create from template') }}
           </NButton>
-          <NButton type="primary" :disabled="blocked || loading" @click="openCreate">
+          <NButton type="primary" :disabled="blocked || loading || listUnavailable" @click="openCreate">
             <template #icon><AddOutline /></template>
             {{ tx('自定义新建', 'Create custom policy') }}
           </NButton>
@@ -1111,7 +1154,10 @@ onMounted(loadPage)
       @close="policyId = null"
       @saved="policySaved"
     />
-    <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
+    <NAlert v-if="retrying" type="info" class="mb-12px">
+      {{ tx('通知服务暂时无法连接，正在自动重试…', 'Reconnecting to the notification service…') }}
+    </NAlert>
+    <NAlert v-else-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
     <NAlert v-if="successText && !message && !errorText" type="success" class="mb-12px">{{ successText }}</NAlert>
     <NAlert v-if="!notificationApiConfigured" type="info" class="mb-12px">
       {{
@@ -1121,7 +1167,14 @@ onMounted(loadPage)
         )
       }}
     </NAlert>
-    <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="row => row.id" :scroll-x="880" />
+    <NDataTable
+      v-if="!listUnavailable"
+      :columns="columns"
+      :data="rows"
+      :loading="loading"
+      :row-key="row => row.id"
+      :scroll-x="880"
+    />
     <div v-if="total > pageSize || currentPage > 1" class="mt-12px flex justify-end">
       <NPagination v-model:page="currentPage" :page-size="pageSize" :item-count="total" @update:page="loadPage()" />
     </div>
