@@ -64,7 +64,7 @@ const columns: Ref<DataTableColumns<UserManagement.User>> = ref([
   },
   {
     key: 'created_at',
-    title: $t('page.product.update-ota.createTime'),
+    title: $t('page.management.role.createTime'),
     minWidth: '100px',
     align: 'left',
     render: row => {
@@ -73,7 +73,7 @@ const columns: Ref<DataTableColumns<UserManagement.User>> = ref([
   },
   {
     key: 'updated_at',
-    title: $t('page.product.update-ota.updateDate'),
+    title: $t('page.management.role.updateTime'),
     minWidth: '130px',
     align: 'left',
     render: row => {
