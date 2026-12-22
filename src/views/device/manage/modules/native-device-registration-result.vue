@@ -11,6 +11,8 @@ import type { FirstCredentialKind } from './native-device-registration'
 
 const props = defineProps<{
   device: Device
+  connector?: boolean
+  modbusDirect?: boolean
   credentialKind: FirstCredentialKind | null
   onBack: () => void
   onDetails: () => void
@@ -25,6 +27,38 @@ const result = ref<DeviceCredentialSecret | null>(null)
 const connection = ref<ConnectionInfo | null>(null)
 const requestKey = `first-credential-${props.device.id}`
 let timer: ReturnType<typeof setInterval> | undefined
+
+const checked = ref('')
+const received = ref(false)
+async function checkCollection() {
+  if (refreshing.value) return
+  refreshing.value = true
+  try {
+    const page = await deviceRuntimeNative.listReadings(props.device.id, {
+      kind: 'telemetry',
+      latestOnly: true,
+      page: 1,
+      pageSize: 100
+    })
+    const row = page.items.find(
+      item => item.kind === 'telemetry' && Date.parse(item.observedAt) >= Date.parse(props.device.createdAt) - 1000
+    )
+    received.value = !!row
+    checked.value = row
+      ? '已收到采集数据：' +
+        row.identifier +
+        ' = ' +
+        String(row.value) +
+        '（' +
+        new Date(row.observedAt).toLocaleTimeString() +
+        '）'
+      : '暂未收到数据。请等待一个采集周期后重试，并检查设备地址和访问授权。'
+  } catch {
+    checked.value = '暂时无法读取采集结果，请稍后重试。'
+  } finally {
+    refreshing.value = false
+  }
+}
 
 async function issueCredential() {
   if (!props.credentialKind || issuing.value || denied.value || result.value) return
@@ -118,13 +152,22 @@ onBeforeUnmount(() => clearInterval(timer))
         />
       </template>
     </template>
+    <n-alert v-else-if="modbusDirect" :type="received ? 'success' : 'info'" class="mb-4">
+      {{ checked || '插件将按模板自动采集。可在首个采集周期后检查是否已收到数据。' }}
+      <n-button size="small" class="ml-2" :loading="refreshing" @click="checkCollection">检查采集结果</n-button>
+    </n-alert>
+    <n-alert v-else-if="connector" type="info" class="mb-4">
+      此设备通过协议插件接入。打开遥测数据页可查看采集结果，首次采集可能需要等待一个周期。
+    </n-alert>
     <n-alert v-else-if="!credentialKind" type="info" class="mb-4">
       请到设备详情的「连接」页查看此设备的接入方式。
     </n-alert>
     <div class="mt-4 flex flex-wrap justify-end gap-2">
       <n-button :disabled="issuing" @click="onBack">返回设备列表</n-button>
       <n-button v-if="result" :loading="refreshing" @click="refreshConnection">刷新连接状态</n-button>
-      <n-button type="primary" :disabled="issuing" @click="onDetails">打开连接设置</n-button>
+      <n-button type="primary" :disabled="issuing" @click="onDetails">
+        {{ connector ? '查看遥测数据' : '打开连接设置' }}
+      </n-button>
     </div>
   </n-card>
 </template>

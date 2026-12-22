@@ -134,11 +134,21 @@ const onNativeDeviceRegistered = (device: Device, credentialKind: FirstCredentia
 const returnToNativeDeviceList = () => {
   active.value = false
 }
+const registeredConnector = computed(() =>
+  Boolean(
+    registeredDevice.value?.templateId &&
+      configOptions.value.some(
+        item => item.id === registeredDevice.value?.templateId && item.accessMode === 'protocol_connector'
+      )
+  )
+)
 const openNativeDeviceDetails = () => {
   if (!registeredDevice.value) return
   const device = registeredDevice.value
   active.value = false
-  routerPushByKey('device_details', { query: { d_id: device.id, tab: 'join' } })
+  routerPushByKey('device_details', {
+    query: { d_id: device.id, tab: registeredConnector.value ? 'telemetry' : 'join' }
+  })
 }
 const getDeviceGroupOptions = async () => {
   // 将原始数据转换为树形结构
@@ -178,6 +188,7 @@ const getDeviceConfigOptions = async () => {
     deviceKind: string
     accessMode: string
     protocol: string
+    modbusDirect: boolean
     imageAssetId?: string | null
   }> = []
   let page = 1
@@ -191,6 +202,7 @@ const getDeviceConfigOptions = async () => {
         imageAssetId: template.imageAssetId,
         deviceKind: template.configuration?.deviceKind ?? '',
         accessMode: template.configuration?.access?.mode ?? '',
+        modbusDirect: Array.isArray(template.configuration?.access?.parameters?.CommandRawList),
         protocol: template.configuration?.access?.protocol ?? ''
       }))
     )
@@ -1050,6 +1062,11 @@ const toggleGroupPanel = () => {
             <NativeDeviceRegistrationResult
               :device="registeredDevice"
               :credential-kind="firstCredentialKind"
+              :connector="registeredConnector"
+              :modbus-direct="
+                registeredDevice.deviceKind === 'standalone' &&
+                configOptions.some(o => o.id === registeredDevice?.templateId && o.modbusDirect)
+              "
               :on-back="returnToNativeDeviceList"
               :on-details="openNativeDeviceDetails"
             />

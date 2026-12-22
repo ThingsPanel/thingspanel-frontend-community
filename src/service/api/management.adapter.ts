@@ -35,6 +35,7 @@ const FIRST_LEVEL_ROUTE_COMPONENT_SPLIT = '$'
 const ROUTE_DISPLAY_PATH_MAP: Record<string, string> = {
   apply_plugin: '/plugin-management',
   device_config: DEVICE_ROUTE_PATHS.device_config,
+  'device_config-edit': '/device/template/edit',
   device_template: DEVICE_ROUTE_PATHS.device_template,
   device_integration: DEVICE_ROUTE_PATHS.device_integration,
   'resource-hub_algorithms': '/resource-hub/algorithms',
@@ -282,6 +283,29 @@ function replaceKeys(data: ElegantConstRoute[]): ElegantConstRoute[] {
       return []
     }
 
+    if (elementCode === 'device_config-edit') {
+      // Both actions inherit the same server-granted template editor permission.
+      const hidden = { ...route.meta, hideInMenu: true }
+      return [
+        { ...route, meta: { ...hidden, title: '编辑设备模板', i18nKey: 'route.device_config-edit' } },
+        {
+          ...route,
+          name: 'device_template-create',
+          path: '/device/template/create',
+          meta: { ...hidden, title: '新建设备模板', i18nKey: 'generate.createDeviceConfig' }
+        },
+        {
+          name: 'device_template-legacy',
+          path: '/device/config-edit',
+          meta: { ...hidden, title: '设备模板' },
+          redirect: to => ({
+            path: to.query.id ? '/device/template/edit' : '/device/template/create',
+            query: to.query,
+            hash: to.hash
+          })
+        }
+      ]
+    }
     return [route]
   })
 }
