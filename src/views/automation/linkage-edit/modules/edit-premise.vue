@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadPickerDevices, loadPickerGroups, pickerFailure } from '@/service/api/device-picker'
 import { onMounted, ref, watch, onBeforeUpdate, computed } from 'vue'
 import ConditionGroups from '../../modules/condition-groups.vue'
 import ConditionRow from '../../modules/condition-row.vue'
@@ -8,11 +9,9 @@ import type { FormInst } from 'naive-ui'
 import { IosAlert, IosRefresh } from '@vicons/ionicons4'
 import { repeat } from 'seemly'
 import moment from 'moment'
-import { deviceGroupTree } from '@/service/api'
 import {
   configMetricsConditionMenu,
   deviceConfigAll,
-  deviceListAll,
   deviceMetricsConditionMenu
 } from '@/service/api/automation'
 import { $t } from '@/locales'
@@ -170,12 +169,7 @@ const deviceGroupOptions = ref([] as any)
 // 获取设备分组
 const getGroup = async () => {
   deviceGroupOptions.value = []
-  const res = await deviceGroupTree({})
-  // 新装环境没有分组时接口返回 data:null，不兜住会整页抛异常。
-  // eslint-disable-next-line array-callback-return
-  ;(res.data || []).map((item: any) => {
-    deviceGroupOptions.value.push(item.group)
-  })
+  deviceGroupOptions.value = (await loadPickerGroups().catch(pickerFailure)).map(node => node.group)
 }
 
 // 设备列表
@@ -205,9 +199,9 @@ const getDevice = async (groupId: any, name: any) => {
   queryDevice.value.device_name = name || null
   btnloading.value = false
   deviceOptions.value = []
-  const res = await deviceListAll(queryDevice.value)
+  const devices = await loadPickerDevices(groupId, name).catch(pickerFailure)
   btnloading.value = true
-  deviceOptions.value = res.data || []
+  deviceOptions.value = devices
   // if (!deviceOptions.value.length) {
   //   selectInstRef.value = false;
   // }

@@ -45,7 +45,7 @@ describe('linked account owner capability', () => {
     externalAuth.mockResolvedValue({ bindings: { enabled: false } })
     const view = render()
     await flushPromises()
-    expect(externalAuth.mock.calls.map(c => c[0])).toEqual(['/auth/login-options'])
+    expect(externalAuth.mock.calls.map(c => c[0])).toEqual(['/auth/login-options?channel=web'])
     expect(view.text()).toContain('empty')
     expect(view.text()).not.toContain('failed')
     view.unmount()
@@ -53,7 +53,7 @@ describe('linked account owner capability', () => {
 
   it.each([true, undefined])('preserves endpoint failures when capability is %s', async enabled => {
     externalAuth.mockImplementation(async (path: string) => {
-      if (path === '/auth/login-options') return { bindings: enabled === undefined ? undefined : { enabled } }
+      if (path === '/auth/login-options?channel=web') return { bindings: enabled === undefined ? undefined : { enabled } }
       if (path === '/auth/external/providers') return []
       throw new Error('AUTH_404')
     })

@@ -3,10 +3,6 @@ import { thingModelNative } from './thingmodel-native'
 import { fromNativeField } from '@/views/device/template/native-field-mapping'
 import type { FieldKind } from './thingmodel-native-transport'
 import { request } from '../request'
-/** 获取设备列表下拉菜单 */
-export const deviceListAll = async (params: any) => {
-  return await request.get<any>('/device/tenant/list', { params })
-}
 
 /** 获取设备配置下拉菜单 */
 export const deviceConfigAll = async (params: any) => {

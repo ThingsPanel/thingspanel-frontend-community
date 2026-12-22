@@ -20,9 +20,6 @@ export const DelBoard = async (params: string) => {
   return await request.delete<any>(`/board/${params}`)
 }
 
-export const deviceListForPanel = async (params: any) => {
-  return await request.get<any>('/device/tenant/list', params)
-}
 
 export const deviceModelSourceForPanel = async (params: any) => {
   return await request.get<any>('/device/model/source/at/list', { params })

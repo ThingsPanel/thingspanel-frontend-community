@@ -1,16 +1,15 @@
 <script setup lang="ts">
+import { loadPickerDevices, loadPickerGroups, pickerFailure } from '@/service/api/device-picker'
 import { actionKey } from '@/views/notification-live/rule-notification'
 import NotificationActionFields from '@/views/automation/modules/notification-action-fields.vue'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { type FormInst, NButton, NCard, NFlex, useMessage } from 'naive-ui'
-import { deviceGroupTree } from '@/service/api'
 import { useAlarmOptions } from '@/views/automation/modules/use-alarm-options'
 import PopUp from '@/views/alarm/warning-message/components/pop-up.vue'
 import {
   deviceConfigAll,
   deviceConfigMetricsMenu,
-  deviceListAll,
   deviceMetricsMenu,
   sceneGet
 } from '@/service/api/automation-native'
@@ -160,11 +159,7 @@ const deviceGroupOptions = ref([] as any)
 // 获取设备分组
 const getGroup = async () => {
   deviceGroupOptions.value = []
-  const res = await deviceGroupTree({})
-  // eslint-disable-next-line array-callback-return
-  ;(res.data || []).map((item: any) => {
-    deviceGroupOptions.value.push(item.group)
-  })
+  deviceGroupOptions.value = (await loadPickerGroups().catch(pickerFailure)).map(node => node.group)
 }
 
 // 设备列表
@@ -179,8 +174,8 @@ const queryDevice = ref({
 const getDevice = async (groupId: any, name: any) => {
   queryDevice.value.group_id = groupId || null
   queryDevice.value.device_name = name || null
-  const res = await deviceListAll(queryDevice.value)
-  deviceOptions.value = res.data || []
+  const devices = await loadPickerDevices(groupId, name).catch(pickerFailure)
+  deviceOptions.value = devices
 }
 
 const queryDeviceName = ref([] as any)

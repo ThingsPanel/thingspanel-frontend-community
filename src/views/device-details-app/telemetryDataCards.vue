@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { MovingNumbers } from 'moving-numbers-vue3'
 import dayjs from 'dayjs'
-import { telemetryDataCurrent } from '@/service/api/device'
+import { fetchLatestReadings } from '@/service/api/latest-readings'
 import { decorateNativeTelemetryRows } from '@/views/device/native-device-model-contract'
 import { getReadingDisplayValue } from '@/utils/device-readings'
 import { createLogger } from '@/utils/logger'
@@ -27,8 +27,17 @@ let requestSequence = 0
 watch(() => props.id, async id => {
   const sequence = ++requestSequence
   rawTelemetry.value = []
-  const { data, error } = await telemetryDataCurrent(id)
-  if (sequence === requestSequence && !error && data) rawTelemetry.value = data
+  if (!id) return
+  try {
+    const rows = await fetchLatestReadings(id, 'telemetry')
+    if (sequence !== requestSequence) return
+    rawTelemetry.value = rows.map(row => ({
+      device_id: id, tenant_id: '', key: row.key, label: '', name: row.key, unit: '', ts: row.ts,
+      value: row.value as DeviceManagement.telemetryData['value']
+    }))
+  } catch (error) {
+    if (sequence === requestSequence) window.$message?.error(error instanceof Error ? error.message : '遥测读取失败')
+  }
 }, { immediate: true })
 
 const setItemRef = (el: any) => {

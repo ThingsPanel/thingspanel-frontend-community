@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { loadPickerGroups, pickerFailure } from '@/service/api/device-picker'
 import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { TransferRenderSourceList } from 'naive-ui'
@@ -8,7 +9,6 @@ import {
   deleteDevice,
   deviceDetail,
   deviceGroupRelation,
-  deviceGroupTree,
   deviceLocation,
   deviceUpdateConfig,
   getDeviceConfigList,
@@ -76,8 +76,8 @@ function transformDataToOptions(data) {
 }
 
 const getTreeData = async () => {
-  const { data, error } = await deviceGroupTree({})
-  if (!error && data) {
+  const data = await loadPickerGroups().catch(pickerFailure)
+  if (data) {
     treeData.value = transformDataToOptions(data)
     options.value = flattenTree(treeData.value)
   }

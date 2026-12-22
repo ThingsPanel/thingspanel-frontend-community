@@ -15,13 +15,13 @@
 </template>
 
 <script setup lang="ts">
+import { loadPickerGroups } from '@/service/api/device-picker'
 import { editorDeviceGroupFilter } from '@/utils/thingsvis/group-filter'
 import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { clearThingsVisToken, getThingsVisToken } from '@/utils/thingsvis'
 import {
-  deviceGroupTree,
   deviceList,
   deviceDictProtocolServiceFirstLevel,
   getDeviceConfigList,
@@ -1569,8 +1569,7 @@ async function buildPlatformDeviceGroups(): Promise<PlatformDeviceGroupEntry[]> 
 
   const promise = (async () => {
     try {
-      const res = await deviceGroupTree({})
-      const groups = flattenDeviceGroupTree(Array.isArray(res?.data) ? res.data : [])
+      const groups = flattenDeviceGroupTree(await loadPickerGroups())
       groups.unshift({
         groupId: '__all__',
         groupName: '不限设备分组',

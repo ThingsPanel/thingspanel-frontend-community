@@ -66,7 +66,8 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted } from 'vue'
 import type { SelectOption } from 'naive-ui'
-import { deviceListForPanel, deviceMetricsList } from '@/service/api'
+import { loadPickerDevices } from '@/service/api/device-picker'
+import { deviceMetricsList } from '@/service/api'
 import { $t } from '@/locales'
 
 interface DeviceOption {
@@ -316,8 +317,7 @@ const onAggregateFunctionChange = (func: string) => {
 const loadDeviceOptions = async () => {
   try {
     isLoadingDevices.value = true
-    const res = await deviceListForPanel({})
-    internalDeviceOptions.value = res.data || []
+    internalDeviceOptions.value = await loadPickerDevices()
   } catch (error) {
     console.error('加载设备列表失败:', error)
     internalDeviceOptions.value = []

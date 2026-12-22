@@ -33,10 +33,6 @@ export const deviceDictProtocolServiceSecondLevel = async (params: any) => {
   return await request.get<DeviceManagement.ServiceList | any>('/service/access/list', params)
 }
 
-/** 获取设备分组树 */
-export const deviceGroupTree = async (params: any) => {
-  return await request.get<DeviceManagement.TreeStructure | any>('/device/group/tree', params)
-}
 
 /** 获取设备分组统计 */
 export const getDeviceGroupCounts = async () => {

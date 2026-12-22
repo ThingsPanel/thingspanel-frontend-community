@@ -15,7 +15,8 @@ import { $t } from '@/locales'
 import { localStg } from '@/utils/storage'
 import { getConfirmPwdRule } from '@/utils/form/rule'
 import { useNaiveForm } from '@/hooks/common/form'
-import { changeInformation, fetchUserInfo, passwordModification } from '@/service/api/personal-center'
+import { fetchGetUserInfo } from '@/service/api/auth'
+import { changeInformation, passwordModification } from '@/service/api/personal-center'
 import {
   encryptDataByRsa,
   generateRandomHexString,
@@ -331,11 +332,15 @@ async function handleFinish({ event }: { event?: ProgressEvent }) {
     // header.value = true
 
     // 重新获取最新的用户信息，确保本地数据与服务器数据保持同步
-    const { data } = await fetchUserInfo()
+    const { data } = await fetchGetUserInfo()
+    if (!data) return
     const basePhone = data.phone_num || data.phone_number || ''
     const { country_code, phone_only } = parsePhoneNumber(basePhone)
     userInfoData.value = {
       ...data,
+      name: data.name ?? '',
+      email: data.email ?? '',
+      avatar_url: data.avatar_url ?? '',
       // 处理电话号码字段的兼容性映射
       phone_number: basePhone,
       country_code,
@@ -363,11 +368,15 @@ function handleUploadFinish(payload: { event?: ProgressEvent }) {
   void handleFinish(payload)
 }
 onMounted(async () => {
-  const { data } = await fetchUserInfo()
+  const { data } = await fetchGetUserInfo()
+  if (!data) return
   const basePhone = data.phone_num || data.phone_number || ''
   const { country_code, phone_only } = parsePhoneNumber(basePhone)
   userInfoData.value = {
     ...data,
+    name: data.name ?? '',
+    email: data.email ?? '',
+    avatar_url: data.avatar_url ?? '',
     // 将 phone_num 映射为 phone_number
     phone_number: basePhone,
     country_code,
