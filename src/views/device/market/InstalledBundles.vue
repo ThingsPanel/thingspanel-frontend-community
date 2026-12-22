@@ -20,7 +20,10 @@ import MarketBrowse from './MarketBrowse.vue'
 
 // ========== Router ==========
 
+const props = defineProps<{ recordsOnly?: boolean }>()
 const router = useRouter()
+const failed = ref(false)
+let requestId = 0
 
 // ========== State ==========
 
@@ -53,6 +56,7 @@ const columns = computed(() => [
       tooltip: true
     },
     render: (row: InstalledBundle) => {
+      if (props.recordsOnly) return row.bundleKey
       return h(
         NButton,
         {
@@ -202,6 +206,13 @@ const columns = computed(() => [
   }
 ])
 
+// The installation directory does not include device bindings or resource counts.
+const visibleColumns = computed(() =>
+  props.recordsOnly
+    ? columns.value.filter(column => ['bundleName', 'version', 'status', 'installedAt'].includes(column.key))
+    : columns.value
+)
+
 // ========== Watch ==========
 
 watch(activeTab, tab => {
@@ -216,7 +227,9 @@ watch(activeTab, tab => {
  * 获取已安装列表
  */
 async function fetchInstalledList() {
+  const id = ++requestId
   loading.value = true
+  failed.value = false
 
   try {
     const result = await getInstalledBundles({
@@ -224,14 +237,17 @@ async function fetchInstalledList() {
       page_size: pagination.pageSize
     })
 
-    if (result.data) {
-      installedList.value = result.data.list || []
-      total.value = result.data.total || 0
+    if (id !== requestId) return
+    if (result.error || !result.data) {
+      failed.value = true
+      return
     }
-  } catch (err) {
-    console.error('Failed to fetch installed list:', err)
+    installedList.value = result.data.list
+    total.value = result.data.total
+  } catch {
+    if (id === requestId) failed.value = true
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
@@ -308,7 +324,7 @@ onMounted(() => {
   <div class="installed-bundles">
     <div class="page-content">
       <!-- 标签页 -->
-      <div class="tabs-header">
+      <div v-if="!recordsOnly" class="tabs-header">
         <div :class="['tab-item', { active: activeTab === 'installed' }]" @click="activeTab = 'installed'">
           <CloudDownloadOutline />
           <span>{{ $t('market.nav.installed') }}</span>
@@ -324,7 +340,7 @@ onMounted(() => {
       <div v-if="activeTab === 'installed'" class="tab-content">
         <div class="list-header">
           <div class="header-left">
-            <span class="total-count">
+            <span v-if="!recordsOnly && !failed" class="total-count">
               {{ $t('market.install.totalInstalled', { count: total }) }}
             </span>
           </div>
@@ -335,7 +351,7 @@ onMounted(() => {
               </template>
               {{ $t('common.refresh') }}
             </NButton>
-            <NButton type="primary" @click="goToInstall">
+            <NButton v-if="!recordsOnly" type="primary" @click="goToInstall">
               <template #icon>
                 <NIcon><CloudDownloadOutline /></NIcon>
               </template>
@@ -344,10 +360,11 @@ onMounted(() => {
           </div>
         </div>
 
-        <div v-if="installedList.length === 0 && !loading" class="empty-state">
+        <NEmpty v-if="failed" :description="$t('common.loadFailed')" />
+        <div v-else-if="installedList.length === 0 && !loading" class="empty-state">
           <NEmpty :description="$t('market.install.noInstalled')">
-            <template #extra>
-              <NButton type="primary" @click="goToInstall">
+            <template v-if="!recordsOnly" #extra>
+              <NButton v-if="!recordsOnly" type="primary" @click="goToInstall">
                 <template #icon>
                   <NIcon><CloudDownloadOutline /></NIcon>
                 </template>
@@ -360,12 +377,14 @@ onMounted(() => {
         <NDataTable
           v-else
           class="installed-bundles-table"
-          :columns="columns"
+          remote
+          :columns="visibleColumns"
           :data="installedList"
           :loading="loading"
           size="medium"
           :theme-overrides="installedTableThemeOverrides"
           :pagination="{
+            itemCount: total,
             page: pagination.page,
             pageSize: pagination.pageSize,
             pageSizes: [10, 20, 50],
@@ -378,7 +397,7 @@ onMounted(() => {
           :single-column="false"
           :single-line="true"
           :striped="false"
-          :scroll-x="1160"
+          :scroll-x="recordsOnly ? 620 : 1160"
           @update:page="handlePageChange"
           @update:page-size="handlePageSizeChange"
         >

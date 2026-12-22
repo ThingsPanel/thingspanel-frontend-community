@@ -45,15 +45,6 @@ export const deviceDetail = async (id: any) => {
   return await request.get<DeviceManagement.DeviceDetail | any>(url)
 }
 
-/** 获取设备分组关系 */
-export const deviceGroupRelation = async (params: any) => {
-  return await request.post<Api.BaseApi.Data>(`/device/group/relation`, params)
-}
-
-export const getDeviceGroupRelation = async (params: any) => {
-  return await request.get<any>(`/device/group/relation`, { params })
-}
-
 /** 获取设备告警状态 */
 export const deviceAlarmStatus = async (params: any) => {
   return await request.get<any>(`/alarm/info/history/device`, { params })
@@ -98,42 +89,13 @@ export const deviceTemplateDetail = async (params: any) => {
   return await request.get<Api.BaseApi.Data | any>(`/device/template/detail/${params.id}`)
 }
 
-/** 获取设备配置列表 */
-export const deviceConfig = async (params: any) => {
-  return await request.get<Api.BaseApi.Data | any>(`/device_config`, {
-    params
-  })
-}
-
-/** 创建设备配置 */
-export const deviceConfigAdd = async (params: any) => {
-  return await request.post<Api.BaseApi.Data | any>(`/device_config`, params)
-}
-
-/** 更新设备配置 */
-export const deviceConfigEdit = async (params: any) => {
-  return await request.put<Api.BaseApi.Data | any>(`/device_config`, params)
-}
-
 /** 获取设备配置 */
 export const deviceConfigInfo = async (params: any) => {
   return await request.get<Api.BaseApi.Data | any>(`device_config/${params.id}`)
 }
-/** 删除设备配置 */
-export const deviceConfigDel = async (params: any) => {
-  return await request.delete<Api.BaseApi.Data | any>(`device_config/${params.id}`)
-}
-/** 设备配置-凭证类型下拉 */
-export const deviceConfigVoucherType = async (params: any) => {
-  return await request.get<Api.BaseApi.Data | any>(`/device_config/voucher_type`, { params })
-}
 /** 设备配置-获取设备配置表单 */
 export const protocolPluginConfigForm = async (params: any) => {
   return await request.get<any>(`/protocol_plugin/config_form`, { params })
-}
-/** 获取设备列表 */
-export const deleteDeviceGroupRelation = async (params: any) => {
-  return await request.delete2<Api.BaseApi.Data>(`/device/group/relation`, params)
 }
 
 /** 获取设备连接信息 */
@@ -385,12 +347,6 @@ export const getCommandDataSetLogs = async (params: any) => {
 export const commandDataPub = async (params: any) => {
   return await request.post<any>(`/command/datas/pub`, params)
 }
-/** 命令标识符下拉菜单 */
-export const commandDataById = async (id: any) => {
-  const url = `/command/datas/${id}`
-  return await request.get<DeviceManagement.telemetryCurrent | any>(url)
-}
-
 /** 有图表的设备list */
 export const deviceTemplateSelect = async () => {
   const url = `/device/template/chart/select`
@@ -455,11 +411,6 @@ export const sendSimulationData = async (params: {
   topic?: string
 }) => {
   return await request.post<any>(`/telemetry/datas/simulation/send`, params)
-}
-
-// 根据设备id查自定义命令列表
-export const deviceCustomCommandsIdList = async (paramsId: any) => {
-  return await request.get<any>(`/device/model/custom/commands/${paramsId}`)
 }
 
 export const deviceProtocalServiceList = async (params: any) => {
