@@ -30,6 +30,8 @@ function decodeTokenExpiry(token: string): number | null {
   }
 }
 
+let refreshInFlight: Promise<string | null> | null = null
+
 export function useMarketAuth() {
   const setToken = (token: string, nextRefreshToken?: string, expiresIn?: number, expiresAt?: number) => {
     marketToken.value = token
@@ -45,6 +47,7 @@ export function useMarketAuth() {
 
   const clearToken = () => {
     marketToken.value = null
+    refreshToken.value = null
     localStorage.removeItem(MARKET_TOKEN_STORAGE_KEY)
     localStorage.removeItem(MARKET_REFRESH_TOKEN_STORAGE_KEY)
     localStorage.removeItem(`${MARKET_TOKEN_STORAGE_KEY}_expires_at`)
@@ -71,13 +74,26 @@ export function useMarketAuth() {
 
   const isLoggedIn = () => Boolean(getToken() || refreshToken.value)
 
-  async function refreshAccessToken() {
+  function refreshAccessToken(): Promise<string | null> {
+    if (!refreshInFlight) {
+      refreshInFlight = requestRefresh().finally(() => {
+        refreshInFlight = null
+      })
+    }
+    return refreshInFlight
+  }
+
+  async function requireMarketToken() {
+    return getToken() || (refreshToken.value ? await refreshAccessToken() : null)
+  }
+
+  async function requestRefresh() {
     const currentRefreshToken = refreshToken.value
     if (!currentRefreshToken) return null
     try {
       const res: any = await marketRefresh(currentRefreshToken)
       const auth = res?.data || res
-      if (!auth?.token) return null
+      if (!auth?.token || refreshToken.value !== currentRefreshToken) return null
       setToken(auth.token, auth.refresh_token || currentRefreshToken, auth.expires_in, auth.expires_at)
       return auth.token
     } catch {
@@ -85,5 +101,5 @@ export function useMarketAuth() {
     }
   }
 
-  return { isLoggedIn, setToken, clearToken, getToken, refreshAccessToken }
+  return { isLoggedIn, setToken, clearToken, getToken, refreshAccessToken, requireMarketToken }
 }
