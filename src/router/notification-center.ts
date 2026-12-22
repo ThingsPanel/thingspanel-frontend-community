@@ -13,6 +13,8 @@ export function notificationRoutes(routes: ElegantConstRoute[], scope?: 'platfor
   const policies = pages.filter(p => p.name === 'alarm_notification-group')
   const records = pages.filter(p => p.name === 'alarm_notification-record')
   if (!policies.length && !records.length) return routes
+  const management = routes.find(route => route.name === 'management')
+  if (management?.meta) management.meta.order = 1160
   const children: ElegantConstRoute[] = []
   function add(key: string, component: string, icon: string) {
     const name = 'notification-center_' + key

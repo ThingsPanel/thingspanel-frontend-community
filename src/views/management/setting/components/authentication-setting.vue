@@ -229,8 +229,8 @@ onMounted(async () => {
         {{
           view.reason === 'native_auth_not_enabled'
             ? tx(
-                '第三方认证尚未部署启用，当前使用原账号登录。请由运维完成统一认证部署后配置来源。',
-                'External authentication is not deployed. Complete the authentication deployment before configuring providers.'
+                '账号密码登录正常。如需第三方登录，请先在服务器启用统一认证并配置认证密钥，再点击“添加登录方式”。',
+                'Account sign-in is available. To add a sign-in method, enable native authentication and configure the provider encryption key on the server first.'
               )
             : tx(
                 '配置由部署文件管理。启用后台编辑前，需在服务器配置独立的认证设置加密密钥。',

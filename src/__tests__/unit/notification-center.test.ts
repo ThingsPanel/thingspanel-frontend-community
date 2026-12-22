@@ -20,6 +20,11 @@ const menu = (...names: string[]) => [
 ]
 
 describe('notification center', () => {
+  it('places tenant management after the notification center', () => {
+    const management = { name: 'management', path: '/management', meta: { title: 'management', order: 900 } }
+    const routes = notificationRoutes([...menu(group), management], 'tenant')
+    expect(management.meta.order).toBeGreaterThan(routes.at(-1)?.meta?.order ?? Infinity)
+  })
   it('keeps permissions and disabled menus', () => {
     const old = menu(group, record)
     expect(notificationRoutes(old)).toEqual(old)
