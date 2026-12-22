@@ -14,11 +14,6 @@ export default class Device {
   }
 }
 
-/** 获取设备分组 */
-export const getDeviceGroup = async (params: any) => {
-  return await request.get<any>('/device/group', { params })
-}
-
 //
 /** 接入方式下拉菜单（旧） */
 export const deviceDictProtocolService = async (params: any) => {
@@ -33,36 +28,9 @@ export const deviceDictProtocolServiceSecondLevel = async (params: any) => {
   return await request.get<DeviceManagement.ServiceList | any>('/service/access/list', params)
 }
 
-
-/** 获取设备分组统计 */
-export const getDeviceGroupCounts = async () => {
-  return await request.get<DeviceManagement.DeviceGroupCounts>('/device/group/counts', {
-    silentError: true
-  })
-}
-/** 新增设备分组 */
-export const deviceGroup = async (params: { id: string; parent_id: string; name: string; description: string }) => {
-  return await request.post<Api.BaseApi.Data>('/device/group', params)
-}
-
-/** 修改设备分组 */
-export const putDeviceGroup = async (params: { id: string; parent_id: string; name: string; description: string }) => {
-  return await request.put<Api.BaseApi.Data>('/device/group', params)
-}
-
 /** 激活设备 */
 export const putDeviceActive = async (params: any) => {
   return await request.put<Api.BaseApi.Data>('/device/active', params)
-}
-
-/** 删除设备分组 */
-export const deleteDeviceGroup = async (params: { id: string }) => {
-  return await request.delete<Api.BaseApi.Data>(`/device/group/${params.id}`)
-}
-
-/** 获取设备分详情 */
-export const deviceGroupDetail = async (params: any) => {
-  return await request.get<DeviceManagement.DetailData>(`/device/group/detail/${params.id}`)
 }
 
 /** 获取设备列表 */
@@ -75,13 +43,6 @@ export const deviceList = async (params: any) => {
 export const deviceDelete = async (params: any) => {
   return await request.put<DeviceManagement.DeviceDatas | any>(`/device/update/config`, params)
 }
-/** 获取设备列表 */
-export const deviceListByGroup = async (params: any) => {
-  return await request.get<DeviceManagement.DeviceDatas | any>(`/device/group/relation/list`, {
-    params
-  })
-}
-
 /** 获取设备详情 */
 export const deviceDetail = async (id: any) => {
   const url = `/device/detail/${id}`
@@ -216,10 +177,6 @@ export const devicCeonnectForm = async (params: any) => {
   return await request.get<any>(`/device/connect/form`, { params })
 }
 
-export const checkDevice = async (deviceNumber: { deviceNumber: any }) => {
-  const url = `/device/check/${deviceNumber}`
-  return await request.get<any>(url)
-}
 export const deleteDevice = async (params: any) => {
   return await request.delete<Api.BaseApi.Data | any>(`/device/${params.id}`)
 }
@@ -245,12 +202,6 @@ export const dataScriptEdit = async (params: any) => {
   return await request.put<Api.BaseApi.Data | any>(`/data_script`, params)
 }
 
-/** 调试数据处理 */
-export const dataScriptQuiz = async (params: any) => {
-  return await request.post<{ code: number | string; message?: string; data: unknown }>(`/data_script/quiz`, params, {
-    needMessage: true
-  } as any)
-}
 /** 删除数据处理 */
 export const dataScriptDel = async (params: any) => {
   return await request.delete<Api.BaseApi.Data | any>(`data_script/${params.id}`)

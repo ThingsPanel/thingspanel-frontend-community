@@ -34,14 +34,23 @@ function setTableData(data: DataService.Data[]) {
   tableData.value = data
 }
 
+const loadFailed = ref(false)
 async function getTableData() {
+  if (loading.value) return
   startLoading()
-  const { data } = (await fetchDataServiceList()) as any
-  if (data) {
-    setTimeout(() => {
-      setTableData(data)
-      endLoading()
-    }, 1000)
+  loadFailed.value = false
+  try {
+    const response = await fetchDataServiceList()
+    if (Array.isArray(response?.data)) {
+      setTableData(response.data.map((row, i) => ({ index: i + 1, SQL: null, SQLWritingAid: null, ...row })))
+    } else {
+      loadFailed.value = true
+    }
+  } catch {
+    loadFailed.value = true
+  } finally {
+    if (loadFailed.value) setTableData([])
+    endLoading()
   }
 }
 
@@ -262,7 +271,7 @@ init()
           :pagination="pagination"
         >
           <template #empty>
-            <NEmpty size="small" :description="$t('common.noData')" />
+            <NEmpty size="small" :description="loadFailed ? $t('common.loadFailure') : $t('common.noData')" />
           </template>
         </NDataTable>
         <TableActionModal
