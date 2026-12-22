@@ -16,22 +16,6 @@ export const marketRefresh = async (refresh_token: string) => {
   return await request.post<MarketAuthResponse>('/device/template/market/refresh', { refresh_token })
 }
 
-/** 发布设备配置到市场（同时发布 DeviceConfig 凭证协议 + DeviceTemplate 物模型+面板） */
-export const publishToMarket = async (data: {
-  device_config_id: string
-  market_token: string
-  market_name?: string
-  brand?: string
-  model?: string
-  category?: string
-  version?: string
-  author?: string
-  description?: string
-  cover_url?: string
-}) => {
-  return await request.post<{ market_template_id: string }>('/device/template/market/publish', data)
-}
-
 /** 获取市场模板列表（通过后端代理） */
 export const getMarketTemplates = async (params: {
   keyword?: string

@@ -39,10 +39,6 @@ export const deviceList = async (params: any) => {
     params
   })
 }
-/** 删除某个设备 */
-export const deviceDelete = async (params: any) => {
-  return await request.put<DeviceManagement.DeviceDatas | any>(`/device/update/config`, params)
-}
 /** 获取设备详情 */
 export const deviceDetail = async (id: any) => {
   const url = `/device/detail/${id}`
@@ -135,11 +131,6 @@ export const deviceConfigVoucherType = async (params: any) => {
 export const protocolPluginConfigForm = async (params: any) => {
   return await request.get<any>(`/protocol_plugin/config_form`, { params })
 }
-/** 批量新设备配置关联的设备 */
-export const deviceConfigBatch = async (params: any) => {
-  return await request.put<Api.BaseApi.Data | any>(`/device_config/batch`, params)
-}
-
 /** 获取设备列表 */
 export const deleteDeviceGroupRelation = async (params: any) => {
   return await request.delete2<Api.BaseApi.Data>(`/device/group/relation`, params)
@@ -386,11 +377,6 @@ export const getAttributeDatasKey = async (params: any) => {
 }
 
 /** 属性下发记录查询（分页） */
-export const getEventDataSet = async (params: any) => {
-  return await request.get<any>(`/event/datas`, { params })
-}
-
-/** 属性下发记录查询（分页） */
 export const getCommandDataSetLogs = async (params: any) => {
   return await request.get<any>(`/command/datas/set/logs`, { params })
 }
@@ -420,10 +406,6 @@ export const telemetryHistoryData = async (params: any, requestConfig: Record<st
 
 export const deviceUpdateConfig = async (params: any) => {
   return await request.put<any>(`/device/update/config`, params)
-}
-
-export const deviceConfigMenu = async (params: any) => {
-  return await request.get<any>(`/device/template/menu`, { params })
 }
 
 // 保存设备位置
@@ -482,18 +464,6 @@ export const deviceCustomCommandsIdList = async (paramsId: any) => {
 
 export const deviceProtocalServiceList = async (params: any) => {
   return await request.get<any>(`/service/plugin/select`, { params })
-}
-
-/** 获取设备状态历史记录 */
-export const deviceStatusHistory = async (params: {
-  device_id: string
-  page: number
-  page_size: number
-  start_time?: number
-  end_time?: number
-  status?: number
-}) => {
-  return await request.get<any>(`/device/status/history`, { params })
 }
 
 export interface TopicMappingPayload {
