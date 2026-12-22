@@ -6,7 +6,7 @@ import Settings from '@/views/management/setting/components/function-setting.vue
 const api = vi.hoisted(() => ({ getFunction: vi.fn(), editFunction: vi.fn() }))
 vi.mock('@/service/api/setting', () => api)
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'zh-CN' } }) }))
-const data = ['signage:device:operate', 'use_captcha', 'frontend_res', 'shared_account', 'enable_reg', 'unknown'].map(
+const data = ['example:device:operate', 'use_captcha', 'frontend_res', 'shared_account', 'enable_reg', 'unknown'].map(
   name => ({ name, id: 'id-' + name, enable_flag: 'enable' })
 )
 
