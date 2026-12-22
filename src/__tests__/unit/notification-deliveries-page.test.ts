@@ -1,14 +1,16 @@
 import { defineComponent, h, nextTick } from 'vue'
 import type { VNodeChild } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type * as NotificationV2 from '@/service/api/notification-v2.types'
+import { requestOutcome } from '@/views/alarm/notification-record/record'
 import NotificationDeliveries from '@/views/alarm/notification-record/NotificationDeliveries.vue'
 
 const { api, cleanups, authState, authStateProxy } = vi.hoisted(() => ({
   api: {
     failures: vi.fn(),
     listInstances: vi.fn(),
+    listGroups: vi.fn(),
     listNotifications: vi.fn(),
     listDeliveries: vi.fn(),
     getDelivery: vi.fn(),
@@ -26,6 +28,7 @@ vi.mock('@/service/api/automation-rules', () => ({ listNotificationFailures: api
 vi.mock('@/service/api/notification-v2', () => ({
   notificationV2: api,
   NotificationSessionChangedError: class NotificationSessionChangedError extends Error {},
+  NotificationServiceUnavailableError: class NotificationServiceUnavailableError extends Error {},
   registerNotificationSessionCleanup: (cleanup: () => void) => {
     cleanups.push(cleanup)
     return () => {
@@ -98,8 +101,8 @@ const DataTableStub = defineComponent({
   }
 })
 
-const ModalStub = defineComponent({
-  name: 'NModal',
+const DrawerStub = defineComponent({
+  name: 'NDrawer',
   props: ['show'],
   emits: ['update:show', 'after-leave'],
   setup(props, { emit, slots }) {
@@ -149,9 +152,11 @@ const stubs = {
   NInput: InputStub,
   NDatePicker: SlotStub,
   NDataTable: DataTableStub,
+  NEmpty: SlotStub,
   NPagination: SlotStub,
   NAlert: SlotStub,
-  NModal: ModalStub,
+  NDrawer: DrawerStub,
+  NDrawerContent: SlotStub,
   NSpin: SlotStub
 }
 
@@ -162,7 +167,7 @@ function delivery(id: string): NotificationV2.DeliveryView {
     source: { type: 'manual', id: `source-${id}` },
     instanceId: 'instance-1',
     configVersion: 1,
-    recipient: { kind: 'email', display: 'o***@example.test' },
+    recipient: { kind: 'email', display: 'ops@example.test' },
     attemptCount: 1,
     dispatchStatus: 'accepted',
     deliveryStatus: 'pending',
@@ -189,9 +194,18 @@ function tableWithDeliveries(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('notification delivery page async lifecycle', () => {
+  const writeText = vi.fn()
+  const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  afterEach(() => {
+    if (previousClipboard) Object.defineProperty(navigator, 'clipboard', previousClipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  })
   beforeEach(() => {
+    writeText.mockReset().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     cleanups.splice(0)
     api.listInstances.mockReset().mockResolvedValue({ data: { items: [] } })
+    api.listGroups.mockReset().mockResolvedValue({ data: { items: [], total: 0 } })
     api.failures.mockReset().mockResolvedValue({ items: [], total: 0 })
     api.listNotifications.mockReset().mockResolvedValue({ data: { items: [], total: 0 } })
     api.listDeliveries.mockReset().mockResolvedValue({ data: { items: [], total: 0 } })
@@ -267,9 +281,18 @@ describe('notification delivery page async lifecycle', () => {
     expect(wrapper.text()).toContain('7 records')
     expect(wrapper.get('details.handoff').attributes('open')).toBeUndefined()
     expect(wrapper.get('details.handoff > summary').text()).not.toContain('event-')
-    expect(wrapper.findAll('details.handoff-ids')).toHaveLength(7)
-    expect(wrapper.text()).toContain('episode-1')
-    expect(wrapper.text().match(/策略解析失败/g)).toHaveLength(7)
+    expect(wrapper.findAll('.handoff .copy-diagnostics')).toHaveLength(7)
+    expect(wrapper.text()).not.toContain('episode-1')
+    expect(wrapper.text().match(/通知方案解析失败/g)).toHaveLength(7)
+    expect(writeText).not.toHaveBeenCalled()
+    await wrapper.get('.handoff .copy-diagnostics').trigger('click')
+    await flushPromises()
+    expect(writeText.mock.calls[0][0]).not.toContain('episode-1')
+    await wrapper.get('.handoff .toggle-ids').trigger('click')
+    expect(wrapper.get('.handoff .identifiers').text()).toContain('episode-1')
+    await wrapper.get('.handoff .copy-with-ids').trigger('click')
+    expect(writeText.mock.calls[1][0]).toContain('Source ID = episode-1\nEvent ID = event-0')
+    expect(wrapper.get('.handoff .copy-with-ids').text()).toBe('Copied')
     expect(wrapper.findAllComponents(DataTableStub)[0].props('data')).toEqual([])
     cleanups.forEach(cleanup => cleanup())
     await nextTick()
@@ -289,11 +312,36 @@ describe('notification delivery page async lifecycle', () => {
     await viewButton.trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).toContain('Configuration/recipient needs attention; nothing was sent')
-    expect(wrapper.text()).toContain('group_revision_unavailable')
-    expect(wrapper.text()).toContain('No one-click resend is available when the outcome is unknown.')
+    expect(wrapper.text()).toContain('Not sent')
+    expect(wrapper.text()).toContain('Policy version unavailable. Select a published policy.')
+    expect(wrapper.text()).not.toContain('group_revision_unavailable')
+    writeText.mockRejectedValueOnce(new Error('denied'))
+    await wrapper.get('.qa-modal .copy-diagnostics').trigger('click')
+    await flushPromises()
+    expect(writeText.mock.calls[0][0]).toContain('Policy version unavailable')
+    expect(writeText.mock.calls[0][0]).not.toContain('group_revision_unavailable')
+    expect(wrapper.get('.qa-modal .copy-diagnostics').text()).toContain('Copy failed')
+    expect(wrapper.findAll('button').some(button => /resend/i.test(button.text()))).toBe(false)
     expect(api.getDelivery).not.toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  it('explains blocked notifications and distinguishes provider acceptance from delivery in Chinese', () => {
+    const zh = (label: string) => label
+    const blocked = blockedRequest('notice')
+    expect(requestOutcome({ ...blocked, blockedReason: 'app_no_active_devices' }, zh).hint).toContain('登录应用')
+    expect(requestOutcome({ ...blocked, blockedReason: 'source_projection_unavailable' }, zh).hint).toContain(
+      '规则关联的通知方案'
+    )
+    const row: NotificationV2.NotificationView = {
+      ...blocked,
+      intakeStatus: 'ready',
+      blockedReason: undefined,
+      deliveries: [{ ...delivery('notice'), simulated: false, deliveryStatus: 'unsupported' }]
+    }
+    expect(requestOutcome(row, zh)).toMatchObject({ label: '服务商已接受', hint: expect.stringContaining('无法确认') })
+    row.deliveries[0].simulated = true
+    expect(requestOutcome(row, zh).label).toBe('模拟发送')
   })
 
   it('labels accepted-without-receipt and unknown delivery rows without offering a resend action', async () => {
@@ -366,11 +414,11 @@ describe('notification delivery page async lifecycle', () => {
       failed: 'Sending failed',
       unknown: 'Acceptance is unknown; the system will not retry automatically'
     }
-    for (const row of rows) {
-      const rendered = renderedRows.find(item => item.text().includes(`source-${row.deliveryId}`))
-      expect(rendered, `missing rendered row ${row.deliveryId}`).toBeDefined()
-      expect(rendered!.text()).toContain(row.dispatchStatus)
-      expect(rendered!.text()).toContain(dispatchCopy[row.dispatchStatus] || acceptedCopy[row.deliveryStatus])
+    for (const [index, row] of rows.entries()) {
+      const rendered = renderedRows[index]
+      expect(rendered.text()).not.toContain(row.source.id)
+      expect(rendered.text()).toContain(row.recipient.display)
+      expect(rendered.text()).toContain(dispatchCopy[row.dispatchStatus] || acceptedCopy[row.deliveryStatus])
     }
     expect(wrapper.findAll('button').some(button => /retry|resend/i.test(button.text()))).toBe(false)
     wrapper.unmount()
@@ -406,7 +454,92 @@ describe('notification delivery page async lifecycle', () => {
     vi.useRealTimers()
   })
 
-  it('clears the detail timer when the modal closes', async () => {
+  it('keeps request identifiers out of the list and verifies the full address in a mixed outcome', async () => {
+    const first = {
+      ...delivery('first'),
+      notificationId: 'request-123',
+      simulated: false,
+      deliveryStatus: 'delivered' as const
+    }
+    const second = { ...delivery('second'), notificationId: first.notificationId, dispatchStatus: 'failed' as const }
+    const notification = {
+      ...blockedRequest(first.notificationId),
+      policyId: 'policy-uuid',
+      policyRevision: 3,
+      actionId: 'action-id',
+      intakeStatus: 'ready',
+      blockedReason: undefined,
+      deliveries: [first, second]
+    }
+    api.listGroups.mockResolvedValue({
+      data: { items: [{ id: 'policy-uuid', revision: 3, name: 'Fish pond alerts' }], total: 1 }
+    })
+    api.listInstances.mockResolvedValue({ data: { items: [{ id: 'instance-1', name: 'SMTP mailbox' }], total: 1 } })
+    api.listNotifications.mockResolvedValue({ data: { items: [notification], total: 1 } })
+    api.getDelivery.mockResolvedValueOnce({ data: first }).mockResolvedValueOnce({
+      data: {
+        ...second,
+        notificationId: 'unrelated',
+        recipient: { display: 'wrong-recipient' }
+      }
+    })
+    const wrapper = mount(NotificationDeliveries, { global: { stubs } })
+    await flushPromises()
+    const table = wrapper.findAllComponents(DataTableStub)[0]
+    expect(table.text()).toContain('Partially failed')
+    expect(table.text()).toContain('Fish pond alerts')
+    for (const id of [notification.source.id, notification.policyId, notification.actionId])
+      expect(table.text()).not.toContain(id)
+    expect(api.getDelivery).not.toHaveBeenCalled()
+    await table.get('button').trigger('click')
+    await flushPromises()
+    const drawer = wrapper.get('.qa-modal')
+    expect(drawer.text()).toContain(first.recipient.display)
+    expect(drawer.text()).toContain('SMTP mailbox')
+    expect(drawer.text()).not.toContain('wrong-recipient')
+    expect(drawer.text()).toContain('could not be verified')
+    expect(drawer.text()).not.toMatch(/action-id|request-123|policy-uuid|accepted|unsupported/)
+    expect(writeText).not.toHaveBeenCalled()
+    await drawer.get('.copy-diagnostics').trigger('click')
+    await flushPromises()
+    const copied = writeText.mock.calls[0][0] as string
+    expect(copied).toContain('Fish pond alerts')
+    expect(copied).toContain('Channel = SMTP mailbox')
+    expect(copied).toContain('Dispatch status = Accepted')
+    expect(copied).not.toMatch(/action-id|request-123|instance-1|policy-uuid/)
+    await drawer.get('.toggle-ids').trigger('click')
+    expect(drawer.text()).toContain('action-id')
+    expect(drawer.text()).toContain('request-123')
+    expect(drawer.text()).toContain('instance-1')
+    await drawer.get('.copy-with-ids').trigger('click')
+    expect(writeText.mock.calls[1][0]).toContain('action-id')
+    expect(writeText.mock.calls[1][0]).not.toContain(first.recipient.display)
+    await drawer.get('.toggle-ids').trigger('click')
+    expect(drawer.text()).not.toContain('request-123')
+    expect(copied).not.toContain(first.recipient.display)
+    expect(copied).not.toContain('wrong-recipient')
+    wrapper.unmount()
+  })
+
+  it('does not mark a simulated receipt as delivered when the request summary omits its flag', async () => {
+    const target = { ...delivery('sim'), simulated: true, deliveryStatus: 'delivered' }
+    const notification = {
+      ...blockedRequest(target.notificationId),
+      intakeStatus: 'ready',
+      blockedReason: undefined,
+      deliveries: [{ deliveryId: 'sim', deliveryStatus: 'delivered', dispatchStatus: 'accepted', attemptCount: 1 }]
+    }
+    api.listNotifications.mockResolvedValue({ data: { items: [notification], total: 1 } })
+    api.listDeliveries.mockResolvedValue({ data: { items: [target], total: 1 } })
+    const wrapper = mount(NotificationDeliveries, { global: { stubs } })
+    await flushPromises()
+    const table = wrapper.findAllComponents(DataTableStub)[0]
+    expect(table.text()).toContain('Simulation')
+    expect(table.text()).not.toContain('Delivered')
+    wrapper.unmount()
+  })
+
+  it('clears the detail timer when the drawer closes', async () => {
     vi.useFakeTimers()
     api.listDeliveries.mockResolvedValue({ data: { items: [delivery('close')], total: 1 } })
     const wrapper = mount(NotificationDeliveries, { global: { stubs } })

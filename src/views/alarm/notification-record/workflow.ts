@@ -9,7 +9,7 @@ export interface NotificationStatusLabel {
 
 const failureHints: Record<string, [string, string]> = {
   unsupported_locale: [
-    '短信模板不支持语言参数，请重新编辑并发布策略。',
+    '短信模板不支持语言参数，请重新编辑并发布通知方案。',
     'Edit and republish the SMS policy without a locale.'
   ],
   unsupported_request: ['渠道不支持此内容，请检查接收地址和模板类型。', 'Check the recipient and template type.'],
@@ -26,6 +26,10 @@ const failureHints: Record<string, [string, string]> = {
   ],
   provider_rate_limited: ['服务商限流，请检查发送频率与配额。', 'Review the provider rate limits and quota.']
 }
+export function hasFailureHint(code?: string): code is string {
+  return !!code && Object.hasOwn(failureHints, code)
+}
+
 export function describeDeliveryStatus(
   dispatchStatus: DispatchStatus,
   deliveryStatus: DeliveryStatus,
@@ -41,7 +45,7 @@ export function describeDeliveryStatus(
     }
   if (dispatchStatus === 'queued') return { zh: '已排队', en: 'Queued', polling: true, retryAllowed: false }
   if (dispatchStatus === 'sending') return { zh: '提交中', en: 'Submitting', polling: true, retryAllowed: false }
-  if (dispatchStatus === 'failed' && code && Object.hasOwn(failureHints, code)) {
+  if (dispatchStatus === 'failed' && hasFailureHint(code)) {
     const [zh, en] = failureHints[code]
     return { zh, en, polling: false, retryAllowed: false }
   }
@@ -126,5 +130,5 @@ const recipientReasons: Record<string, [string, string]> = {
 }
 
 export function recipientReason(reason: string, zh = true) {
-  return recipientReasons[reason]?.[zh ? 0 : 1] ?? reason
+  return recipientReasons[reason]?.[zh ? 0 : 1] ?? (zh ? '请检查接收人信息' : 'Check the recipient')
 }

@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { createI18n } from 'vue-i18n'
 import NotificationRecord from '@/views/alarm/notification-record/index.vue'
 
 vi.mock('@/views/alarm/notification-record/NotificationDeliveries.vue', () => ({
@@ -18,7 +19,7 @@ it('shows native deliveries for bookmarks and opens the exact request when prese
   await router.push('/notification-center/records?tab=legacy')
   const wrapper = mount(NotificationRecord, {
     global: {
-      plugins: [router],
+      plugins: [router, createI18n({ legacy: false, locale: 'zh-CN' })],
       stubs: { NCard: { template: '<div><slot /></div>' }, NButton: true, RouterLink: true }
     }
   })
