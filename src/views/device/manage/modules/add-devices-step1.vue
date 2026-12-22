@@ -50,7 +50,7 @@ const rules = {
   name: {
     required: true,
     message: $t('custom.devicePage.enterDeviceName'),
-    trigger: 'blur'
+    trigger: 'input'
   }
 }
 
@@ -185,6 +185,7 @@ const applyLocalSelection = (value: string) => {
     const option = localOptions.value.find(o => o.id === formValue.value.device_config_id)
     suggestedName = modbusKind.value === 'standalone' && option?.name ? option.name.slice(0, 64) : ''
     formValue.value.name = suggestedName
+    formRef.value?.restoreValidation()
   }
 }
 
