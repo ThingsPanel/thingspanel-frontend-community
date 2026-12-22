@@ -577,8 +577,8 @@ async function load() {
       catalogError.value = ''
     } catch {
       catalogError.value = tx(
-        '目录暂不可用，已安装插件可继续使用。',
-        'Catalog unavailable. Installed plugins remain available.'
+        '无法获取通知插件列表，暂时无法在线安装新插件。已安装的插件仍可使用。请检查插件管理服务和外网连接后重试。',
+        'Cannot load new notification plugins. Installed plugins remain available. Check the plugin manager and internet connection, then retry.'
       )
     }
     const response = await notificationV2.listPlugins()
