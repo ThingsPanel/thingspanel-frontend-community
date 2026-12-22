@@ -120,7 +120,7 @@ watch(pluginView, active => {
                 <NCard size="small">
                   <NStatistic :label="$t('page.northbound.statPending')" :value="pendingCount">
                     <template #suffix>
-                      <span class="text-12px text-gray-400">/ {{ overview?.capabilities.maxBacklogEvents ?? 0 }}</span>
+                      <span class="text-12px tp-secondary">/ {{ overview?.capabilities.maxBacklogEvents ?? 0 }}</span>
                     </template>
                   </NStatistic>
                 </NCard>
@@ -166,10 +166,10 @@ watch(pluginView, active => {
                 <div class="flex items-center gap-8px">
                   <span class="font-600">{{ c.displayName }}</span>
                   <NTag size="small" :type="connectorStateTag(c.state)">{{ connectorStateText(c.state) }}</NTag>
-                  <span class="text-12px text-gray-400">{{ c.id }} · v{{ c.version }}</span>
+                  <span class="text-12px tp-secondary">{{ c.id }} · v{{ c.version }}</span>
                 </div>
                 <div class="mt-4px text-13px text-gray-500">{{ c.description }}</div>
-                <div class="mt-4px flex gap-8px text-12px text-gray-400">
+                <div class="mt-4px flex gap-8px text-12px tp-secondary">
                   <span>{{ $t('page.northbound.ackLevel') }}：{{ c.capabilities.ackLevel }}</span>
                   <span>{{ $t('page.northbound.idempotency') }}：{{ c.capabilities.idempotency }}</span>
                   <span v-if="c.lastError" class="text-red-500">{{ c.lastError }}</span>

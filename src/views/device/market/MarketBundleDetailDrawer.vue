@@ -54,7 +54,7 @@ function download() {
 
 <template>
   <NDrawer :show="visible" width="560" @update:show="emit('update:visible', $event)">
-    <NDrawerContent :title="bundle?.name || '解决方案详情'" closable>
+    <NDrawerContent class="bundle-details" :title="bundle?.name || '解决方案详情'" closable>
       <NSpin :show="loading">
         <NEmpty v-if="!loading && !bundle" description="无法加载商品详情" />
         <template v-else-if="bundle">
@@ -99,9 +99,29 @@ function download() {
 </template>
 
 <style scoped>
+.bundle-details :deep(.n-descriptions-table-header) {
+  color: var(--tp-secondary);
+  background: var(--tp-header);
+}
+.bundle-details :deep(.n-descriptions-table-content) {
+  color: var(--tp-body);
+  font-variant-numeric: tabular-nums;
+}
+.bindings h3 {
+  margin: 0 0 12px;
+  color: var(--tp-title);
+  font-size: 14px;
+  font-weight: 600;
+}
+.binding-card strong {
+  color: var(--tp-title);
+  font-weight: 600;
+}
+
 .description {
   margin: 20px 0;
   line-height: 1.7;
+  color: var(--tp-body);
 }
 
 .bindings {
@@ -111,8 +131,9 @@ function download() {
 .binding-card {
   width: 100%;
   padding: 12px;
-  border: 1px solid var(--n-border-color);
-  border-radius: 6px;
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-subtle);
 }
 
 .mt-2 {

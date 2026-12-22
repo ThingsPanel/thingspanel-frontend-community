@@ -1018,11 +1018,17 @@ const toggleGroupPanel = () => {
         </data-table-page>
       </main>
     </div>
-    <n-drawer v-model:show="active" :height="720" :placement="placement" @after-leave="completeHandAdd">
+    <n-drawer
+      v-model:show="active"
+      :height="720"
+      :placement="placement"
+      :theme-overrides="{ borderRadius: '12px', color: 'var(--tp-subtle)', titleFontWeight: '600' }"
+      @after-leave="completeHandAdd"
+    >
       <n-drawer-content
         v-if="addKey === 'hands'"
         :title="$t('generate.manually-add-device')"
-        class="flex-center pt-24px"
+        class="device-create-drawer flex-center pt-24px"
       >
         <n-steps v-if="current === 1" :current="1" :status="currentStatus">
           <n-step :title="$t('custom.devicePage.step1Title')" :description="$t('custom.devicePage.step1Desc')" />
@@ -1110,6 +1116,22 @@ const toggleGroupPanel = () => {
 </template>
 
 <style scoped lang="scss">
+.device-create-drawer {
+  :deep(.n-form-item-label),
+  :deep(.n-drawer-header__main) {
+    font-weight: 600;
+    color: var(--tp-title);
+  }
+
+  :deep(.n-step-description) {
+    color: var(--tp-secondary);
+  }
+
+  :deep(.n-card.mt-6) {
+    box-shadow: var(--tp-shadow);
+  }
+}
+
 .device-manage-page {
   height: 100%;
   min-height: 0;

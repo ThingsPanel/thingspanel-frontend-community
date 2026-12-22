@@ -490,7 +490,7 @@ defineExpose({
 
 .binding-progress {
   background: #f5f5f5;
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
   padding: 12px 16px;
 }
 
@@ -503,7 +503,7 @@ defineExpose({
 
 .progress-label {
   font-size: 14px;
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .progress-value {
@@ -547,13 +547,13 @@ defineExpose({
 }
 
 .binding-card {
-  border: 1px solid #e0e0e0;
-  border-radius: 8px;
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
   transition: all 0.2s ease;
 
   &:hover {
     border-color: #18a058;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+    box-shadow: var(--tp-shadow);
   }
 
   &.is-required {
@@ -590,7 +590,7 @@ defineExpose({
 
 .binding-description {
   font-size: 13px;
-  color: #666;
+  color: var(--tp-secondary);
   margin-top: 4px;
 }
 
@@ -599,7 +599,7 @@ defineExpose({
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: #999;
+  color: var(--tp-secondary);
   margin-top: 4px;
 }
 
@@ -627,8 +627,8 @@ defineExpose({
   display: flex;
   align-items: center;
   padding: 10px 12px;
-  border: 1px solid #e0e0e0;
-  border-radius: 6px;
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-control-radius);
   cursor: pointer;
   transition: all 0.2s ease;
 
@@ -666,7 +666,7 @@ defineExpose({
 
 .device-template {
   font-size: 12px;
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .device-status {
@@ -682,7 +682,7 @@ defineExpose({
 .no-results {
   text-align: center;
   padding: 16px;
-  color: #999;
+  color: var(--tp-secondary);
   font-size: 13px;
 }
 
@@ -697,7 +697,7 @@ defineExpose({
   justify-content: space-between;
   padding: 12px;
   background: #fff8e1;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
 }
 
 .skip-reason {

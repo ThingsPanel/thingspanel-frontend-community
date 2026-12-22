@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, defineExpose, getCurrentInstance, reactive, ref, watch } from 'vue'
 import {
   type FormInst,
@@ -40,23 +41,6 @@ import {
   isDeviceDetailDemo
 } from '@/utils/device-detail-demo-data'
 const logger = createLogger('Table')
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const commandDataRowKey = (row: any) => row.id ?? row.key ?? row.data_identifier ?? row.data_name
 const props = defineProps<{

@@ -1,0 +1,120 @@
+/* Structural tokens stay fixed when switching brand palettes. */
+:root {
+  --tp-control-radius: 6px;
+  --tp-panel-radius: 8px;
+  --tp-title: #20202b;
+  --tp-body: #344055;
+  --tp-secondary: #59697c;
+  --tp-heading: #526076;
+  --tp-edge: #e5e4eb;
+  --tp-divider: #edf0f5;
+  --tp-header: #f6f7fa;
+  --tp-subtle: #f7f8fb;
+  --tp-shadow: 0 2px 6px rgb(32 32 43 / 2.4%);
+  --tp-surface: rgb(var(--container-bg-color));
+  --tp-accent: rgb(var(--primary-color));
+  --tp-tint: color-mix(in srgb, var(--tp-accent) 10%, var(--tp-surface));
+}
+
+html.dark {
+  --tp-title: #edf0f7;
+  --tp-body: #d5dce7;
+  --tp-secondary: #acb8ca;
+  --tp-heading: #c2cddd;
+  --tp-edge: #414957;
+  --tp-divider: #343b48;
+  --tp-header: #292f3a;
+  --tp-subtle: #242a34;
+  --tp-shadow: none;
+}
+
+.n-data-table .n-data-table-td {
+  font-variant-numeric: tabular-nums;
+}
+
+.n-data-table .n-tag {
+  border-radius: 5px;
+  font-weight: 500;
+}
+
+.n-data-table .n-tag__border {
+  opacity: 0.18;
+}
+
+.tp-panel {
+  background: var(--tp-surface);
+  border-color: var(--tp-edge);
+}
+
+.tp-panel,
+.n-card.card-wrapper {
+  border-radius: var(--tp-panel-radius);
+  box-shadow: var(--tp-shadow);
+}
+
+.tp-title {
+  color: var(--tp-title);
+}
+
+.tp-secondary {
+  color: var(--tp-secondary);
+}
+
+.tp-divider {
+  border-color: var(--tp-divider);
+}
+
+/* Keep teleported dialogs and drawers on the same type and surface scale. */
+.n-modal-mask,
+.n-drawer-mask {
+  background: rgb(18 26 46 / 32%);
+  backdrop-filter: blur(3px);
+}
+
+.n-modal.n-card,
+.n-modal.n-dialog {
+  max-width: min(96vw, calc(100vw - 24px));
+  border-radius: 12px;
+  box-shadow: 0 18px 56px rgb(17 27 54 / 16%);
+}
+
+.n-modal.n-card > .n-card-header .n-card-header__main,
+.n-dialog .n-dialog__title,
+.n-drawer .n-drawer-header__main {
+  color: var(--tp-title);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.n-modal.n-card > .n-card__content,
+.n-drawer .n-drawer-body-content-wrapper {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.n-drawer .n-drawer-header,
+.n-drawer .n-drawer-footer {
+  border-color: var(--tp-divider);
+}
+
+.n-modal .n-form-item-label,
+.n-drawer .n-form-item-label {
+  color: var(--tp-heading);
+}
+
+.n-drawer .n-descriptions-table-header,
+.n-modal .n-descriptions-table-header {
+  background-color: var(--tp-header);
+  color: var(--tp-heading);
+}
+
+.n-drawer .n-descriptions-table-header {
+  min-width: 7em;
+  overflow-wrap: anywhere;
+}
+
+.n-drawer .n-descriptions-table-content {
+  overflow-wrap: anywhere;
+}

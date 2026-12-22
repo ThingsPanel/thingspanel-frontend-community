@@ -160,16 +160,16 @@ const columns: Ref<any> = ref([
     render: row => {
       return (
         <NSpace justify={'start'}>
-          <NButton size={'small'} type="success" onClick={() => sceneActivation(row)}>
+          <NButton size="small" secondary type="primary" onClick={() => sceneActivation(row)}>
             {$t('generate.activate')}
           </NButton>
-          <NButton size={'small'} type="primary" onClick={() => sceneEdit(row)}>
+          <NButton size="small" quaternary onClick={() => sceneEdit(row)}>
             {$t('common.edit')}
           </NButton>
-          <NButton size={'small'} type="tertiary" onClick={() => openLog(row)}>
+          <NButton size="small" quaternary onClick={() => openLog(row)}>
             {$t('page.irrigation.time.log.name')}
           </NButton>
-          <NButton type="error" size="small" onClick={() => deleteScene(row)}>
+          <NButton type="error" quaternary size="small" onClick={() => deleteScene(row)}>
             {$t('common.delete')}
           </NButton>
         </NSpace>
@@ -342,35 +342,35 @@ getData()
 .detail-table {
   width: 100%;
   overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
+  box-shadow: var(--tp-shadow);
 
   :deep(th),
   :deep(td) {
     padding: 12px;
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 14px;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%);
+    border-bottom: 1px solid var(--tp-divider);
   }
 
   :deep(th) {
     height: 44px;
-    background: var(--body-color);
+    background: var(--tp-header);
     font-weight: 600;
   }
 
   :deep(td) {
-    background: var(--card-color);
+    background: var(--tp-surface);
   }
 
   :deep(tbody tr:hover > td) {
-    background: rgb(239 246 255) !important;
+    background: var(--tp-tint) !important;
     box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%);
+      inset 0 1px 0 var(--tp-edge),
+      inset 0 -1px 0 var(--tp-edge);
   }
 }
 
@@ -386,7 +386,7 @@ getData()
 
   h2 {
     margin: 0;
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 20px;
     font-weight: 700;
     line-height: 1.35;

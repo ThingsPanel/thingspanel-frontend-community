@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides as installedTableThemeOverrides } from '@/utils/table-theme'
 /**
  * InstalledBundles - 已安装解决方案包列表页面
  *
@@ -37,22 +38,6 @@ const pagination = reactive({
   page: 1,
   pageSize: 10
 })
-
-const installedTableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 /** 当前激活的标签页 */
 const activeTab = ref<'installed' | 'browse'>('installed')
@@ -434,7 +419,7 @@ onMounted(() => {
   padding: 12px 24px;
   cursor: pointer;
   border-bottom: 2px solid transparent;
-  color: #666;
+  color: var(--tp-secondary);
   transition: all 0.2s ease;
 
   &:hover {
@@ -476,7 +461,7 @@ onMounted(() => {
 
 .total-count {
   font-size: 14px;
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .header-right {
@@ -491,16 +476,16 @@ onMounted(() => {
 }
 
 .installed-bundles-table {
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 
   :deep(.n-data-table-th) {
-    color: var(--text-color);
+    color: var(--tp-heading);
     font-size: 14px;
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-th),
@@ -510,18 +495,18 @@ onMounted(() => {
   }
 
   :deep(.n-data-table-td) {
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 14px;
     font-weight: 400;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
+    background: var(--tp-tint) !important;
     box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
+      inset 0 1px 0 var(--tp-edge),
+      inset 0 -1px 0 var(--tp-edge) !important;
   }
 
   :deep(.n-data-table-td--last-col),

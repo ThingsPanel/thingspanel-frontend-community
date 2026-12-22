@@ -94,7 +94,7 @@ watch(
 </script>
 
 <template>
-  <n-modal v-model:show="modalVisible" preset="card" :title="$t('generate.change-password')">
+  <n-modal v-model:show="modalVisible" preset="card" class="w-520px" :title="$t('generate.change-password')">
     <n-form ref="formRef" label-placement="left" :label-width="80" :model="formModel" :rules="rules">
       <n-form-item :label="$t('page.manage.user.userEmail')" path="email">
         <n-input v-model:value="formModel.email" readonly />

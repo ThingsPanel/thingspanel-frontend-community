@@ -103,6 +103,7 @@ vi.mock('naive-ui', async () => {
     NTag: Slot,
     NIcon: Slot,
     NDataTable: Slot,
+    NDropdown: Slot,
     NEmpty: Slot,
     NEllipsis: Slot,
     NPagination: Slot,

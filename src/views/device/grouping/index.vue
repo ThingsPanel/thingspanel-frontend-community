@@ -1,4 +1,5 @@
 <script lang="tsx" setup>
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useDelayedListLoading } from '@/hooks/common/delayed-list-loading'
 // Import UI components from Naive UI
@@ -60,22 +61,6 @@ watch(
   },
   { flush: 'sync', immediate: true }
 )
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '600',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 const getDevice = async () => {
   const requestSequence = ++listRequestSequence.value
   loading.value = true
@@ -237,7 +222,7 @@ onUnmounted(() => {
       <div class="mt-20px">
         <!-- Data table to display device groups -->
         <NDataTable
-          class="device-data-table"
+          class="thingspanel-data-table device-data-table"
           :row-props="
             row => {
               return {
@@ -388,50 +373,5 @@ onUnmounted(() => {
 
 .device-data-table {
   min-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
-
-  :deep(.n-data-table-th) {
-    height: 44px;
-    color: var(--text-color);
-    background: var(--body-color) !important;
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-  }
-
-  :deep(.n-data-table-th),
-  :deep(.n-data-table-td) {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  :deep(.n-data-table-td) {
-    color: var(--text-color);
-    background: var(--card-color) !important;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-    transition:
-      background-color 180ms ease,
-      box-shadow 180ms ease;
-  }
-
-  :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
-    box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
-  }
-
-  :deep(.n-data-table-td--last-col),
-  :deep(.n-data-table-th--last-col) {
-    padding-right: 20px;
-  }
 }
 </style>

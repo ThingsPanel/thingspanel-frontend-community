@@ -1301,7 +1301,7 @@ onMounted(load)
           <li v-for="step in details.steps" :key="step" class="mb-2">{{ step }}</li>
         </ol>
       </section>
-      <div class="border-t border-gray-200 pt-3">
+      <div class="border-t tp-divider pt-3">
         <div>{{ tx('插件 ID', 'Plugin ID') }} · {{ details.id }}</div>
         <a
           class="break-all text-primary hover:underline"
@@ -1352,7 +1352,7 @@ onMounted(load)
   </NCard>
   <NCard v-else :bordered="false">
     <div v-if="!hubMode" class="mb-12px flex items-center justify-between gap-12px">
-      <div>
+      <div class="tp-title text-18px font-600">
         {{ channelOverview ? tx('通知渠道', 'Notification channels') : tx('通知插件', 'Notification plugins') }}
       </div>
       <NButton v-if="channelOverview" :loading="loading" @click="load">{{ tx('重新检测', 'Check again') }}</NButton>
@@ -1476,7 +1476,7 @@ onMounted(load)
                             : tx('通过 UniPush 向移动应用推送通知。', 'Send app notifications via UniPush.')
             }}
           </p>
-          <span class="text-gray-500">{{ plugin.id }}</span>
+          <span class="tp-secondary">{{ plugin.id }}</span>
           <template #actions>
             <NButton size="small" @click="detailsId = plugin.id">{{ tx('详情', 'Details') }}</NButton>
             <NButton

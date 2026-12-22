@@ -326,7 +326,7 @@ watch(
           <DeviceSettings v-if="device" :key="configId" :row="device" @get-list="getList" @close="backToHub" />
           <NEmpty v-else-if="!pageData.loading" :description="tx('未找到插件', 'Plugin not found')" />
         </NCard>
-        <NCard v-else :bordered="false" class="h-full rounded-8px shadow-sm">
+        <NCard v-else :bordered="false" class="h-full tp-panel">
           <div class="h">
             <template v-if="filters.grid && pageData.tableData.length">
               <HubCards :columns="columns" :rows="pageData.tableData" />

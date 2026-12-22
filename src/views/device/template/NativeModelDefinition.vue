@@ -467,9 +467,9 @@ function removeField(field: ModelField) {
   min-width: 0;
   padding: 16px;
   margin-bottom: 16px;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--body-color);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-subtle);
 }
 .parameter-row {
   gap: 12px;

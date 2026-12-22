@@ -4,7 +4,7 @@ import { $t } from '@/locales'
 
 <template>
   <div>
-    <NCard :title="$t('generate.card')" :bordered="false" class="h-full rounded-8px shadow-sm">
+    <NCard :title="$t('generate.card')" :bordered="false" class="h-full tp-panel">
       <NSpace :vertical="true">
         <NCard :title="$t('generate.basic-usage')">
           <p class="pb-16px">{{ $t('generate.basic-card') }}</p>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides as baseTableTheme } from '@/utils/table-theme'
 import { computed, defineProps, reactive, ref, watch } from 'vue'
 import { NDataTable, NDatePicker, NEmpty, NSelect, NSpace } from 'naive-ui'
 import { useFullscreen } from '@vueuse/core'
@@ -17,22 +18,7 @@ const theme = useThemeStore()
 const queryFailed = ref(false)
 const tableData = ref<any[]>([])
 
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '600',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '9px 12px'
-}
+const tableThemeOverrides = { ...baseTableTheme, tdPaddingMedium: '9px 12px' }
 
 const timeSeriesRowKey = (row: any) => `${row.x}-${row.y}`
 const chartRef = ref()

@@ -465,8 +465,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .device-chart-panel {
   overflow: hidden;
-  border-radius: 12px;
-  background: #fff;
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 }
 
 .device-chart-panel__state {

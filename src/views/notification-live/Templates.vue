@@ -428,12 +428,12 @@ onMounted(() => load())
 .form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 16px;
 }
 .sample {
-  background: #8298b516;
+  background: var(--tp-subtle);
   padding: 14px;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
   margin-bottom: 12px;
   white-space: pre-wrap;
 }
@@ -441,6 +441,7 @@ p {
   margin: 5px 0;
 }
 small {
+  color: var(--tp-secondary);
   font-size: 13px;
 }
 </style>

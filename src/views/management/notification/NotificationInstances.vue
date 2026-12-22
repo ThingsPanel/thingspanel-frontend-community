@@ -1033,7 +1033,7 @@ onMounted(loadInstances)
     </NAlert>
     <div v-else>
       <div class="mb-12px flex flex-wrap items-center justify-between gap-12px">
-        <div>
+        <div class="tp-title text-18px font-600">
           {{
             tx(
               canEditAccounts ? '通知渠道' : '可用通知渠道',

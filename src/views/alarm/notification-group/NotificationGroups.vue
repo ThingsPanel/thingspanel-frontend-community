@@ -1402,7 +1402,7 @@ onMounted(loadPage)
   margin: 8px 0 12px;
 }
 .delivery-card {
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
 }
 .delivery-fields {
   display: grid;
@@ -1422,8 +1422,8 @@ onMounted(loadPage)
 .policy-preview {
   margin-top: 16px;
   padding: 12px;
-  border-radius: 6px;
-  background: rgba(128, 128, 128, 0.06);
+  border-radius: var(--tp-control-radius);
+  background: var(--tp-subtle);
 }
 .policy-preview summary {
   cursor: pointer;

@@ -454,7 +454,7 @@ onMounted(() => {
       <template v-if="!hubView" #header-title>
         <div class="resource-market-title">
           <h2 v-if="!hubView" class="text-xl font-bold">看板模板</h2>
-          <span class="text-gray-400">{{ total }} 个模板</span>
+          <span class="tp-secondary">{{ total }} 个模板</span>
         </div>
       </template>
 
@@ -688,12 +688,12 @@ onMounted(() => {
   min-width: 0;
   width: 100%;
   height: 100%;
-  border-radius: 12px;
+  border-radius: var(--tp-panel-radius);
   cursor: pointer;
   transition: box-shadow 0.2s;
 
   &:hover {
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 3px 9px rgb(30 50 90 / 7%);
   }
 }
 
@@ -714,7 +714,7 @@ onMounted(() => {
   left: 10px;
   bottom: 10px;
   padding: 2px 10px;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
   font-size: 12px;
   font-weight: 500;
   background: rgba(255, 255, 255, 0.88);
@@ -735,14 +735,14 @@ onMounted(() => {
   font-size: 15px;
   font-weight: 600;
   margin-bottom: 8px;
-  color: #1a1a2e;
+  color: var(--tp-title);
 }
 
 .card-meta {
   width: 100%;
   min-width: 0;
   font-size: 12px;
-  color: #888;
+  color: var(--tp-secondary);
   margin-bottom: 12px;
   display: flex;
   align-items: center;
@@ -751,14 +751,14 @@ onMounted(() => {
 }
 
 .author-name {
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .version-badge {
   background: #ede9fe;
   color: #4f46e5;
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: var(--tp-panel-radius);
   font-size: 11px;
   font-weight: 600;
 }
@@ -767,11 +767,11 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .install-icon {
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .card-actions {
@@ -799,16 +799,16 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
-  background: #fff;
-  border-radius: 12px;
-  border: 1px solid #eef0f4;
+  background: var(--tp-surface);
+  border-radius: var(--tp-panel-radius);
+  border: 1px solid var(--tp-edge);
   cursor: pointer;
   transition:
     box-shadow 0.2s,
     border-color 0.2s;
 
   &:hover {
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+    box-shadow: var(--tp-shadow);
     border-color: #e0e4ef;
   }
 }
@@ -817,7 +817,7 @@ onMounted(() => {
   flex-shrink: 0;
   width: 96px;
   aspect-ratio: 16 / 9;
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
   overflow: hidden;
   background-color: #0f172a;
   background-size: cover;

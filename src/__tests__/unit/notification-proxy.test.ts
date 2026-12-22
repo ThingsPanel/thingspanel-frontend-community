@@ -24,6 +24,10 @@ describe('notification development gateway', () => {
     const bypass = (path: string) =>
       configured.bypass!({ url: '/notification-core' + path } as IncomingMessage, {} as ServerResponse, configured)
     expect(bypass('/api/v2/notification-policy-publications?nativeGroupId=demo')).toBeUndefined()
+    expect(bypass('/api/v2/notifications?page=1')).toBeUndefined()
+    expect(bypass('/api/v2/notifications/demo')).toBeUndefined()
+    expect(bypass('/api/v2/notifications/demo/internal')).toBe(false)
+    expect(bypass('/api/v2/notifications-extra')).toBe(false)
     expect(bypass('/api/v2/notification-default-policy')).toBeUndefined()
     expect(bypass('/api/v2/platform/notification-tenants/demo/notification-instances')).toBeUndefined()
     expect(bypass('/internal/notification/verification-email')).toBe(false)

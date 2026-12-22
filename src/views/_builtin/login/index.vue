@@ -16,6 +16,7 @@ import RegisterByEmail from './modules/register-email.vue'
 import RegisterSuperAdmin from './modules/register-super-admin.vue'
 import ResetPwd from './modules/reset-pwd.vue'
 import BindWechat from './modules/bind-wechat.vue'
+import LoginWaves from './modules/login-waves.vue'
 import LoginBg from './modules/login-bg.vue'
 
 interface Props {
@@ -125,7 +126,7 @@ const cardBgColor = computed(() => {
   if (themeStore.darkMode) {
     return 'rgba(31, 41, 55, 0.95)'
   }
-  return 'rgba(255, 255, 255, 0.95)'
+  return sysSetting.home_background ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.59)'
 })
 
 // 边框颜色
@@ -133,7 +134,7 @@ const borderColor = computed(() => {
   if (themeStore.darkMode) {
     return '#374151'
   }
-  return '#e5e7eb'
+  return 'rgba(255,255,255,.85)'
 })
 
 // 监听标题变化
@@ -144,23 +145,16 @@ watch(moduleTitle, newTitle => {
 
 <template>
   <div
-    class="relative size-full flex-center overflow-hidden min-h-screen"
+    class="login-page relative flex-center min-h-screen py-6"
     :style="{
       fontFamily: '-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Microsoft YaHei, sans-serif',
-      background: sysSetting.home_background
-        ? 'none'
-        : themeStore.darkMode
-          ? 'linear-gradient(135deg, #1f2937 0%, #374151 50%, #111827 100%)'
-          : 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 50%, #06b6d4 100%)'
+      background: sysSetting.home_background ? 'none' : 'var(--login-background)'
     }"
   >
     <!-- 使用 LoginBg 组件显示后端配置的背景图片 -->
     <LoginBg v-if="sysSetting.home_background" :themeColor="themeStore.themeColor" :sysSetting="sysSetting" />
 
-    <!-- 默认背景动画效果 -->
-    <div v-else class="bg-animation">
-      <div class="bg-animation-inner" :class="{ 'dark-theme': themeStore.darkMode }"></div>
-    </div>
+    <LoginWaves v-else :key="themeStore.themeColor" :accent="themeStore.themeColor" />
 
     <!-- Loading 状态 -->
     <div v-if="loading" class="flex-center">
@@ -169,9 +163,9 @@ watch(moduleTitle, newTitle => {
 
     <div
       v-else-if="setupStateError"
-      class="relative z-10 w-full max-w-md mx-4 p-8 rounded-2xl shadow-2xl backdrop-blur-xl text-center"
+      class="relative z-10 w-full max-w-md mx-4 p-8 login-surface backdrop-blur-xl text-center"
       :style="{
-        width: '380px',
+        width: '408px',
         background: cardBgColor,
         border: `1px solid ${borderColor}`
       }"
@@ -183,12 +177,11 @@ watch(moduleTitle, newTitle => {
     <!-- 登录卡片 -->
     <div
       v-else
-      class="relative z-10 w-full max-w-md mx-4 p-8 rounded-2xl shadow-2xl backdrop-blur-xl animate-in slide-in-from-bottom-4 duration-500"
+      class="relative z-10 w-full max-w-md mx-4 p-8 login-surface backdrop-blur-xl animate-in slide-in-from-bottom-4 duration-500"
       :style="{
-        width: '380px',
+        width: '408px',
         background: cardBgColor,
-        border: `1px solid ${borderColor}`,
-        boxShadow: themeStore.darkMode ? '0 20px 60px rgba(0, 0, 0, 0.3)' : '0 20px 60px rgba(0, 0, 0, 0.1)'
+        border: `1px solid ${borderColor}`
       }"
     >
       <!-- 顶部控制栏 -->
@@ -230,16 +223,13 @@ watch(moduleTitle, newTitle => {
 
       <!-- Logo区域 -->
       <div class="text-center mb-6">
-        <div
-          class="inline-flex items-center justify-center w-12 h-12 rounded-xl mb-3 shadow-lg transition-transform duration-300 hover:scale-110"
-          :style="{ background: themeStore.themeColor }"
-        >
-          <SystemLogo width="32" class="text-white" />
+        <div class="inline-flex items-center justify-center mb-3">
+          <SystemLogo width="48" class="text-white" />
         </div>
         <div class="title-container">
           <n-ellipsis
             :line-clamp="2"
-            class="text-xl font-semibold mb-1 title-artistic"
+            class="text-2xl font-semibold mb-1 title-artistic"
             :style="{
               color: themeStore.darkMode ? '#f9fafb' : '#1f2937',
               lineHeight: '1.4',
@@ -250,7 +240,7 @@ watch(moduleTitle, newTitle => {
             {{ $t('system.title') }}
           </n-ellipsis>
         </div>
-        <p class="text-xs opacity-60" :style="{ color: themeStore.darkMode ? '#9ca3af' : '#6b7280' }">
+        <p class="text-xs tp-secondary">
           {{ $t('system.description') }}
         </p>
       </div>
@@ -281,43 +271,19 @@ watch(moduleTitle, newTitle => {
   align-items: center;
 }
 
-/* 背景动画效果 */
-.bg-animation {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  opacity: 0.6;
+.login-page {
+  --login-background:
+    radial-gradient(ellipse at 0% 72%, color-mix(in srgb, var(--tp-accent) 31%, #97e6ff), transparent 48%),
+    radial-gradient(ellipse at 100% 47%, color-mix(in srgb, var(--tp-accent) 56%, white), transparent 52%),
+    linear-gradient(135deg, #f6faff, color-mix(in srgb, var(--tp-accent) 23%, white) 53%, #f7f8ff);
 }
 
-.bg-animation-inner::before {
-  content: '';
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  background:
-    radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.1) 0%, transparent 50%),
-    radial-gradient(circle at 80% 70%, rgba(255, 255, 255, 0.1) 0%, transparent 50%),
-    radial-gradient(circle at 40% 80%, rgba(255, 255, 255, 0.1) 0%, transparent 50%);
-  animation: bgFloat 10s ease-in-out infinite;
+:global(html.dark .login-page) {
+  --login-background: linear-gradient(135deg, #091b40, #163765, #211d53);
 }
 
-.bg-animation-inner.dark-theme::before {
-  background:
-    radial-gradient(circle at 20% 30%, rgba(99, 102, 241, 0.1) 0%, transparent 50%),
-    radial-gradient(circle at 80% 70%, rgba(99, 102, 241, 0.1) 0%, transparent 50%),
-    radial-gradient(circle at 40% 80%, rgba(99, 102, 241, 0.1) 0%, transparent 50%);
-}
-
-@keyframes bgFloat {
-  0%,
-  100% {
-    transform: translateY(0px) rotate(0deg);
-  }
-
-  50% {
-    transform: translateY(-20px) rotate(180deg);
-  }
+:global(html.dark .login-page canvas) {
+  opacity: 0.38;
 }
 
 /* 进入动画 */
@@ -379,17 +345,9 @@ watch(moduleTitle, newTitle => {
   letter-spacing: 0.02em;
 }
 
-.title-artistic::first-line {
-  font-size: 0.9em;
-}
-
-.title-artistic::first-letter {
-  font-size: 1.2em;
-}
-
 /* 响应式适配 */
 @media (max-width: 640px) {
-  .size-full {
+  .login-page {
     padding: 1rem;
   }
 
@@ -405,10 +363,6 @@ watch(moduleTitle, newTitle => {
   .title-artistic {
     font-size: 1rem;
     padding: 0 0.5em;
-  }
-
-  .title-artistic::first-line {
-    font-size: 0.85em;
   }
 }
 
@@ -437,5 +391,13 @@ watch(moduleTitle, newTitle => {
 .slide-leave-to {
   opacity: 0;
   transform: translateX(-20px);
+}
+
+.login-surface {
+  border-radius: 20px;
+  box-shadow:
+    inset 0 1px 0 #ffffff52,
+    0 24px 80px rgb(56 73 129 / 19%),
+    var(--tp-shadow);
 }
 </style>

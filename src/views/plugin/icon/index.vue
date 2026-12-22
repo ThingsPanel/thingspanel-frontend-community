@@ -10,7 +10,7 @@ const localIcons = ['custom-icon', 'activity', 'at-sign', 'cast', 'chrome', 'cop
 
 <template>
   <div class="h-full">
-    <NCard :title="$t('generate.icon-example')" :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :title="$t('generate.icon-example')" :bordered="false" class="tp-panel">
       <div class="grid grid-cols-10">
         <template v-for="item in icons" :key="item">
           <div class="mt-5px flex-x-center">
@@ -24,7 +24,7 @@ const localIcons = ['custom-icon', 'activity', 'at-sign', 'cast', 'chrome', 'cop
       </div>
       <WebSiteLink :label="'iconify' + '地址' + '：'" link="https://icones.js.org/" class="mt-10px" />
     </NCard>
-    <NCard :title="$t('generate.custom-icon-example')" :bordered="false" class="mt-10px rounded-8px shadow-sm">
+    <NCard :title="$t('generate.custom-icon-example')" :bordered="false" class="mt-10px tp-panel">
       <div class="pb-12px text-16px">
         在src/assets/svg-icon文件夹下的svg文件，通过在template里面以 icon-local-{文件名} 直接渲染,
         其中icon-local为.env文件里的 VITE_ICON_LOCAL_PREFIX

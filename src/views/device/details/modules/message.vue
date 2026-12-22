@@ -193,7 +193,7 @@ onMounted(getConfigInfo)
                 <span class="truncate" :title="item.name">{{ item.name }}</span>
                 <NTooltip trigger="hover">
                   <template #trigger>
-                    <SvgIcon icon="mdi:help-circle" class="text-14px text-gray-400 cursor-help" />
+                    <SvgIcon icon="mdi:help-circle" class="text-14px tp-secondary cursor-help" />
                   </template>
                   <div class="max-w-xs">
                     <div class="text-sm font-medium mb-1">{{ $t('generate.extensionFieldName') }}: {{ item.name }}</div>
@@ -247,7 +247,7 @@ onMounted(getConfigInfo)
         </NForm>
       </div>
 
-      <div v-else class="text-center text-gray-400 py-8">
+      <div v-else class="text-center tp-secondary py-8">
         {{ $t('common.noData') }}
       </div>
     </NCard>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { h, onMounted, onUnmounted, nextTick, ref } from 'vue'
 import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
@@ -77,23 +78,6 @@ const diagnosticChecks = ref<DiagnosticCheck[]>([])
 const diagnosticError = ref('')
 let diagnosticsRequest = 0
 const failuresTruncated = ref(false)
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const failureRecordRowKey = (row: FailureRecord) => `${row.timestamp}-${row.direction}-${row.stage}-${row.error}`
 
@@ -403,7 +387,7 @@ onUnmounted(() => {
             <template #trigger>
               <div class="flex items-center gap-1 cursor-help">
                 <span>{{ $t('custom.device_details.debugMode') }}</span>
-                <NIcon size="14" class="text-gray-400">
+                <NIcon size="14" class="tp-secondary">
                   <HelpCircleOutline />
                 </NIcon>
               </div>

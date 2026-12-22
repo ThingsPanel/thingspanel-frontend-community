@@ -261,7 +261,7 @@ function updateConfigData(configJson: ICardView[]) {
     <div class="h-full w-full"></div>
   </div>
 
-  <div v-else-if="isError && !useThingsVis" class="h-full w-full flex-center">
+  <div v-else-if="isError && !useThingsVis" class="home-state h-full w-full flex-center">
     <n-result status="418" :title="$t('custom.home.title')" :description="$t('custom.home.description')">
       <template #footer>
         <n-button
@@ -286,7 +286,7 @@ function updateConfigData(configJson: ICardView[]) {
     </n-result>
   </div>
 
-  <div v-else-if="showSysAdminSetup" class="h-full w-full flex-center">
+  <div v-else-if="showSysAdminSetup" class="home-state h-full w-full flex-center">
     <n-result
       status="info"
       title="请先配置超管首页看板"
@@ -335,6 +335,26 @@ function updateConfigData(configJson: ICardView[]) {
 </template>
 
 <style scoped>
+.home-state :deep(.n-result) {
+  max-width: 600px;
+  padding: 24px;
+  color: var(--tp-body);
+}
+
+.home-state :deep(.n-result-header__title) {
+  color: var(--tp-title);
+  font-weight: 600;
+}
+
+.home-state :deep(.n-result-header__description) {
+  color: var(--tp-secondary);
+  line-height: 1.7;
+}
+
+.home-state :deep(.n-button) {
+  border-radius: var(--tp-control-radius);
+}
+
 .thingsvis-home-embed {
   width: 100%;
   max-width: 100%;

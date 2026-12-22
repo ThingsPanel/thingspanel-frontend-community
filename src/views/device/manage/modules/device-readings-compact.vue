@@ -620,7 +620,7 @@ watch([filterKey, () => props.groupId, () => props.groupScope], () => changePage
 }
 .device-readings-compact {
   min-height: 240px;
-  color: var(--text-color);
+  color: var(--tp-body);
   font-size: 14px;
   line-height: 1.5;
 }
@@ -674,12 +674,12 @@ watch([filterKey, () => props.groupId, () => props.groupScope], () => changePage
   min-height: 48px;
   box-sizing: border-box;
   padding: 8px 12px;
-  border-bottom: 1px solid rgb(226 232 240 / 85%);
+  border-bottom: 1px solid var(--tp-divider);
   font-weight: 400;
 }
 
 article.device-readings-row:hover {
-  background: rgb(239 246 255);
+  background: var(--tp-tint);
 }
 
 .device-readings-row__name {

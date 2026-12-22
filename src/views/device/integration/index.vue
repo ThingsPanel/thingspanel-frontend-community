@@ -81,7 +81,7 @@ onUnmounted(() => {
       <template #header-title>
         <div class="flex items-center gap-3">
           <h2 class="text-xl font-bold">三方接入</h2>
-          <span class="text-gray-400">{{ dataTotal }} 个集成</span>
+          <span class="tp-secondary">{{ dataTotal }} 个集成</span>
         </div>
       </template>
       <template #search-form-content>
@@ -169,7 +169,7 @@ onUnmounted(() => {
 
 <style lang="scss" scoped>
 :deep(.item-card.integration-card) {
-  border-radius: 4px;
+  border-radius: var(--tp-panel-radius);
 }
 
 .service-icon-container {
@@ -178,7 +178,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
 }
 
 .integration-filter-area {
@@ -200,18 +200,18 @@ onUnmounted(() => {
 
 .integration-filter-toolbar :deep(.n-input) {
   min-height: 36px;
-  border-radius: 8px;
-  background: var(--card-color);
+  border-radius: var(--tp-control-radius);
+  background: var(--tp-surface);
 }
 
 .integration-filter-toolbar :deep(.n-input:hover) {
-  border-color: var(--primary-color);
+  border-color: var(--tp-accent);
 }
 
 .integration-filter-toolbar :deep(.n-button) {
   height: 36px;
   padding: 0 16px;
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
 }
 
 @media (max-width: 768px) {

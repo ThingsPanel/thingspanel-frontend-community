@@ -50,7 +50,7 @@ const cardData: CardData[] = [
 </script>
 
 <template>
-  <NCard :bordered="false" class="h-full rounded-8px shadow-sm">
+  <NCard :bordered="false" class="h-full tp-panel">
     <NGrid cols="s:1 m:2 l:4" responsive="screen" :x-gap="16" :y-gap="16">
       <NGridItem v-for="item in cardData" :key="item.id">
         <GradientBg class="h-100px" :start-color="item.colors[0]" :end-color="item.colors[1]">

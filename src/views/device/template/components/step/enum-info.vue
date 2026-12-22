@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { tableThemeOverrides as enumTableThemeOverrides } from '@/utils/table-theme'
 import type { PropType } from 'vue'
 import { reactive } from 'vue'
 import { NButton, NEmpty, NSelect, NSpace } from 'naive-ui'
@@ -45,22 +46,6 @@ const onDel: (rowIndex: number) => void = rowIndex => {
   const additionalInfo = [...props.additionalInfo]
   additionalInfo.splice(rowIndex, 1)
   emit('updateAdditionalInfo', additionalInfo)
-}
-
-const enumTableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
 }
 
 const enumRowKeys = new WeakMap<object, number>()
@@ -163,16 +148,16 @@ const columns: any = [
 }
 
 .enum-table {
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 
   :deep(.n-data-table-th) {
-    color: var(--text-color);
+    color: var(--tp-heading);
     font-size: 14px;
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-th),
@@ -182,18 +167,18 @@ const columns: any = [
   }
 
   :deep(.n-data-table-td) {
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 14px;
     font-weight: 400;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
+    background: var(--tp-tint) !important;
     box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
+      inset 0 1px 0 var(--tp-edge),
+      inset 0 -1px 0 var(--tp-edge) !important;
   }
 }
 </style>

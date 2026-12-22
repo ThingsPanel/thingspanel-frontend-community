@@ -430,7 +430,7 @@ onMounted(async () => {
               </div>
               <n-avatar v-else class="w-100px h-100px" round :src="headUrl" />
               <div
-                class="absolute bottom-0 right-0 w-32px h-32px bg-#6366f1 rounded-50% z-9999 flex justify-center items-center"
+                class="absolute bottom-0 right-0 w-32px h-32px bg-primary rounded-50% z-9999 flex justify-center items-center"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="white">
                   <path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"></path>
@@ -439,7 +439,7 @@ onMounted(async () => {
             </div>
           </n-upload>
         </div>
-        <div class="text-24px text-#1a1a1a font-600 mb-8px dark:text-#E0E0E0">{{ userInfoData.name }}</div>
+        <div class="text-24px tp-title font-600 mb-8px">{{ userInfoData.name }}</div>
         <div>
           <!--        扩展说明：去国际化文件src/locales/langs/en-us/generate.ts  src/locales/langs/zh-cn/generate.ts 增加对应角色的key即可-->
           {{ userInfoData.authority && $t(`generate.${userInfoData.authority}`) }}
@@ -472,51 +472,51 @@ onMounted(async () => {
             <!-- 显示模式 -->
             <div v-if="!editType" class="mb-32px">
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.last-name') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.last-name') }}</div>
 
                 <div>{{ userInfoData.name }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.account-type') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.account-type') }}</div>
                 <div>
                   {{ $t(`generate.${userInfoData.authority}`) }}
                 </div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.email-address') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.email-address') }}</div>
 
                 <div>{{ userInfoData.email }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.phoneNumber') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.phoneNumber') }}</div>
 
                 <div>{{ displayPhoneNumber }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">
+                <div class="w-120px text-14px tp-secondary shrink-0">
                   {{ $t('page.manage.user.organization') }}
                 </div>
                 <div>{{ userInfoData.organization || $t('common.notSet') }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('page.manage.user.timezone') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('page.manage.user.timezone') }}</div>
                 <div>{{ userInfoData.timezone || $t('common.notSet') }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">
+                <div class="w-120px text-14px tp-secondary shrink-0">
                   {{ $t('page.manage.user.defaultLanguage') }}
                 </div>
                 <div>{{ userInfoData.default_language || $t('common.notSet') }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('page.manage.user.address') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('page.manage.user.address') }}</div>
                 <div>
                   {{
                     [userInfoData.address.province, userInfoData.address.city, userInfoData.address.district]
@@ -527,7 +527,7 @@ onMounted(async () => {
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">
+                <div class="w-120px text-14px tp-secondary shrink-0">
                   {{ $t('page.manage.user.detailedAddress') }}
                 </div>
                 <div>{{ userInfoData.address.detailed_address || $t('common.notSet') }}</div>
@@ -538,7 +538,7 @@ onMounted(async () => {
             <!-- 编辑模式 -->
             <div v-if="editType" class="mb-32px">
               <NForm
-                class="bg-#f8fafc p-18px pb-0 dark:bg-[#1E293B]"
+                class="profile-form p-18px pb-0"
                 label-placement="left"
                 label-align="left"
                 label-width="120px"
@@ -635,7 +635,7 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="bg-#f8fafc p-20px dark:bg-[#1E293B]">
+          <div class="profile-form p-20px">
             <NForm ref="formRef" label-placement="top" :model="formData" :rules="passRules">
               <NFormItem :label="$t('generate.old-password')" path="old_password">
                 <NInput
@@ -682,11 +682,16 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.profile-form {
+  background: var(--tp-subtle);
+  border-radius: var(--tp-panel-radius);
+}
+
 .avatar {
   width: 100px;
   height: 100px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--tp-accent);
   display: flex;
   align-items: center;
   justify-content: center;
