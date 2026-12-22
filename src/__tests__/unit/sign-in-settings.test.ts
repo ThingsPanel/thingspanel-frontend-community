@@ -52,3 +52,33 @@ it('recovers from an uncertain write without repeating it', async () => {
   expect(page.text()).toContain('未能确认保存结果')
   page.unmount()
 })
+
+it('groups registered flags by database order and keeps hidden, unrelated and read-only flags safe', async () => {
+  const display = {
+    module: 'authentication',
+    group_key: 'custom',
+    group_title: '访问规则',
+    sort_order: 20,
+    title: '自定义开关',
+    help_text: '由数据库提供',
+    visible: true,
+    editable: true
+  }
+  const extra = [
+    { id: 'custom', name: 'custom', display },
+    { id: 'second', name: 'second', display: { ...display, title: '只读示例', sort_order: 2, editable: false } },
+    { id: 'outside', name: 'outside', display: { ...display, module: 'other', title: '行业应用' } },
+    { id: 'hidden', name: 'enable_reg', display: { ...display, visible: false, title: '隐藏示例' } }
+  ].map(row => ({ ...row, enable_flag: 'disable' }))
+  api.getFunction.mockResolvedValueOnce({ data: extra })
+  const page = await renderSettings()
+  expect(api.getFunction).toHaveBeenCalledWith('authentication')
+  expect(page.findAll('h3').map(el => el.text())).toEqual(['访问规则'])
+  expect(page.findAll('strong').map(el => el.text())).toEqual(['只读示例', '自定义开关'])
+  expect(page.text()).toContain('由数据库提供')
+  expect(page.findComponent(NSwitch).props('disabled')).toBe(true)
+  page.findComponent(NSwitch).vm.$emit('update:value', true)
+  expect(api.editFunction).not.toHaveBeenCalled()
+  expect(page.text()).toContain('第三方登录')
+  page.unmount()
+})

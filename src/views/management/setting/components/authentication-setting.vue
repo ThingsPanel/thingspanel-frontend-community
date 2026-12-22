@@ -223,20 +223,6 @@ onMounted(async () => {
       <NButton :loading="loading" @click="refreshAll">{{ tx('刷新', 'Refresh') }}</NButton>
     </div>
     <FunctionSetting ref="policies">
-      <div class="local-method">
-        <div>
-          <strong>{{ tx('账号密码', 'Account and password') }}</strong>
-          <p>
-            {{
-              tx(
-                '使用现有平台账号，保留管理员恢复入口。',
-                'Uses existing platform accounts and preserves administrator recovery.'
-              )
-            }}
-          </p>
-        </div>
-        <NTag type="success" :bordered="false">{{ tx('已保留', 'Available') }}</NTag>
-      </div>
       <NAlert v-if="error" type="error" class="mb-16px">{{ error }}</NAlert>
       <NAlert v-if="result" type="info" closable class="mb-16px" @close="result = ''">{{ result }}</NAlert>
       <NAlert v-if="view && !view.editable" type="info" class="mb-16px">
@@ -253,22 +239,29 @@ onMounted(async () => {
         }}
       </NAlert>
       <div class="settings-heading compact">
-        <h3>{{ tx('第三方登录方式', 'External sign-in methods') }}</h3>
+        <h3>{{ tx('登录方式', 'Sign-in methods') }}</h3>
         <NButton type="primary" :disabled="!view?.editable" @click="open(null)">
           {{ tx('添加登录方式', 'Add sign-in method') }}
         </NButton>
       </div>
-      <NSpin :show="loading">
-        <NEmpty
-          v-if="!view?.providers.length"
-          class="empty-methods"
-          :description="
-            tx(
-              '尚未配置第三方登录，用户仍可使用账号密码登录。',
-              'No external sign-in methods configured. Account and password sign-in remains available.'
-            )
-          "
-        />
+      <NSpin :show="loading" class="mb-16px">
+        <div class="provider-row">
+          <div class="provider-copy">
+            <strong>{{ tx('账号密码', 'Account and password') }}</strong>
+            <p>
+              {{
+                tx(
+                  '使用平台账号和密码登录。第三方登录不可用时，管理员仍可通过此方式登录。',
+                  'Sign in with a platform account and password. Administrators can use this method when external sign-in is unavailable.'
+                )
+              }}
+            </p>
+          </div>
+          <NTag type="success" :bordered="false">{{ tx('默认启用', 'Enabled by default') }}</NTag>
+        </div>
+        <p v-if="view && !view.providers.length" class="empty-methods">
+          {{ tx('暂无其他登录方式。', 'No other sign-in methods configured.') }}
+        </p>
         <div v-for="row in view?.providers" :key="row.config.id" class="provider-row">
           <div class="provider-copy">
             <strong>{{ row.config.label }}</strong>
@@ -481,15 +474,6 @@ p {
   color: var(--tp-secondary);
   line-height: 1.6;
 }
-.local-method {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px;
-  border: 1px solid var(--tp-edge);
-  border-radius: var(--tp-control-radius);
-  margin-bottom: 24px;
-}
 .compact {
   align-items: center;
   margin-bottom: 12px;
@@ -498,8 +482,9 @@ p {
   display: flex;
   justify-content: space-between;
   gap: 24px;
-  padding: 20px 0;
-  border-top: 1px solid var(--tp-edge);
+  align-items: center;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--tp-edge);
 }
 .provider-copy {
   min-width: 0;
@@ -512,9 +497,8 @@ p {
   gap: 12px;
 }
 .empty-methods {
-  padding: 40px 16px;
-  border: 1px dashed var(--tp-edge);
-  border-radius: var(--tp-control-radius);
+  padding: 6px 0;
+  font-size: 13px;
 }
 .form-grid {
   display: grid;
@@ -527,10 +511,12 @@ p {
 }
 @media (max-width: 760px) {
   .provider-row {
+    align-items: flex-start;
     flex-direction: column;
     gap: 12px;
   }
   .provider-actions {
+    max-width: 100%;
     align-items: flex-start;
   }
   .form-grid {
