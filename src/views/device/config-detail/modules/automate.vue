@@ -8,5 +8,5 @@ defineProps<{
 </script>
 
 <template>
-  <NativeAutomationPanel :key="config_id" scope="template" :target-id="config_id" kind="automation" />
+  <NativeAutomationPanel :key="config_id" scope="template" :target-id="config_id" />
 </template>

@@ -1,13 +1,19 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ preview: vi.fn(), update: vi.fn(), warning: vi.fn(), error: vi.fn() }))
-vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: { id: 'rule-a' }, path: '/automation/rule-edit' }),
-  useRouter: () => ({ replace: vi.fn() })
+const mocks = vi.hoisted(() => ({
+  preview: vi.fn(),
+  update: vi.fn(),
+  warning: vi.fn(),
+  error: vi.fn(),
+  replace: vi.fn(),
+  query: { id: 'rule-a' } as Record<string, string>
 }))
-// The alarm fields load the notification directory on mount; mocking it keeps the app graph
-// (auth store -> hooks/common/router -> router/index.ts) out of this test.
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: mocks.query, path: '/automation/rule-edit' }),
+  useRouter: () => ({ replace: mocks.replace })
+}))
+vi.mock('@/service/api/automation-runtime', () => ({ getAutomationMode: async () => 'native' }))
 vi.mock('@/service/api/notification', () => ({
   getNotificationDefaultPolicy: vi.fn(async () => ({ data: null, error: null }))
 }))
@@ -83,6 +89,7 @@ vi.mock('naive-ui', async () => {
     useDialog: () => ({ warning: vi.fn() })
   }
 })
+import { getRule } from '@/service/api/automation-rules'
 import Editor from '@/views/automation/rule-edit/index.vue'
 
 const wrappers: ReturnType<typeof mount>[] = []
@@ -114,11 +121,27 @@ async function start() {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.query = { id: 'rule-a' }
   mocks.preview.mockResolvedValue(preview())
   mocks.update.mockResolvedValue({ version: 5 })
 })
 afterEach(() => {
   wrappers.splice(0).forEach(w => w.unmount())
+})
+
+it.each(['new', 'existing'])('sends %s alarm links to alarm settings without mounting a rule form', async mode => {
+  if (mode === 'new') mocks.query = { kind: 'alarm_policy' }
+  else
+    vi.mocked(getRule).mockResolvedValueOnce({
+      id: 'rule-a',
+      definition: { kind: 'alarm_policy' }
+    } as Awaited<ReturnType<typeof getRule>>)
+  const wrapper = mount(Editor)
+  wrappers.push(wrapper)
+  await flushPromises()
+  expect(mocks.replace).toHaveBeenCalledWith({ path: '/alarm/warning-message', query: { tab: 'config' } })
+  expect(wrapper.text()).not.toContain('保存')
+  expect(mocks.update).not.toHaveBeenCalled()
 })
 
 it('renders the real camelCase scope and requires confirmation before sending the exact token', async () => {

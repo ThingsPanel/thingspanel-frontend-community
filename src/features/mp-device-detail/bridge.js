@@ -5,7 +5,7 @@ export const mainTabs = [
   { label: '自动化', path: '/pages/automation/index', icon: 'automation' },
   { label: '我的', path: '/pages/account/index', icon: 'account' }
 ]
-const allowedPages = new Set(['/pages/automation/rule', '/pages/alarm-rules/editor', '/pages/devices/mp-export'])
+const allowedPages = new Set(['/pages/automation/rule', '/pages/devices/mp-export'])
 let sdkPromise
 export function miniProgramSdk() {
   if (window.wx?.miniProgram) return Promise.resolve(window.wx.miniProgram)

@@ -10,7 +10,6 @@ import { $t } from '@/locales'
 export interface Props {
   visible: boolean
   type?: 'add' | 'edit'
-  addTitle?: string
   editData?: any
 }
 
@@ -24,7 +23,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const title = computed(() => {
   const titles: Record<ModalType, string> = {
-    add: props.addTitle ?? $t('generate.addAlarm'),
+    add: $t('generate.addAlarm'),
     edit: $t('generate.editAlarm')
   }
   return titles[props.type]
@@ -74,10 +73,7 @@ const formData = ref({
   id: '',
   name: '',
   alarm_level: '',
-  alarm_repeat_time: '', // 触发重复次数
-  alarm_keep_time: '', // 触发持续时间
   notification_group_id: 'record-only',
-  enabled: 'Y', // 是否启用，Y-启用N-停止
   description: ''
 })
 const rules = {
@@ -102,18 +98,18 @@ function handleReset(e: Event) {
     const editing = props.type === 'edit'
     try {
       await prepareNotifications(formData.value.name)
-      const { id, notification_group_id, alarm_keep_time, alarm_repeat_time, ...rest } = formData.value
+      const { id, notification_group_id, ...rest } = formData.value
       const data = {
         name: rest.name,
         alarm_level: rest.alarm_level,
         description: rest.description,
-        enabled: 'Y',
-        alarm_repeat_time: Number(alarm_repeat_time),
-        alarm_keep_time: Number(alarm_keep_time),
+        enabled: editing ? props.editData.enabled : 'Y',
         notification_group_id: notification_group_id === 'record-only' ? '' : notification_group_id,
         notification_use_default: notification_group_id === ''
       }
-      const res = editing ? await editInfo({ ...data, id }) : await addWarningMessage(data)
+      const res = editing
+        ? await editInfo({ ...data, id, version: props.editData.version })
+        : await addWarningMessage(data)
       if (!res.data) {
         message.error(editing ? $t('common.editFail') : $t('common.addFail'))
         return
@@ -142,17 +138,12 @@ watch(
                 (props.editData?.notification_use_default === false ? 'record-only' : '')
             )
       }
-      formData.value.alarm_keep_time = String(formData.value.alarm_keep_time)
-      formData.value.alarm_repeat_time = String(formData.value.alarm_repeat_time)
     } else {
       formData.value = {
         id: '',
         name: '',
         alarm_level: '',
-        alarm_repeat_time: '',
-        alarm_keep_time: '',
         notification_group_id: 'record-only',
-        enabled: 'Y',
         description: ''
       }
     }
@@ -162,7 +153,23 @@ watch(
 </script>
 
 <template>
-  <NModal v-model:show="modalVisible" preset="card" :title="title" class="alarm-dialog">
+  <NModal
+    v-model:show="modalVisible"
+    preset="card"
+    :title="title"
+    class="alarm-dialog"
+    :closable="!saving"
+    :mask-closable="!saving"
+    :close-on-esc="!saving"
+  >
+    <NAlert v-if="type === 'edit' && editData?.has_detector" type="info" class="mb-4" :show-icon="false">
+      {{
+        tx(
+          '此告警沿用已有触发和恢复设置。保存只更新告警信息和通知。',
+          'Saving updates only alarm details and notifications. Existing triggers and recovery settings are preserved.'
+        )
+      }}
+    </NAlert>
     <NForm ref="formRef" :rules="rules" :model="formData">
       <n-form-item :label="$t('generate.alarm-name')" path="name">
         <n-input v-model:value="formData.name" :placeholder="$t('generate.alarm-name')" />
@@ -185,7 +192,7 @@ watch(
       </n-form-item>
 
       <NSpace class="w-full pt-16px" :size="24" justify="end">
-        <NButton class="w-72px" @click="closeModal">{{ $t('generate.cancel') }}</NButton>
+        <NButton class="w-72px" :disabled="saving" @click="closeModal">{{ $t('generate.cancel') }}</NButton>
         <NButton class="w-72px" type="primary" :loading="saving" @click="handleReset">{{ $t('common.save') }}</NButton>
       </NSpace>
     </NForm>

@@ -9,7 +9,6 @@ import { $t } from '@/locales'
 import { deviceNative, type Device } from '@/service/api/device-native'
 import { templateNative, type DeviceAccessTemplate } from '@/service/api/template-native'
 import AlgorithmPanel from '@/views/device/shared/algorithm-panel.vue'
-import AlarmInfo from './modules/alarm-info.vue'
 import Automate from './modules/automate.vue'
 import NativeTemplateDataProcessing from './modules/native-template-data-processing.vue'
 import NativeTemplateExtendInfo from './modules/native-template-extend-info.vue'
@@ -38,15 +37,13 @@ const tabKeys = {
   dataProces: 'dataProces',
   algorithms: 'algorithms',
   automate: 'automate',
-  alarm: 'alarm',
   extensionInfo: 'extensionInfo',
   devicesSetting: 'devicesSetting'
 }
 function requestedTabKey() {
   const requested = String(route.query.tab ?? '')
-  return requested === tabKeys.algorithms || requested === tabKeys.automate || requested === tabKeys.alarm
-    ? requested
-    : ''
+  if (requested === 'alarm') return tabKeys.automate
+  return requested === tabKeys.algorithms || requested === tabKeys.automate ? requested : ''
 }
 const activeName = ref(requestedTabKey() || tabKeys.associatedDevices)
 
@@ -223,9 +220,6 @@ watch(
         </n-tab-pane>
         <n-tab-pane :name="tabKeys.automate" :tab="$t('custom.device_details.automate')">
           <Automate :config_id="configId" />
-        </n-tab-pane>
-        <n-tab-pane :name="tabKeys.alarm" :tab="$t('route.alarm')">
-          <AlarmInfo :config_id="configId" />
         </n-tab-pane>
         <n-tab-pane :name="tabKeys.extensionInfo" :tab="$t('generate.extension-info')" display-directive="show:lazy">
           <NativeTemplateExtendInfo :id="configId" @change="getTemplate" />

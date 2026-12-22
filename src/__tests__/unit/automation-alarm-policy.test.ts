@@ -57,7 +57,12 @@ describe('alarm notification selection', () => {
     await addWarningMessage({ name: 'Alarm', alarm_level: 'H', notification_group_id: '' })
     const definition = createRule.mock.calls[0][0].definition
     expect(definition.alarm.notify_use_default).toBe(true)
-    expect(definition.trigger.for).toBe('0s')
+    expect(definition.trigger).toEqual({ groups: [], for: '0s' })
+    expect(definition.alarm.sources).toEqual(['event'])
+    expect(definition.alarm.allowed_sources).toEqual(['automation'])
+    expect(definition.trigger_scope).toBeUndefined()
+    expect(definition.recovery).toBeUndefined()
+    expect(definition.targets).toEqual({})
     expect(definition.steps).toEqual([]) // Alarm transitions own delivery, not run steps.
   })
 
@@ -105,6 +110,13 @@ describe('alarm notification selection', () => {
     const result = await addWarningMessage({ name: 'Alarm', alarm_level: 'H' })
     expect(result.data).toBeNull()
     expect(result.error).toBeInstanceOf(Error)
+  })
+
+  it('rejects a stale edit without overwriting a newer notification choice', async () => {
+    getRule.mockResolvedValue({ version: 5, definition: { alarm: { notify_policy_id: 'new' } } })
+    const result = await editInfo({ id: 'alarm', version: 4, name: 'Changed', notification_group_id: 'old' })
+    expect(result.error?.message).toContain('已变更')
+    expect(updateRule).not.toHaveBeenCalled()
   })
 
   it('editing metadata preserves detector conditions, recovery, targets and execution settings', async () => {

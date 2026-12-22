@@ -2,13 +2,11 @@
 import { inject, ref, watch, onBeforeUnmount } from 'vue'
 import dayjs from 'dayjs'
 import { useDeviceList } from './use-list.js'
-import Automation from './Automation.vue'
 import Sheet from './Sheet.vue'
 const props = defineProps({ deviceId: String })
 defineEmits(['notify'])
 const { api } = inject('mp-device')
-const tab = ref('history'),
-  start = ref(dayjs().subtract(7, 'day').format('YYYY-MM-DD')),
+const start = ref(dayjs().subtract(7, 'day').format('YYYY-MM-DD')),
   end = ref(dayjs().format('YYYY-MM-DD')),
   preset = ref('7d'),
   status = ref(''),
@@ -82,59 +80,52 @@ function time(value) {
 </script>
 <template>
   <div class="mp-business-tab">
-    <div class="mp-segments">
-      <button :class="{ active: tab === 'history' }" @click="tab = 'history'">告警历史</button>
-      <button :class="{ active: tab === 'rules' }" @click="tab = 'rules'">告警规则</button>
-    </div>
-    <Automation v-if="tab === 'rules'" :device-id="deviceId" alarm-only @notify="$emit('notify', $event)" />
-    <template v-else>
-      <form @submit.prevent="search">
-        <div class="mp-date-filters">
-          <label>
-            开始日期
-            <input v-model="start" type="date" :max="end" @change="preset = ''" />
-          </label>
-          <label>
-            结束日期
-            <input v-model="end" type="date" :min="start" @change="preset = ''" />
-          </label>
-          <label>
-            状态
-            <select v-model="status">
-              <option v-for="item in statuses" :key="item.value" :value="item.value">{{ item.label }}</option>
-            </select>
-          </label>
-        </div>
-        <div class="mp-query-actions">
-          <div>
-            <button type="button" :class="{ active: preset === '7d' }" @click="selectPreset('7d')">最近7天</button>
-            <button type="button" :class="{ active: preset === '24h' }" @click="selectPreset('24h')">最近24小时</button>
-          </div>
-          <div>
-            <button type="button" @click="reset">重置</button>
-            <button :disabled="loading">查询</button>
-          </div>
-        </div>
-      </form>
-      <button v-for="item in items" :key="item.id" class="mp-alarm-row" @click="selected = item">
-        <span class="mp-row-heading">
-          <strong>{{ item.name || item.alarm_config_name || '告警' }}</strong>
-          <small :class="{ normal: item.alarm_status === 'N' }">{{ label(item.alarm_status) }}</small>
-        </span>
-        <span class="mp-alarm-content">{{ item.content || '暂无告警原因' }}</span>
-        <span class="mp-row-heading mp-muted">
-          <time>{{ time(item.create_at || item.created_at) }}</time>
-          <span>查看详情 ›</span>
-        </span>
-      </button>
-      <div v-if="error" class="mp-state mp-error" role="alert">
-        {{ error }}
-        <button @click="load(!items.length)">重试</button>
+    <form @submit.prevent="search">
+      <div class="mp-date-filters">
+        <label>
+          开始日期
+          <input v-model="start" type="date" :max="end" @change="preset = ''" />
+        </label>
+        <label>
+          结束日期
+          <input v-model="end" type="date" :min="start" @change="preset = ''" />
+        </label>
+        <label>
+          状态
+          <select v-model="status">
+            <option v-for="item in statuses" :key="item.value" :value="item.value">{{ item.label }}</option>
+          </select>
+        </label>
       </div>
-      <div v-if="loading" class="mp-state">加载中…</div>
-      <div v-else-if="!items.length && !error" class="mp-state">暂无告警历史</div>
-      <button v-else-if="items.length < total" @click="load()">加载更多</button>
-    </template>
+      <div class="mp-query-actions">
+        <div>
+          <button type="button" :class="{ active: preset === '7d' }" @click="selectPreset('7d')">最近7天</button>
+          <button type="button" :class="{ active: preset === '24h' }" @click="selectPreset('24h')">最近24小时</button>
+        </div>
+        <div>
+          <button type="button" @click="reset">重置</button>
+          <button :disabled="loading">查询</button>
+        </div>
+      </div>
+    </form>
+    <button v-for="item in items" :key="item.id" class="mp-alarm-row" @click="selected = item">
+      <span class="mp-row-heading">
+        <strong>{{ item.name || item.alarm_config_name || '告警' }}</strong>
+        <small :class="{ normal: item.alarm_status === 'N' }">{{ label(item.alarm_status) }}</small>
+      </span>
+      <span class="mp-alarm-content">{{ item.content || '暂无告警原因' }}</span>
+      <span class="mp-row-heading mp-muted">
+        <time>{{ time(item.create_at || item.created_at) }}</time>
+        <span>查看详情 ›</span>
+      </span>
+    </button>
+    <div v-if="error" class="mp-state mp-error" role="alert">
+      {{ error }}
+      <button @click="load(!items.length)">重试</button>
+    </div>
+    <div v-if="loading" class="mp-state">加载中…</div>
+    <div v-else-if="!items.length && !error" class="mp-state">暂无告警历史</div>
+    <button v-else-if="items.length < total" @click="load()">加载更多</button>
     <Sheet v-if="selected" :title="selected.name || '告警详情'" @close="selected = null">
       <dl class="mp-info-list">
         <dt>告警状态</dt>

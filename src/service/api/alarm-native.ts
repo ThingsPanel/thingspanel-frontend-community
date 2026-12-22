@@ -122,6 +122,7 @@ function toPolicyRow(
     alarm_level: rule.definition.alarm?.level ?? '',
     notification_group_id: groupId,
     notification_use_default: Boolean(alarm?.notify_use_default),
+    has_detector: Boolean(alarm?.sources?.includes('detector')),
     notification_needs_selection: Boolean(alarm?.notify_alias_id),
     notification_group_name: display,
     enabled: rule.enabled ? 'Y' : 'N',
@@ -181,6 +182,7 @@ export async function addWarningMessage(data: {
 export async function editInfo(data: {
   id?: string
   ID?: string
+  version?: number
   enabled?: string
   name?: string
   description?: string
@@ -193,12 +195,14 @@ export async function editInfo(data: {
     if (!id) throw new Error('缺少告警配置 id')
     const current = await getRule(id)
 
-    const toggleOnly = !!data.enabled && !data.name
+    const toggleOnly = !!data.enabled && data.name === undefined
     if (toggleOnly) {
       const rule = await setRuleEnabled(id, data.enabled === 'Y', current.version)
       return ok(rule)
     }
 
+    if (data.version !== undefined && current.version !== data.version)
+      throw new Error('告警配置已变更，请刷新列表后重新编辑')
     // This form edits policy metadata, not the detector definition. Rebuilding
     // with the create defaults would erase thresholds, recovery and targets.
     const alarm = current.definition.alarm
@@ -219,8 +223,7 @@ export async function editInfo(data: {
       }
     }
     if (data.description !== undefined) definition.description = data.description
-    // 保存定义时不动开关：编辑弹窗里的 enabled 是页面写死的 'Y'，照它写会把
-    // 用户特意停用的告警配置重新打开。开关只有列表上的启停会改。
+    // 编辑保留已有启停状态，只有列表开关可以更改。
     return ok(
       await updateRule(id, {
         name: data.name ?? current.name,

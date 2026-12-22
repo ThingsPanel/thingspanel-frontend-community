@@ -1,8 +1,6 @@
 <script setup lang="ts">
-import { createReusableTemplate } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
-import { NAlert, NButton, NEmpty, NFlex, NPopconfirm, NSelect, NTag, NTabs, NTabPane } from 'naive-ui'
-import { RouterLink, useRoute } from 'vue-router'
+import { NAlert, NButton, NEmpty, NFlex, NPopconfirm, NSelect, NTag } from 'naive-ui'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   AutomationNativeError,
@@ -13,14 +11,10 @@ import {
 } from '@/service/api/automation-native-client'
 import { alarmLifecycleLabel, formatAlarmEvidence } from '@/utils/alarm-presentation'
 import { formatDateTime } from '@/utils/common/datetime'
-import NativeAutomationPanel from './native-automation-panel.vue'
 
-const props = defineProps<{ deviceId: string; historyOnly?: boolean }>()
-const [DefineHistory, HistoryList] = createReusableTemplate()
+const props = defineProps<{ deviceId: string }>()
 const authStore = useAuthStore()
 const canAcknowledge = computed(() => authStore.userInfo.roles?.includes('TENANT_ADMIN') ?? false)
-const route = useRoute()
-const selectedTab = ref<'history' | 'policies'>(route.query.alarmTab === 'policies' ? 'policies' : 'history')
 const selectedState = ref<'all' | 'active' | 'cleared'>('all')
 const stateOptions = [
   { label: '全部状态', value: 'all' },
@@ -233,7 +227,12 @@ watch(
 </script>
 
 <template>
-  <DefineHistory>
+  <div class="alarm-history">
+    <NFlex align="center" class="mb-5" :size="12">
+      <NSelect v-model:value="selectedState" aria-label="告警状态" :options="stateOptions" style="width: 156px" />
+      <NButton type="primary" :loading="loading" @click="loadAlarms">刷新</NButton>
+      <span v-if="!loading && !pageError" class="alarm-count">共 {{ totalAlarms }} 条</span>
+    </NFlex>
     <NAlert v-if="pageError" class="mb-4" type="error" :show-icon="false">{{ pageError }}</NAlert>
     <div v-if="loading && !alarms.length" class="py-8 text-center text-secondary">读取告警中…</div>
     <NEmpty v-else-if="!alarms.length && !pageError" description="暂无告警记录" />
@@ -256,17 +255,7 @@ watch(
                 <time :datetime="alarm.opened_at">{{ formatDateTime(alarm.opened_at) }}</time>
               </td>
               <td data-label="告警名称">
-                <RouterLink
-                  v-if="canAcknowledge && ruleNames[alarm.policy_id]"
-                  class="rule-link"
-                  :to="{
-                    path: '/automation/rule-edit',
-                    query: { id: alarm.policy_id, device_id: deviceId, backType: 'device', alarmTab: 'history' }
-                  }"
-                >
-                  {{ ruleNames[alarm.policy_id] }}
-                </RouterLink>
-                <span v-else>{{ ruleNames[alarm.policy_id] || alarm.policy_key || '历史告警（名称不可用）' }}</span>
+                {{ ruleNames[alarm.policy_id] || alarm.policy_key || '历史告警（名称不可用）' }}
               </td>
               <td data-label="级别">{{ levelLabel(alarm.level) || '—' }}</td>
               <td data-label="状态">
@@ -363,39 +352,7 @@ watch(
     <NFlex v-if="hasMoreAlarms" justify="center" class="mt-4">
       <NButton :loading="loading" @click="loadMoreAlarms">加载更多告警</NButton>
     </NFlex>
-  </DefineHistory>
-  <div v-if="historyOnly" class="alarm-history">
-    <NFlex align="center" class="mb-5" :size="12">
-      <NSelect v-model:value="selectedState" aria-label="告警状态" :options="stateOptions" style="width: 156px" />
-      <NButton type="primary" :loading="loading" @click="loadAlarms">刷新</NButton>
-      <span v-if="!loading && !pageError" class="alarm-count">共 {{ totalAlarms }} 条</span>
-    </NFlex>
-    <HistoryList />
   </div>
-  <NTabs v-else v-model:value="selectedTab" type="line" animated>
-    <template #suffix>
-      <NFlex v-if="selectedTab === 'history'" align="center" :size="8">
-        <NSelect
-          v-model:value="selectedState"
-          aria-label="告警状态"
-          :options="stateOptions"
-          size="small"
-          class="alarm-filter"
-        />
-        <NButton size="small" :loading="loading" @click="loadAlarms">刷新</NButton>
-      </NFlex>
-    </template>
-    <NTabPane name="history">
-      <template #tab>
-        告警历史
-        <span v-if="!loading && !pageError" class="alarm-count">（{{ totalAlarms }}）</span>
-      </template>
-      <HistoryList />
-    </NTabPane>
-    <NTabPane name="policies" tab="告警规则">
-      <NativeAutomationPanel scope="device" :target-id="deviceId" kind="alarm_policy" />
-    </NTabPane>
-  </NTabs>
 </template>
 
 <style scoped>
@@ -429,9 +386,6 @@ watch(
   background: var(--tp-tint);
 }
 
-.alarm-filter {
-  width: clamp(88px, 12vw, 128px);
-}
 .alarm-count {
   font-size: 0.88em;
   font-variant-numeric: tabular-nums;
@@ -457,14 +411,6 @@ watch(
 .alarm-list time {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-}
-.rule-link {
-  color: var(--primary-color, #555bd8);
-  text-decoration: none;
-}
-.rule-link:hover,
-.rule-link:focus-visible {
-  text-decoration: underline;
 }
 .timeline {
   display: flex;

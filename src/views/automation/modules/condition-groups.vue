@@ -1,7 +1,7 @@
 <script setup lang="ts" generic="T">
 import { NButton, NCard, NFlex, NTag } from 'naive-ui'
 import { $t } from '@/locales'
-defineProps<{ groups: T[][]; recovery?: boolean }>()
+defineProps<{ groups: T[][] }>()
 defineEmits<{
   addGroup: []
   removeGroup: [group: number]
@@ -12,7 +12,7 @@ defineEmits<{
 <template>
   <NFlex vertical class="w-100%">
     <div>
-      {{ recovery ? '(满足以下任意一组条件即可恢复)' : $t('generate.condition-trigger') }}
+      {{ $t('generate.condition-trigger') }}
       <NFlex v-for="(group, g) in groups" :key="g" class="w-100%">
         <NCard class="mb-2 w-[calc(100%-78px)]" :content-style="{ padding: '10px 10px 4px' }">
           <NFlex v-for="(item, i) in group" :key="i" class="condition relative mb-2 w-100%">

@@ -612,7 +612,7 @@ const isEmbeddedHost = computed(() => {
           :bordered="false"
           style="width: min(1040px, 96vw); max-height: 92vh; overflow-y: auto"
         >
-          <GiveAnAlarm :id="getDeviceId()" history-only />
+          <GiveAnAlarm :id="getDeviceId()" />
         </NModal>
 
         <NFlex class="device-details-meta" align="center">
