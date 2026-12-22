@@ -124,7 +124,7 @@ const aggregateFunction = ref<string>('')
 const metricsShow = ref<boolean>(false)
 const isLoadingDevices = ref<boolean>(false)
 const isLoadingMetrics = ref<boolean>(false)
-const metricsOptions = ref<MetricsOption[]>([])
+const metricsOptions = ref<{ data_source_type: string; options: MetricsOption[] }[]>([])
 const metricsOptionsFetched = ref<boolean>(false)
 const internalDeviceOptions = ref<DeviceOption[]>([])
 

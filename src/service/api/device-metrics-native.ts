@@ -5,13 +5,12 @@ import { fromNativeField } from '@/views/device/template/native-field-mapping'
 import type { FieldKind } from './thingmodel-native-transport'
 
 async function publishedMetrics(
-  binding: { modelId: string; publishedRevision: number; snapshotId: string },
+  binding: { modelId: string; publishedRevision: number; snapshotId?: string },
   kinds: FieldKind[]
 ) {
   const snapshot = await thingModelNative.version(binding.modelId, binding.publishedRevision)
   if (
-    !binding.snapshotId ||
-    snapshot.snapshotID !== binding.snapshotId ||
+    (binding.snapshotId !== undefined && snapshot.snapshotID !== binding.snapshotId) ||
     snapshot.modelID !== binding.modelId ||
     snapshot.publishedRevision !== binding.publishedRevision
   ) {
@@ -32,7 +31,7 @@ async function publishedMetrics(
           return {
             key: field.identifier,
             label: field.nameI18n.default,
-            data_type: info.data_type || 'String',
+            data_type: typeof info.data_type === 'string' ? info.data_type : 'String',
             params: info.params,
             enum: info.additional_info,
             unit: field.unit
@@ -59,7 +58,7 @@ export async function deviceMetrics(deviceId: string, kinds: FieldKind[]) {
   try {
     if (!deviceId?.trim()) throw new Error('请选择设备')
     const { binding } = await deviceNative.readTemplateBinding(deviceId)
-    if (!binding.modelBinding) throw new Error('设备未绑定物模型')
+    if (!binding.modelBinding?.snapshotId) throw new Error('设备未绑定物模型')
     return await publishedMetrics(binding.modelBinding, kinds)
   } catch (error) {
     window.$message?.error('无法读取设备绑定的物模型，请检查设备权限与模型版本')
