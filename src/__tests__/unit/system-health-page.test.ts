@@ -34,3 +34,49 @@ it('clears the last healthy sample when polling fails and stops on unmount', asy
   }
   expect(get).toHaveBeenCalledTimes(2)
 })
+
+it('shows historical failures separately from current checks and explains the 15-minute window', async () => {
+  get.mockResolvedValueOnce({
+    data: {
+      status: 'ok',
+      checked_at: '2026-12-23T00:00:00Z',
+      checks: [{ key: 'ingress', status: 'ok', reason: '当前接入正常', value: 0 }],
+      history: [{ key: 'ingress', status: 'warning', reason: '历史接入失败', value: 3, unit: '条' }]
+    }
+  })
+  const stubs = Object.fromEntries(
+    ['NButton', 'NAlert', 'NGrid', 'NGi', 'NCard', 'NTag'].map(name => [name, { template: '<div><slot /></div>' }])
+  )
+  const page = mount(SystemHealth, { global: { stubs } })
+  try {
+    await flushPromises()
+    expect(page.text()).toContain('当前接入正常')
+    expect(page.text()).toContain('需关注 · 3 条')
+    expect(page.text()).toContain('历史接入失败')
+    expect(page.text()).toContain('已超过 15 分钟，不计入总体状态')
+    expect(page.text()).toContain('总体状态：正常')
+  } finally {
+    page.unmount()
+  }
+})
+
+it('does not claim historical failures when an older response has no history field', async () => {
+  get.mockResolvedValueOnce({
+    data: {
+      status: 'ok',
+      checked_at: '2026-12-23T00:00:00Z',
+      checks: [{ key: 'mqtt', status: 'ok', reason: '连接正常' }]
+    }
+  })
+  const stubs = Object.fromEntries(
+    ['NButton', 'NAlert', 'NGrid', 'NGi', 'NCard', 'NTag'].map(name => [name, { template: '<div><slot /></div>' }])
+  )
+  const page = mount(SystemHealth, { global: { stubs } })
+  try {
+    await flushPromises()
+    expect(page.text()).toContain('连接正常')
+    expect(page.text()).not.toContain('历史失败')
+  } finally {
+    page.unmount()
+  }
+})
