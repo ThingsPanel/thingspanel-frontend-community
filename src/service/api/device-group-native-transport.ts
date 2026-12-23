@@ -35,6 +35,7 @@ export interface DeviceGroupListQuery {
 
 export interface DeviceGroupNativeClient {
   list(query: DeviceGroupListQuery): Promise<DeviceGroupPageResponse['data']>
+  groupsForDevice(deviceId: string): Promise<DeviceGroup[]>
   tree(maxDepth?: number): Promise<GroupTree>
   get(id: string): Promise<{ group: DeviceGroup; etag: string }>
   create(body: CreateDeviceGroup, idempotencyKey: string): Promise<DeviceGroup>
@@ -164,6 +165,29 @@ export function createDeviceGroupNativeClient(options: DeviceGroupNativeOptions)
     async list(query) {
       const { body } = await request<DeviceGroupPageResponse>(`/api/v2/device-groups${queryString(query)}`)
       return unwrap(body)
+    },
+    async groupsForDevice(deviceId) {
+      const groups = new Map<string, DeviceGroup>()
+      let total: number | undefined
+      for (let page = 1; ; page++) {
+        const { body } = await request<DeviceGroupPageResponse>(
+          `/api/v2/devices/${encodeURIComponent(deviceId)}/groups${queryString({ page, pageSize: 100 })}`
+        )
+        const result = unwrap(body)
+        total ??= result.total
+        const previous = groups.size
+        for (const group of result.items) groups.set(group.id, group)
+        if (
+          result.page !== page ||
+          result.total !== total ||
+          groups.size !== previous + result.items.length ||
+          groups.size > total ||
+          (groups.size < total && !result.items.length)
+        ) {
+          throw new Error('设备分组列表发生变化，请刷新后重试')
+        }
+        if (groups.size === total) return [...groups.values()]
+      }
     },
     async tree(maxDepth = 32) {
       const { body } = await request<GroupTreeResponse>(`/api/v2/device-group-tree${queryString({ maxDepth })}`)

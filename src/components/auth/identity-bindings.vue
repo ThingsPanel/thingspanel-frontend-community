@@ -109,7 +109,7 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const options = await externalAuth<LoginOptions>('/auth/login-options')
+    const options = await externalAuth<LoginOptions>('/auth/login-options?channel=web')
     if (options.bindings?.enabled === false) {
       providers.value = []
       bindings.value = []

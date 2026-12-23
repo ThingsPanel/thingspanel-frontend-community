@@ -1,3 +1,4 @@
+import { deviceMetrics } from './device-metrics-native'
 import { request } from '../request'
 
 export const getBoardList = async (params: Panel.RequestParams) => {
@@ -19,17 +20,5 @@ export const PutBoard = async (params: any) => {
 export const DelBoard = async (params: string) => {
   return await request.delete<any>(`/board/${params}`)
 }
-
-export const deviceListForPanel = async (params: any) => {
-  return await request.get<any>('/device/tenant/list', params)
-}
-
-export const deviceModelSourceForPanel = async (params: any) => {
-  return await request.get<any>('/device/model/source/at/list', { params })
-}
-
-export const deviceMetricsList = async (params: string) => {
-  const url = `/device/metrics/${params}`
-
-  return await request.get<any>(url)
-}
+export const deviceMetricsList = (deviceId: string) =>
+  deviceMetrics(deviceId, ['TELEMETRY', 'ATTRIBUTE', 'EVENT', 'COMMAND'])

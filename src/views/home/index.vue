@@ -143,16 +143,16 @@ const getLayout = async (retryCount = 0) => {
     isThingsVisLoading.value = true
     const thingsVisResult = await getThingsVisHomeDashboard()
     isThingsVisLoading.value = false
-    const homeNotConfigured =
-      !thingsVisResult.data?.data && (!thingsVisResult.error || thingsVisResult.error.status === 404)
-    console.log('[Home] ThingsVis 响应:', thingsVisResult)
-    if (!thingsVisResult.error && thingsVisResult.data?.data) {
-      console.log('[Home] 使用 ThingsVis 首页:', thingsVisResult.data.data)
-      thingsVisHome.value = thingsVisResult.data.data
+    // Only an explicit null from the dashboard API means the space has no home.
+    // Gateway 404s and SPA fallback HTML must not be cached as an empty space.
+    const dashboard = thingsVisResult.data?.data
+    const homeNotConfigured = !thingsVisResult.error && dashboard === null
+    if (!thingsVisResult.error && isCompleteThingsVisDashboard(dashboard)) {
+      thingsVisHome.value = dashboard
       useThingsVis.value = true
       layoutFetched.value = true
       thingsVisRetryCount.value = 0
-      writeThingsVisHomeCache('thingsvis', thingsVisResult.data.data)
+      writeThingsVisHomeCache('thingsvis', dashboard)
       return
     }
 
@@ -168,7 +168,7 @@ const getLayout = async (retryCount = 0) => {
     }
 
     if (isSysAdmin.value) {
-      if (!homeNotConfigured && thingsVisResult.error) {
+      if (!homeNotConfigured) {
         isError.value = true
         layoutFetched.value = true
         return
@@ -186,9 +186,7 @@ const getLayout = async (retryCount = 0) => {
     if (homeNotConfigured) {
       writeThingsVisHomeCache('classic')
     }
-  } catch (e) {
-    // ThingsVis 服务不可用，继续使用原来的看板
-    console.log('[Home] ThingsVis 服务错误，使用原看板:', e)
+  } catch {
     isThingsVisLoading.value = false
     if (isSysAdmin.value) {
       isError.value = true
@@ -213,7 +211,7 @@ const throttledWatcher = debounce(() => {
 
 watch(
   () => layout,
-  _newLayout => {
+  () => {
     throttledWatcher()
   },
   { deep: true }

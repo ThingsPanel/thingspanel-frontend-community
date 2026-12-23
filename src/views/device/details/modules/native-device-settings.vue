@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import NativeDeviceGroups from './native-device-groups.vue'
 import NativeDeviceAdministrativeState from './native-device-administrative-state.vue'
 import type { ImportedDeviceAccess } from '@/service/api/device-native-transport'
 import { deviceNative } from '@/service/api/device-native'
@@ -188,6 +189,8 @@ onBeforeUnmount(() => {
         :unavailable-reason="importedAccess ? '既有接入由源系统管理' : !runtimeReady ? '设备接入生效后可操作' : ''"
         @change="emit('change')"
       />
+
+      <NativeDeviceGroups :id="id" :disabled="loading || !!busy || deletePending" />
 
       <NCard title="设备模板" size="small">
         <div v-if="importedAccess" class="flex flex-col gap-2">

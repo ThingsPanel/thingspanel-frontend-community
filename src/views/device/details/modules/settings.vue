@@ -1,19 +1,8 @@
-<script setup lang="tsx">
-import { onMounted, ref, watch } from 'vue'
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import type { TransferRenderSourceList } from 'naive-ui'
-import { NTree } from 'naive-ui'
-import {
-  deleteDeviceGroupRelation,
-  deleteDevice,
-  deviceDetail,
-  deviceGroupRelation,
-  deviceGroupTree,
-  deviceLocation,
-  deviceUpdateConfig,
-  getDeviceConfigList,
-  getDeviceGroupRelation
-} from '@/service/api'
+import { deleteDevice, deviceDetail, deviceUpdateConfig, getDeviceConfigList } from '@/service/api'
+import NativeDeviceGroups from './native-device-groups.vue'
 import { useDeviceDataStore } from '@/store/modules/device'
 import { useTabStore } from '@/store/modules/tab'
 import { getTabIdByRoute } from '@/store/modules/tab/shared'
@@ -21,19 +10,9 @@ import { $t } from '@/locales'
 
 const props = defineProps<{
   id: string
-  online: string
 }>()
-const valueRef = ref<Array<string | number>>([])
 const device_coding = ref<string>('')
 const emit = defineEmits(['change'])
-const is_online = ref<string>('')
-const treeData = ref()
-type Option = {
-  label: string
-  value: string
-  children?: Option[]
-}
-const options = ref<Option[]>()
 const sOptions = ref<any[]>([{ label: $t('generate.unbind'), value: '' }])
 const route = useRoute()
 const { query } = route
@@ -53,116 +32,13 @@ const deviceConfigList = async name => {
   }
 }
 
-function transformDataToOptions(data) {
-  // 定义转换函数
-  const transform = item => {
-    // 基本转换
-    const option = {
-      label: item.group.name,
-      value: item.group.id,
-      children: undefined
-    }
-
-    // 如果存在子项，则递归转换
-    if (item.children && item.children.length > 0) {
-      option.children = item.children.map(transform)
-    }
-
-    return option
-  }
-
-  // 对输入的数据应用转换函数
-  return data.map(transform)
-}
-
-const getTreeData = async () => {
-  const { data, error } = await deviceGroupTree({})
-  if (!error && data) {
-    treeData.value = transformDataToOptions(data)
-    options.value = flattenTree(treeData.value)
-  }
-}
-const getTreeRelationData = async () => {
-  const { data, error } = await getDeviceGroupRelation({ device_id: props.id })
-  if (!error && data) {
-    valueRef.value = data?.map(item => item.group_id)
-  }
-}
 const deviceDataStore = useDeviceDataStore()
 const selectedValues = ref('')
-
-function flattenTree(list: undefined | Option[]): Option[] {
-  const result: Option[] = []
-
-  function flatten(_list: Option[] = []) {
-    _list.forEach(item => {
-      result.push(item)
-      flatten(item.children)
-    })
-  }
-
-  flatten(list)
-  return result
-}
-
-;async () => {
-  const { error }: any = await deviceLocation({
-    id: props.id,
-    is_online: Number(is_online.value)
-  })
-  !error && emit('change')
-}
-const renderSourceList: TransferRenderSourceList = ({ pattern }) => {
-  return (
-    <NTree
-      data={treeData.value}
-      style="margin: 0 4px;"
-      checkedKeys={valueRef.value}
-      keyField="value"
-      defaultExpandAll
-      checkable
-      checkOnClick
-      blockLine
-      selectable={false}
-      onUpdateCheckedKeys={(keys, _option, meta) => {
-        valueRef.value = keys
-        if (meta.node) {
-          if (meta.action === 'check') {
-            deviceGroupRelation({
-              group_id: meta.node.value,
-              device_id_list: [props.id]
-            })
-          } else {
-            deleteDeviceGroupRelation({
-              group_id: meta.node.value,
-              device_id: props.id
-            })
-          }
-        }
-        //
-      }}
-      pattern={pattern}
-    />
-  )
-}
-watch(
-  () => valueRef.value,
-  (value, oldValue) => {
-    if (oldValue.length > value.length) {
-      const difference = oldValue.filter(x => !value.includes(x))
-      difference.forEach(item => {
-        deleteDeviceGroupRelation({ group_id: item, device_id: props.id })
-      })
-    }
-  }
-)
 
 const initData = async () => {
   const result = await deviceDetail(query.d_id as string)
   device_coding.value = result?.data?.device_number
   selectedValues.value = result?.data?.device_config_id || ''
-  getTreeData()
-  getTreeRelationData()
 }
 
 onMounted(() => {
@@ -233,15 +109,7 @@ const deleteD = async (id: string) => {
       </n-button>
     </div>
 
-    <div class="flex-1">
-      <div class="mb-4">{{ $t('generate.device-group') }}</div>
-      <n-transfer
-        v-model:value="valueRef"
-        :options="options"
-        :render-source-list="renderSourceList"
-        source-filterable
-      />
-    </div>
+    <NativeDeviceGroups :id="props.id" :disabled="false" />
   </div>
 </template>
 
