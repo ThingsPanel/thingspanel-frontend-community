@@ -40,7 +40,6 @@ export {
   configMetricsConditionMenu,
   deviceConfigAll,
   deviceConfigMetricsMenu,
-  deviceListAll,
   deviceMetricsConditionMenu,
   deviceMetricsMenu
 } from './automation'
@@ -124,8 +123,10 @@ function toLogRow(run: {
   const total = run.targets?.length ?? 0
   const selected = run.targets?.filter(item => item.selected).length ?? 0
   const steps = run.steps ?? []
-  const done = steps.filter(step => step.status === 'succeeded' || step.status === 'accepted').length
+  const handedOff = steps.filter(step => step.kind === 'notify' && step.status === 'handed_off').length
+  const done = steps.filter(step => step.status === 'succeeded' || step.status === 'accepted').length + handedOff
   const parts = [`${done}/${steps.length} 步完成`]
+  if (handedOff) parts.push(`${handedOff} 条通知已交给通知服务`)
   if (total > 0) parts.push(`${selected}/${total} 台设备`)
   if (run.reason) parts.push(run.reason)
   return {

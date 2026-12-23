@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides as installedTableThemeOverrides } from '@/utils/table-theme'
 /**
  * InstalledBundles - 已安装解决方案包列表页面
  *
@@ -19,7 +20,10 @@ import MarketBrowse from './MarketBrowse.vue'
 
 // ========== Router ==========
 
+const props = defineProps<{ recordsOnly?: boolean }>()
 const router = useRouter()
+const failed = ref(false)
+let requestId = 0
 
 // ========== State ==========
 
@@ -38,22 +42,6 @@ const pagination = reactive({
   pageSize: 10
 })
 
-const installedTableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
-
 /** 当前激活的标签页 */
 const activeTab = ref<'installed' | 'browse'>('installed')
 
@@ -68,6 +56,7 @@ const columns = computed(() => [
       tooltip: true
     },
     render: (row: InstalledBundle) => {
+      if (props.recordsOnly) return row.bundleKey
       return h(
         NButton,
         {
@@ -217,6 +206,13 @@ const columns = computed(() => [
   }
 ])
 
+// The installation directory does not include device bindings or resource counts.
+const visibleColumns = computed(() =>
+  props.recordsOnly
+    ? columns.value.filter(column => ['bundleName', 'version', 'status', 'installedAt'].includes(column.key))
+    : columns.value
+)
+
 // ========== Watch ==========
 
 watch(activeTab, tab => {
@@ -231,7 +227,9 @@ watch(activeTab, tab => {
  * 获取已安装列表
  */
 async function fetchInstalledList() {
+  const id = ++requestId
   loading.value = true
+  failed.value = false
 
   try {
     const result = await getInstalledBundles({
@@ -239,14 +237,17 @@ async function fetchInstalledList() {
       page_size: pagination.pageSize
     })
 
-    if (result.data) {
-      installedList.value = result.data.list || []
-      total.value = result.data.total || 0
+    if (id !== requestId) return
+    if (result.error || !result.data) {
+      failed.value = true
+      return
     }
-  } catch (err) {
-    console.error('Failed to fetch installed list:', err)
+    installedList.value = result.data.list
+    total.value = result.data.total
+  } catch {
+    if (id === requestId) failed.value = true
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
 }
 
@@ -323,7 +324,7 @@ onMounted(() => {
   <div class="installed-bundles">
     <div class="page-content">
       <!-- 标签页 -->
-      <div class="tabs-header">
+      <div v-if="!recordsOnly" class="tabs-header">
         <div :class="['tab-item', { active: activeTab === 'installed' }]" @click="activeTab = 'installed'">
           <CloudDownloadOutline />
           <span>{{ $t('market.nav.installed') }}</span>
@@ -339,7 +340,7 @@ onMounted(() => {
       <div v-if="activeTab === 'installed'" class="tab-content">
         <div class="list-header">
           <div class="header-left">
-            <span class="total-count">
+            <span v-if="!recordsOnly && !failed" class="total-count">
               {{ $t('market.install.totalInstalled', { count: total }) }}
             </span>
           </div>
@@ -350,7 +351,7 @@ onMounted(() => {
               </template>
               {{ $t('common.refresh') }}
             </NButton>
-            <NButton type="primary" @click="goToInstall">
+            <NButton v-if="!recordsOnly" type="primary" @click="goToInstall">
               <template #icon>
                 <NIcon><CloudDownloadOutline /></NIcon>
               </template>
@@ -359,10 +360,11 @@ onMounted(() => {
           </div>
         </div>
 
-        <div v-if="installedList.length === 0 && !loading" class="empty-state">
+        <NEmpty v-if="failed" :description="$t('common.loadFailed')" />
+        <div v-else-if="installedList.length === 0 && !loading" class="empty-state">
           <NEmpty :description="$t('market.install.noInstalled')">
-            <template #extra>
-              <NButton type="primary" @click="goToInstall">
+            <template v-if="!recordsOnly" #extra>
+              <NButton v-if="!recordsOnly" type="primary" @click="goToInstall">
                 <template #icon>
                   <NIcon><CloudDownloadOutline /></NIcon>
                 </template>
@@ -375,12 +377,14 @@ onMounted(() => {
         <NDataTable
           v-else
           class="installed-bundles-table"
-          :columns="columns"
+          remote
+          :columns="visibleColumns"
           :data="installedList"
           :loading="loading"
           size="medium"
           :theme-overrides="installedTableThemeOverrides"
           :pagination="{
+            itemCount: total,
             page: pagination.page,
             pageSize: pagination.pageSize,
             pageSizes: [10, 20, 50],
@@ -393,7 +397,7 @@ onMounted(() => {
           :single-column="false"
           :single-line="true"
           :striped="false"
-          :scroll-x="1160"
+          :scroll-x="recordsOnly ? 620 : 1160"
           @update:page="handlePageChange"
           @update:page-size="handlePageSizeChange"
         >
@@ -434,7 +438,7 @@ onMounted(() => {
   padding: 12px 24px;
   cursor: pointer;
   border-bottom: 2px solid transparent;
-  color: #666;
+  color: var(--tp-secondary);
   transition: all 0.2s ease;
 
   &:hover {
@@ -476,7 +480,7 @@ onMounted(() => {
 
 .total-count {
   font-size: 14px;
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .header-right {
@@ -491,16 +495,16 @@ onMounted(() => {
 }
 
 .installed-bundles-table {
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
+  border: 1px solid var(--tp-edge);
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 
   :deep(.n-data-table-th) {
-    color: var(--text-color);
+    color: var(--tp-heading);
     font-size: 14px;
-    font-weight: 400;
+    font-weight: 500;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-th),
@@ -510,18 +514,18 @@ onMounted(() => {
   }
 
   :deep(.n-data-table-td) {
-    color: var(--text-color);
+    color: var(--tp-body);
     font-size: 14px;
     font-weight: 400;
     line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
+    border-bottom: 1px solid var(--tp-divider) !important;
   }
 
   :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
+    background: var(--tp-tint) !important;
     box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
+      inset 0 1px 0 var(--tp-edge),
+      inset 0 -1px 0 var(--tp-edge) !important;
   }
 
   :deep(.n-data-table-td--last-col),

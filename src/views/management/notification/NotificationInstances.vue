@@ -1,8 +1,18 @@
 <script setup lang="tsx">
+import {
+  notificationEditableConfigSchema,
+  needsNotificationCatalog,
+  dingTalk,
+  weCom,
+  fixedGroup,
+  notificationMetadata,
+  notificationTemplateCodes
+} from '@/service/api/notification-kit'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
-import { NButton, NSpace } from 'naive-ui'
+import { NButton, NSpace, NPopconfirm, NTag } from 'naive-ui'
+import TenantChannelGuide from './TenantChannelGuide.vue'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   getNotificationUiCapabilities,
@@ -51,7 +61,7 @@ const accountTarget = computed(() => (capabilities.value.canManageAccounts ? pro
 const hasTenantContext = computed(() =>
   Boolean(capabilities.value.canManageAccounts ? accountTarget.value : String(auth.userInfo.tenant_id || '').trim())
 )
-const canEditAccounts = computed(() => capabilities.value.canManageAccounts && Boolean(accountTarget.value))
+const canEditAccounts = computed(() => hasTenantContext.value && capabilities.value.canManage)
 const plugins = ref<NotificationPlugin[]>([])
 const instances = ref<NotificationInstance[]>([])
 const loading = ref(false)
@@ -102,7 +112,10 @@ function instanceFieldAriaProps(name: string) {
   const invalid = localFieldErrors.value[name] || validationError ? true : undefined
   return {
     id: instanceFieldId(name),
-    'aria-label': String(schemaFields.value.find(([field]) => field === name)?.[1].title || name),
+    'aria-label':
+      weComField(name) ||
+      dingTalkField(name) ||
+      String(schemaFields.value.find(([field]) => field === name)?.[1].title || name),
     'aria-invalid': invalid,
     'aria-describedby': localFieldErrors.value[name]
       ? instanceErrorId(name)
@@ -151,7 +164,7 @@ const schemaFields = computed(() => {
   })
 })
 const unsupportedSchemaFields = computed(() => {
-  const schema = selectedPlugin.value?.manifest.configSchema
+  const schema = notificationEditableConfigSchema(selectedPlugin.value)
   return schema ? unsupportedNotificationSchemaPaths(schema) : []
 })
 const requiredFields = computed(() => {
@@ -169,6 +182,12 @@ const secretMode = ref<'keep' | 'set' | 'clear'>('keep')
 const secretDraft = reactive<Record<string, string>>({})
 const clearSecretFields = ref<string[]>([])
 const enabledValue = ref(true)
+const channelFilter = ref<NotificationV2.Channel>()
+function filterChannels(channel?: NotificationV2.Channel) {
+  channelFilter.value = channel
+  currentPage.value = 1
+  void loadInstances()
+}
 const currentPage = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
@@ -200,6 +219,8 @@ function clearSecretsAndEditor() {
 }
 
 function clearSessionState() {
+  channelFilter.value = undefined
+  currentPage.value = 1
   saving.value = false
   listFailed.value = false
   loading.value = false
@@ -252,10 +273,14 @@ async function loadInstances() {
       accountTarget.value
         ? notificationV2.listTenantPluginsForPlatform(accountTarget.value)
         : notificationV2.listPlugins(),
-      notificationV2.listInstances({ page: currentPage.value, pageSize: pageSize.value }, accountTarget.value)
+      notificationV2.listInstances(
+        { page: currentPage.value, pageSize: pageSize.value, channel: channelFilter.value },
+        accountTarget.value
+      )
     ])
     if (generation !== viewGeneration.value) return
     plugins.value = pluginResponse.data.items
+    if (needsNotificationCatalog(plugins.value)) void notificationV2.listCatalog().catch(() => undefined)
     instances.value = instanceResponse.data.items
     total.value = instanceResponse.data.total
   } catch (error) {
@@ -289,6 +314,8 @@ function defaultValue(schema: SchemaField): unknown {
 }
 
 function setSchemaDefaults(config: Record<string, unknown>) {
+  if (selectedPlugin.value?.pluginId === weCom.pluginId && editorMode.value === 'create' && !('mock_mode' in config))
+    config.mock_mode = true
   schemaFields.value.forEach(([name, schema]) => {
     if (secretFields.value.includes(name)) return
     if (!(name in config)) config[name] = defaultValue(schema)
@@ -297,8 +324,13 @@ function setSchemaDefaults(config: Record<string, unknown>) {
 }
 
 function pluginLabel(plugin: NotificationPlugin) {
+  if (plugin.pluginId === 'thingspanel.legacywebhook') return 'Webhook'
   if (plugin.pluginId === 'thingspanel.smtp') return tx('邮箱通知', 'Email notifications')
   if (plugin.pluginId === 'thingspanel.unipush') return tx('App 推送', 'App push')
+  if (plugin.pluginId === dingTalk.pluginId) return tx('钉钉群机器人', 'DingTalk group bot')
+  if (plugin.pluginId === weCom.pluginId) return tx('企业微信群机器人', 'WeCom group bot')
+  if (plugin.pluginId === 'thingspanel.aliyunvoice') return tx('阿里云语音', 'Alibaba Cloud Voice')
+  if (plugin.pluginId === 'thingspanel.aliyunsms') return tx('阿里云短信', 'Alibaba Cloud SMS')
   return plugin.manifest.name
 }
 function startChannel(plugin: NotificationPlugin) {
@@ -306,7 +338,32 @@ function startChannel(plugin: NotificationPlugin) {
   selectedPluginId.value = plugin.id
   formName.value = pluginLabel(plugin)
 }
+function dingTalkField(name: string) {
+  if (selectedPlugin.value?.pluginId !== dingTalk.pluginId) return
+  if (name === 'secret') return tx('加签密钥', 'Signing secret')
+  if (name === 'webhook') return tx('群机器人 Webhook 地址', 'Group bot Webhook URL')
+}
+function weComField(name: string) {
+  if (selectedPlugin.value?.pluginId !== weCom.pluginId) return
+  if (name === 'webhook') return tx('Webhook 地址（保密）', 'Webhook URL (keep private)')
+  if (name === 'mock_mode')
+    return tx(
+      '模拟模式（不向群发送；正式使用请新建账号并关闭）',
+      'Simulation (no group delivery; create a new account and turn off for live use)'
+    )
+}
 function fieldLabel(name: string, schema: SchemaField) {
+  if (selectedPlugin.value?.pluginId === 'thingspanel.legacywebhook') {
+    if (name === 'payload_url') return tx('Webhook 地址', 'Webhook URL')
+    if (name === 'secret') return tx('签名密钥', 'Signing secret')
+  }
+  const translatedLabel = notificationMetadata(selectedPlugin.value)?.configFields?.[name]?.label
+  if (translatedLabel)
+    return tx(translatedLabel.zh || translatedLabel.en || name, translatedLabel.en || translatedLabel.zh || name)
+  const wecomLabel = weComField(name)
+  if (wecomLabel) return wecomLabel
+  const label = dingTalkField(name)
+  if (label) return label
   if (selectedPlugin.value?.pluginId === 'thingspanel.smtp') {
     const fields: Record<string, string> = {
       host: tx('邮件服务器', 'Mail server'),
@@ -314,6 +371,33 @@ function fieldLabel(name: string, schema: SchemaField) {
       from_email: tx('发件邮箱', 'Sender email'),
       from_password: tx('邮箱授权码或密码', 'App password or password'),
       ssl: tx('使用隐式 TLS', 'Use implicit TLS')
+    }
+    if (fields[name]) return fields[name]
+  }
+  if (selectedPlugin.value?.pluginId === 'thingspanel.aliyunsms') {
+    const fields: Record<string, string> = {
+      access_key_id: tx('访问密钥 ID', 'AccessKey ID'),
+      access_key_secret: tx('访问密钥 Secret', 'AccessKey Secret'),
+      security_token: tx('临时安全令牌（可选）', 'Security token (optional)'),
+      region: tx('阿里云地域 ID', 'Alibaba Cloud region ID'),
+      sign_name: tx('短信签名', 'SMS sign name'),
+      template_allowlist: tx('允许使用的模板代码', 'Approved template codes')
+    }
+    if (fields[name]) return fields[name]
+  }
+  if (selectedPlugin.value?.pluginId === 'thingspanel.aliyunvoice') {
+    const fields: Record<string, string> = {
+      access_key_id: 'AccessKey ID',
+      access_key_secret: 'AccessKey Secret',
+      security_token: tx('临时安全令牌（可选）', 'Security token (optional)'),
+      region: tx('地域（默认 cn-hangzhou）', 'Region (default cn-hangzhou)'),
+      tts_code: tx('语音模板代码', 'TTS template code'),
+      message_param: tx('语音模板参数', 'Template parameters'),
+      mode: tx(
+        '线路模式（public 公共 / dedicated 专属 / simulate 模拟不外呼）',
+        'Mode (public / dedicated / simulate without calling)'
+      ),
+      called_show_number: tx('主叫号码（专属模式必填）', 'Caller number (required in dedicated mode)')
     }
     if (fields[name]) return fields[name]
   }
@@ -333,6 +417,15 @@ const visibleSchemaFields = computed(() =>
   smtpPreset.value !== 'custom'
     ? schemaFields.value.filter(([name]) => !['host', 'port', 'ssl'].includes(name))
     : schemaFields.value
+        .filter(([name]) => {
+          const condition = notificationMetadata(selectedPlugin.value)?.configFields?.[name]?.showWhen
+          return !condition || configValues.value[condition.field] === condition.equals
+        })
+        .sort(
+          ([a], [b]) =>
+            (notificationMetadata(selectedPlugin.value)?.configFields?.[a]?.order ?? 0) -
+            (notificationMetadata(selectedPlugin.value)?.configFields?.[b]?.order ?? 0)
+        )
 )
 function openCreate() {
   if (!canEditAccounts.value) return
@@ -411,6 +504,10 @@ function mergeConfig(includeSecrets: boolean) {
       if (secretDraft[name]) result[name] = secretDraft[name]
     })
   }
+  if (selectedPlugin.value?.pluginId === weCom.pluginId) {
+    if (result.mock_mode === true) delete result.webhook
+    else delete result.mock_mode
+  }
   return result
 }
 
@@ -418,6 +515,13 @@ function changedConfigPatch() {
   const patch: Record<string, unknown> = {}
   Object.entries(configValues.value).forEach(([name, value]) => {
     if (secretFields.value.includes(name)) return
+    if (
+      selectedPlugin.value?.pluginId === weCom.pluginId &&
+      name === 'mock_mode' &&
+      originalConfig.value[name] === undefined &&
+      value === false
+    )
+      return
     if (JSON.stringify(value) !== JSON.stringify(originalConfig.value[name])) patch[name] = value
   })
   return omitReadOnlyNotificationIdentityFields(patch, identityFields.value, editorMode.value === 'edit')
@@ -435,7 +539,22 @@ function secretOperation(): NotificationV2.SecretPatch | undefined {
   return clear.length ? { clear } : undefined
 }
 
+const needsProviderIdentity = computed(
+  () =>
+    selectedPlugin.value &&
+    ![
+      'thingspanel.smtp',
+      'thingspanel.unipush',
+      'thingspanel.legacywebhook',
+      'thingspanel.aliyunsms',
+      'thingspanel.aliyunvoice',
+      dingTalk.pluginId,
+      weCom.pluginId
+    ].includes(selectedPlugin.value.pluginId)
+)
+
 function parseProviderIdentity() {
+  if (!needsProviderIdentity.value) return {}
   try {
     const value = JSON.parse(providerIdentityText.value)
     if (
@@ -465,7 +584,7 @@ function localValidation() {
       }
     })
   )
-  if (!selectedPlugin.value) errors.pluginRegistrationId = tx('请选择已授权的插件。', 'Choose an authorized plugin.')
+  if (!selectedPlugin.value) errors.pluginRegistrationId = tx('请选择可用的通知方式。', 'Choose an authorized plugin.')
   if (unsupportedSchemaFields.value.length && !legacyIdentityConfigFrozen.value)
     errors.schema = tx(
       `插件清单包含暂不支持的配置字段：${unsupportedSchemaFields.value.join(', ')}`,
@@ -593,7 +712,11 @@ async function saveInstance() {
     pendingInstanceSave.value = null
     clearSecretsAndEditor()
     modal.value = false
-    successText.value = tx('渠道已保存。', 'Channel saved.')
+    successText.value =
+      pending.kind === 'create'
+        ? tx('渠道已创建，请点击「启用」后发送测试。', 'Channel created. Enable it to send a test.')
+        : tx('渠道已保存。', 'Channel saved.')
+    saving.value = false
     await loadInstances()
   } catch (error) {
     if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
@@ -663,6 +786,17 @@ function updateEnum(name: string, schema: SchemaField, selected: string | null) 
   configValues.value[name] = schema.enum?.find(value => String(value) === selected)
 }
 
+const testPlugin = computed(() => plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
+const isSimulation = computed(() => {
+  const declaration = notificationMetadata(testPlugin.value)?.simulation
+  return !!declaration && selectedInstance.value?.config?.[declaration.configField] === declaration.equals
+})
+const testSmsCodes = computed(() => {
+  return notificationTemplateCodes(testPlugin.value, selectedInstance.value?.config)
+})
+const fixedTestTarget = computed(() =>
+  fixedGroup(plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
+)
 function openTest(row: NotificationInstance) {
   if (!hasTenantContext.value || capabilities.value.canManageAccounts || !capabilities.value.canSendTest) return
   if (pendingTest.value) {
@@ -674,11 +808,11 @@ function openTest(row: NotificationInstance) {
     return
   }
   selectedInstance.value = row
-  testRecipient.value = ''
-  testContentMode.value = 'text'
+  testRecipient.value = fixedTestTarget.value?.address ?? ''
+  testContentMode.value = testSmsCodes.value ? 'template' : 'text'
   testTitle.value = ''
   testText.value = ''
-  testTemplateId.value = ''
+  testTemplateId.value = testSmsCodes.value?.length === 1 ? testSmsCodes.value[0] : ''
   testLocale.value = ''
   testParamsText.value = '{}'
   testStateText.value = ''
@@ -690,7 +824,7 @@ function makeTestBody(): NotificationV2.TestSendRequest {
   const instance = selectedInstance.value
   if (!instance || !testRecipient.value.trim()) throw new Error(tx('请填写接收目标。', 'Enter a recipient.'))
   const recipient: NotificationV2.Recipient = {
-    kind: defaultRecipientKind(instance.channel),
+    kind: fixedTestTarget.value?.kind || defaultRecipientKind(instance.channel),
     address: testRecipient.value.trim()
   }
   let content: NotificationV2.Content
@@ -699,6 +833,8 @@ function makeTestBody(): NotificationV2.TestSendRequest {
     content = { kind: 'text', title: testTitle.value || undefined, text: testText.value }
   } else {
     if (!testTemplateId.value.trim()) throw new Error(tx('请填写模板 ID。', 'Enter a template ID.'))
+    if (testSmsCodes.value && !testSmsCodes.value.includes(testTemplateId.value.trim()))
+      throw new Error(tx('请选择此渠道允许的模板代码。', 'Select an approved template code.'))
     let params: Record<string, unknown>
     try {
       params = JSON.parse(testParamsText.value)
@@ -751,6 +887,13 @@ async function refreshTestStatus() {
   try {
     const response = await notificationV2.getNotification(acceptedNotificationId.value)
     const delivery = response.data.deliveries[0]
+    if (delivery?.simulated) {
+      testStateText.value = tx(
+        '模拟结果：未实际外发，不代表真实送达。',
+        'Simulation: no external delivery. This does not indicate real delivery.'
+      )
+      return
+    }
     if (!delivery) {
       testStateText.value = tx('已接收，正在处理。', 'Accepted and processing.')
       return
@@ -786,16 +929,80 @@ async function refreshTestStatus() {
   }
 }
 
+const disabling = ref(false)
+function pluginDisplay(row: NotificationInstance) {
+  const plugin = plugins.value.find(item => item.id === row.pluginRegistrationId)
+  return plugin ? pluginLabel(plugin) : tx('插件不可用', 'Plugin unavailable')
+}
+function unavailable(row: NotificationInstance) {
+  return !plugins.value.some(item => item.id === row.pluginRegistrationId && item.enabled)
+}
+async function toggleAccount(row: NotificationInstance) {
+  const tenant = accountTarget.value
+  if (!canEditAccounts.value || (unavailable(row) && !row.enabled) || disabling.value) return
+  if (
+    row.enabled &&
+    !window.confirm(
+      tx(
+        '停用渠道账号“' + row.name + '”？停用后将无法发送通知。',
+        'Disable channel account “' + row.name + '”? It will stop sending notifications.'
+      )
+    )
+  )
+    return
+  const generation = viewGeneration.value
+  disabling.value = true
+  errorText.value = successText.value = ''
+  try {
+    await notificationV2.updateInstance(
+      row.id,
+      { expectedVersion: row.version, enabled: !row.enabled },
+      notificationV2.createIdempotencyKey(),
+      tenant
+    )
+    if (generation !== viewGeneration.value) return
+    successText.value = row.enabled
+      ? tx('渠道账号已停用。', 'Channel account disabled.')
+      : tx('渠道已启用。', 'Channel enabled.')
+    await loadInstances()
+  } catch (error) {
+    if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
+      errorText.value = tx('未能确认操作结果，请刷新后检查渠道状态。', 'Refresh the list to check the channel status.')
+  } finally {
+    disabling.value = false
+  }
+}
+async function archiveAccount(row: NotificationInstance) {
+  if (!canEditAccounts.value || capabilities.value.canManageAccounts || row.enabled || disabling.value) return
+  const generation = viewGeneration.value
+  disabling.value = true
+  errorText.value = successText.value = ''
+  try {
+    await notificationV2.archiveInstance(row.id, row.version)
+    if (generation !== viewGeneration.value) return
+    successText.value = tx('渠道已删除，历史记录已保留。', 'Channel removed. Delivery history was retained.')
+    await loadInstances()
+  } catch (error) {
+    if (generation === viewGeneration.value)
+      errorText.value =
+        error instanceof NotificationClientError && error.httpStatus === 409
+          ? tx(
+              '渠道仍被引用、有待处理的投递或状态已变化。请刷新并检查关联方案。',
+              'Check policy references, pending deliveries and channel status.'
+            )
+          : tx('删除失败，请刷新后重试。', 'Could not remove channel. Refresh and retry.')
+  } finally {
+    if (generation === viewGeneration.value) disabling.value = false
+  }
+}
 const columns: DataTableColumns<NotificationInstance> = [
-  { title: tx('实例名称', 'Instance'), key: 'name', minWidth: 150 },
+  { title: tx('渠道名称', 'Instance'), key: 'name', minWidth: 150 },
   {
     title: tx('插件', 'Plugin'),
     key: 'plugin',
     minWidth: 180,
-    render: row =>
-      plugins.value.find(item => item.id === row.pluginRegistrationId)?.manifest.name || row.pluginRegistrationId
+    render: row => pluginDisplay(row)
   },
-  { title: tx('渠道', 'Channel'), key: 'channel', width: 100 },
   {
     title: tx('渠道状态', 'Channel status'),
     key: 'enabled',
@@ -803,7 +1010,11 @@ const columns: DataTableColumns<NotificationInstance> = [
     render: row => {
       const plugin = plugins.value.find(item => item.id === row.pluginRegistrationId)
       if (!plugin || !plugin.enabled) return tx('插件不可用', 'Plugin unavailable')
-      return row.enabled ? tx('已启用', 'Enabled') : tx('已停用', 'Disabled')
+      return (
+        <NTag size="small" bordered={false} type={row.enabled ? 'success' : 'default'}>
+          {row.enabled ? tx('已启用', 'Enabled') : tx('已停用', 'Disabled')}
+        </NTag>
+      )
     }
   },
   {
@@ -815,19 +1026,23 @@ const columns: DataTableColumns<NotificationInstance> = [
         ? tx('支持', 'Supported')
         : tx('不支持', 'Unsupported')
   },
-  { title: tx('配置版本', 'Config version'), key: 'configVersion', width: 110 },
   {
     title: tx('操作', 'Actions'),
     key: 'actions',
     minWidth: 240,
     render: row => (
       <NSpace>
-        {canEditAccounts.value && (
+        {canEditAccounts.value && (row.enabled || !unavailable(row)) && (
+          <NButton size="small" disabled={disabling.value} onClick={() => toggleAccount(row)}>
+            {row.enabled ? tx('停用账号', 'Disable account') : tx('启用', 'Enable')}
+          </NButton>
+        )}
+        {canEditAccounts.value && !unavailable(row) && (
           <NButton size="small" onClick={() => openEdit(row)}>
             {tx('配置', 'Configure')}
           </NButton>
         )}
-        {!capabilities.value.canManageAccounts && (
+        {!capabilities.value.canManageAccounts && capabilities.value.canSendTest && (
           <NButton
             size="small"
             disabled={
@@ -840,6 +1055,18 @@ const columns: DataTableColumns<NotificationInstance> = [
           >
             {tx('发送测试', 'Send test')}
           </NButton>
+        )}
+        {canEditAccounts.value && !capabilities.value.canManageAccounts && !row.enabled && (
+          <NPopconfirm onPositiveClick={() => archiveAccount(row)}>
+            {{
+              trigger: () => (
+                <NButton size="small" type="error" text disabled={disabling.value}>
+                  {tx('删除', 'Remove')}
+                </NButton>
+              ),
+              default: () => tx('删除此渠道？历史发送记录将保留。', 'Remove this channel and retain delivery history?')
+            }}
+          </NPopconfirm>
         )}
       </NSpace>
     )
@@ -863,7 +1090,7 @@ onMounted(loadInstances)
     </NAlert>
     <div v-else>
       <div class="mb-12px flex flex-wrap items-center justify-between gap-12px">
-        <div>
+        <div class="tp-title text-18px font-600">
           {{
             tx(
               canEditAccounts ? '通知渠道' : '可用通知渠道',
@@ -872,7 +1099,7 @@ onMounted(loadInstances)
           }}
         </div>
         <NSpace>
-          <template v-if="canEditAccounts && !loading">
+          <template v-if="capabilities.canManageAccounts && canEditAccounts && !loading">
             <NButton
               v-for="plugin in plugins.filter(p => p.enabled && !instances.some(i => i.pluginRegistrationId === p.id))"
               :key="plugin.id"
@@ -894,13 +1121,36 @@ onMounted(loadInstances)
       </div>
       <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
       <NAlert v-if="successText" type="success" class="mb-12px">{{ successText }}</NAlert>
-      <NAlert v-if="!loading && !errorText && !plugins.some(plugin => plugin.enabled)" type="warning" class="mb-12px">
+      <NAlert
+        v-if="
+          capabilities.canManageAccounts &&
+          canEditAccounts &&
+          !loading &&
+          !errorText &&
+          !plugins.some(plugin => plugin.enabled)
+        "
+        type="warning"
+        class="mb-12px"
+      >
         {{
-          tx('暂无可用插件，请联系平台管理员授权。', 'No plugins available. Ask a platform administrator for access.')
+          tx(
+            '暂无可用的通知方式，请联系平台管理员检查插件状态。',
+            'No channels available. Ask the platform administrator to check the plugins.'
+          )
         }}
       </NAlert>
+      <TenantChannelGuide
+        v-if="!capabilities.canManageAccounts && !listFailed"
+        :editable="canEditAccounts"
+        :channel="channelFilter"
+        :plugins="plugins"
+        :total="total"
+        :loading="loading"
+        @select="filterChannels"
+      />
       <NDataTable
         v-if="!listFailed"
+        remote
         :columns="columns"
         :data="instances"
         :loading="loading"
@@ -927,7 +1177,8 @@ onMounted(loadInstances)
   <NModal
     v-model:show="modal"
     preset="card"
-    class="w-760px max-w-95vw"
+    style="width: min(600px, calc(100vw - 24px))"
+    :content-style="{ maxHeight: 'calc(100dvh - 125px)', overflowY: 'auto' }"
     :mask-closable="!pendingInstanceSave"
     :close-on-esc="!pendingInstanceSave"
     :closable="!pendingInstanceSave"
@@ -967,14 +1218,14 @@ onMounted(loadInstances)
           {{ localFieldErrors.name || validationErrorForField('name')?.reason }}
         </div>
       </NFormItem>
-      <NFormItem v-if="editorMode === 'create'" :label="tx('通知插件', 'Notification plugin')">
+      <NFormItem v-if="editorMode === 'create'" :label="tx('通知方式', 'Notification plugin')">
         <NSelect
           v-model:value="selectedPluginId"
           :disabled="instanceSaveReadOnly"
-          :aria-label="tx('通知插件', 'Notification plugin')"
+          :aria-label="tx('通知方式', 'Notification plugin')"
           :input-props="{
             ...instanceFieldAriaProps('pluginRegistrationId'),
-            'aria-label': tx('通知插件', 'Notification plugin')
+            'aria-label': tx('通知方式', 'Notification plugin')
           }"
           :aria-invalid="
             localFieldErrors.pluginRegistrationId || validationErrorForField('pluginRegistrationId')
@@ -991,9 +1242,12 @@ onMounted(loadInstances)
           :options="
             plugins
               .filter(plugin => plugin.enabled)
-              .map(plugin => ({ label: `${plugin.manifest.name} · ${plugin.pluginVersion}`, value: plugin.id }))
+              .map(plugin => ({
+                label: pluginLabel(plugin),
+                value: plugin.id
+              }))
           "
-          :placeholder="tx('选择已授权插件', 'Choose an authorized plugin')"
+          :placeholder="tx('选择通知方式', 'Choose an authorized plugin')"
           filterable
         />
         <div
@@ -1023,7 +1277,18 @@ onMounted(loadInstances)
         />
       </NFormItem>
       <template v-if="selectedPlugin">
-        <NDivider>{{ tx('插件配置', 'Plugin configuration') }}</NDivider>
+        <NDivider style="margin: 0 0 16px" />
+        <p
+          v-if="selectedPlugin.pluginId === 'thingspanel.legacywebhook' && editorMode === 'create'"
+          class="tp-secondary mb-16px"
+        >
+          {{
+            tx(
+              '将通知发送到以下 HTTPS 地址。请与接收系统约定同一签名密钥。',
+              'Send to this HTTPS endpoint using the signing secret shared with the receiver.'
+            )
+          }}
+        </p>
         <NAlert v-if="legacyIdentityConfigFrozen" type="warning" class="mb-12px">
           {{
             tx(
@@ -1035,8 +1300,8 @@ onMounted(loadInstances)
         <NAlert v-else-if="editorMode === 'edit' && identityFields?.length" type="warning" class="mb-12px">
           {{
             tx(
-              `账号字段不可修改：${identityFields.join(', ')}。更换账号请新建渠道。`,
-              `Account fields are read-only: ${identityFields.join(', ')}. Create a new channel to use another account.`
+              '更换发送账号或目标地址请新建渠道，以免影响已有通知。',
+              'To change the account or destination, create another channel.'
             )
           }}
         </NAlert>
@@ -1067,7 +1332,17 @@ onMounted(loadInstances)
           v-for="[name, schema] in visibleSchemaFields"
           :key="name"
           :label="fieldLabel(name, schema)"
+          :required="requiredFields.includes(name) && editorMode === 'create'"
+          :content-style="{ flexDirection: 'column', alignItems: 'stretch' }"
           :path="name"
+          :feedback="
+            notificationMetadata(selectedPlugin)?.configFields?.[name]?.description
+              ? tx(
+                  notificationMetadata(selectedPlugin)?.configFields?.[name]?.description?.zh || '',
+                  notificationMetadata(selectedPlugin)?.configFields?.[name]?.description?.en || ''
+                )
+              : undefined
+          "
         >
           <NInput
             v-if="secretFields.includes(name)"
@@ -1080,7 +1355,11 @@ onMounted(loadInstances)
             :placeholder="
               editorMode === 'edit' && selectedInstance?.secretState[name]
                 ? tx('已配置；留空保持原值', 'Configured; leave blank to keep')
-                : tx('请输入凭据', 'Enter credential')
+                : name === 'payload_url'
+                  ? 'https://example.com/webhook'
+                  : name === 'secret'
+                    ? tx('请输入签名密钥', 'Enter signing secret')
+                    : tx('请输入凭据', 'Enter credential')
             "
             @update:value="secretMode = 'set'"
           />
@@ -1148,7 +1427,6 @@ onMounted(loadInstances)
               }
             "
           />
-          <div v-if="requiredFields.includes(name)" class="mt-4px text-xs opacity-65">{{ tx('必填', 'Required') }}</div>
           <div
             v-if="localFieldErrors[name] || validationErrorForField(name)"
             :id="
@@ -1186,17 +1464,14 @@ onMounted(loadInstances)
                 :value="name"
                 :disabled="instanceSaveReadOnly || !selectedInstance?.secretState[name]"
               >
-                {{ name }}{{ selectedInstance?.secretState[name] ? '' : tx('（未配置）', ' (not configured)') }}
+                {{ dingTalkField(name) || name
+                }}{{ selectedInstance?.secretState[name] ? '' : tx('（未配置）', ' (not configured)') }}
               </NCheckbox>
             </NSpace>
           </NCheckboxGroup>
         </NFormItem>
         <NFormItem
-          v-if="
-            editorMode === 'create' &&
-            selectedPlugin &&
-            !['thingspanel.smtp', 'thingspanel.unipush'].includes(selectedPlugin.pluginId)
-          "
+          v-if="editorMode === 'create' && needsProviderIdentity"
           :label="tx('服务账号标识（JSON）', 'Provider account identity (JSON)')"
         >
           <NInput
@@ -1260,22 +1535,30 @@ onMounted(loadInstances)
     :title="tx('发送测试通知', 'Send test notification')"
   >
     <NAlert type="warning" class="mb-12px">
-      {{ tx('将向接收人发送真实通知，可能产生费用。', 'Sends a real notification and may incur charges.') }}
+      {{
+        isSimulation
+          ? tx(
+              '模拟测试：不会实际外发，不代表真实送达。',
+              'Simulation: no external delivery; does not indicate real delivery.'
+            )
+          : tx('将向接收人发送真实通知，可能产生费用。', 'Sends a real notification and may incur charges.')
+      }}
     </NAlert>
     <div v-if="selectedInstance" class="mb-12px">{{ selectedInstance.name }}</div>
     <NForm label-placement="top">
       <NFormItem :label="tx('接收目标', 'Recipient')">
-        <NInput v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
+        <span v-if="fixedTestTarget">{{ tx('所选账号绑定的群', 'Account-bound group') }}</span>
+        <NInput v-else v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
       </NFormItem>
-      <NFormItem :label="tx('内容模式', 'Content mode')">
+      <NFormItem v-if="!testSmsCodes" :label="tx('内容模式', 'Content mode')">
         <NSelect
           v-model:value="testContentMode"
-          :options="(selectedPlugin?.manifest.contentModes || ['text']).map(mode => ({ label: mode, value: mode }))"
+          :options="(testPlugin?.manifest.contentModes || ['text']).map(mode => ({ label: mode, value: mode }))"
           :input-props="{ id: 'notification-instance-test-content-mode', 'aria-label': tx('内容模式', 'Content mode') }"
           filterable
         />
       </NFormItem>
-      <NFormItem :label="tx('标题（可选）', 'Title (optional)')">
+      <NFormItem v-if="!testSmsCodes" :label="tx('标题（可选）', 'Title (optional)')">
         <NInput v-model:value="testTitle" :input-props="{ 'aria-label': tx('标题（可选）', 'Title (optional)') }" />
       </NFormItem>
       <NFormItem v-if="testContentMode === 'text'" :label="tx('测试文本', 'Test text')">
@@ -1283,9 +1566,15 @@ onMounted(loadInstances)
       </NFormItem>
       <template v-else>
         <NFormItem :label="tx('模板 ID', 'Template ID')">
-          <NInput v-model:value="testTemplateId" :input-props="{ 'aria-label': tx('模板 ID', 'Template ID') }" />
+          <NSelect
+            v-if="testSmsCodes"
+            v-model:value="testTemplateId"
+            filterable
+            :options="testSmsCodes.map(code => ({ label: code, value: code }))"
+          />
+          <NInput v-else v-model:value="testTemplateId" :input-props="{ 'aria-label': tx('模板 ID', 'Template ID') }" />
         </NFormItem>
-        <NFormItem :label="tx('语言', 'Locale')">
+        <NFormItem v-if="!testSmsCodes" :label="tx('语言', 'Locale')">
           <NInput v-model:value="testLocale" :input-props="{ 'aria-label': tx('语言', 'Locale') }" />
         </NFormItem>
         <NFormItem :label="tx('模板参数 JSON', 'Template params JSON')">

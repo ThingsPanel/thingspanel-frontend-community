@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, onMounted, ref } from 'vue'
 import type { Ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -30,23 +31,6 @@ const log_page = ref(1)
 const page_size = ref(10)
 const selectChild = ref<string[]>([])
 const sOptions = ref<any[]>([])
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const pagination = computed(() => ({
   page: log_page.value,

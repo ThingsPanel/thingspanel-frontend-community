@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { useI18n } from 'vue-i18n'
-import { isBuiltinNativeMqttConfiguration, nativeMqttPolicyIssue } from '@/service/api/template-settings-state'
 import { computed, h, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   NAlert,
   NButton,
   NCard,
-  NCheckbox,
+  NCollapse,
+  NCollapseItem,
   NDataTable,
   NDynamicTags,
   NEmpty,
@@ -15,17 +14,18 @@ import {
   NFormItem,
   NInput,
   NInputNumber,
+  NSelect,
   NModal,
   NPagination,
   NPopconfirm,
   NRadio,
   NRadioGroup,
-  NSelect,
   NSpace,
   NSpin,
   NTag,
   useMessage,
   type DataTableColumns,
+  type DataTableInst,
   type FormInst,
   type FormRules
 } from 'naive-ui'
@@ -39,18 +39,18 @@ import { TemplateNativeError, templateNative } from '@/service/api/template-nati
 import { useAuthStore } from '@/store/modules/auth'
 import { canManageDeviceGroups } from '@/service/api/device-group-editor-state'
 import type {
+  ConnectionProviderPage,
   CreateDeviceAccessTemplate,
   DeviceAccessTemplate,
   UpdateDeviceAccessTemplate
 } from '@/service/api/template-native'
 
+import ModbusCommands from './ModbusCommands.vue'
+import { command, commandError, type Command } from './modbus-commands'
+import { protocolName, protocolOptions } from './protocol-options'
+
 type TemplateConfiguration = DeviceAccessTemplate['configuration']
 type DeviceKind = TemplateConfiguration['deviceKind']
-type CredentialKind = TemplateConfiguration['access']['credentialPolicy']['kind']
-type OnlineMode = TemplateConfiguration['access']['onlinePolicy']['mode']
-type ConnectionDirection = TemplateConfiguration['access']['connectionDirection']
-
-const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
@@ -70,6 +70,7 @@ const original = ref<DeviceAccessTemplate | null>(null)
 const configurationBase = ref<TemplateConfiguration | null>(null)
 const protocolEditable = ref(true)
 const modelLabel = ref('')
+const optionalExpandedNames = ref<string[]>([])
 
 const form = reactive({
   name: '',
@@ -80,6 +81,107 @@ const form = reactive({
   tags: [] as string[],
   deviceKind: 'standalone' as DeviceKind
 })
+const providers = ref<ConnectionProviderPage['items']>([])
+const catalogLoading = ref(false)
+const catalogFailed = ref(false)
+const protocolKey = ref('mqtt')
+const parameters = ref<Record<string, string | number | null>>({})
+const commands = ref<Command[]>([])
+const retiredProviders = new Set((import.meta.env.VITE_RETIRED_PROVIDER_IDS ?? '').split(','))
+const options = computed(() =>
+  protocolOptions(providers.value, form.deviceKind).filter(
+    option => isEdit.value || !retiredProviders.has(option.provider.id)
+  )
+)
+const selected = computed(() => options.value.find(option => option.value === protocolKey.value))
+const protocolChoices = computed(() => [
+  { label: 'MQTT', value: 'mqtt' },
+  ...options.value.map(option => ({
+    value: option.value,
+    label: options.value.some(other => other !== option && other.label === option.label)
+      ? option.provider.name + ' · ' + option.provider.version
+      : option.label
+  }))
+])
+function chooseProtocol(value: string) {
+  protocolKey.value = value
+  commands.value = selected.value?.commands ? [command()] : []
+  parameters.value = Object.fromEntries((selected.value?.fields ?? []).map(field => [field.key, field.initial ?? null]))
+}
+watch(
+  () => form.deviceKind,
+  () => {
+    if (!isEdit.value && protocolKey.value !== 'mqtt' && !selected.value) chooseProtocol('mqtt')
+  },
+  { flush: 'sync' }
+)
+
+async function loadProviders() {
+  const epoch = routeEpoch
+  catalogLoading.value = true
+  catalogFailed.value = false
+  try {
+    const items: ConnectionProviderPage['items'] = []
+    for (let page = 1; ; page++) {
+      const data = await templateNative.listConnectionProviders({ page, pageSize: 100 })
+      if (epoch !== routeEpoch) return
+      items.push(...data.items)
+      if (!data.items.length || items.length >= data.total) break
+    }
+    const managed = new Set<string>((import.meta.env.VITE_MANAGED_MODBUS_IDS ?? '').split(',').filter(Boolean))
+    let available = true
+    let installedVersion = ''
+    if (!isEdit.value && managed.size) {
+      try {
+        const response = await fetch('/installed-protocols/modbus.json', {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(5000)
+        })
+        const state = await response.json()
+        installedVersion = typeof state.version === 'string' ? state.version : '1.0.1'
+        available = response.ok && state.enabled === true && Math.abs(Date.now() / 1000 - state.checkedAt) < 60
+      } catch {
+        available = false
+        catalogFailed.value = true
+      }
+    }
+    if (epoch !== routeEpoch) return
+    providers.value = items.filter(
+      item => isEdit.value || !managed.has(item.id) || (available && item.version === installedVersion)
+    )
+    if (isEdit.value) syncExistingProtocol()
+  } catch {
+    if (epoch === routeEpoch) catalogFailed.value = true
+  } finally {
+    if (epoch === routeEpoch) catalogLoading.value = false
+  }
+}
+function syncExistingProtocol() {
+  const access = configurationBase.value?.access
+  if (!access || access.mode !== 'protocol_connector' || access.serviceInstanceId !== null) return
+  const match = options.value.find(
+    o =>
+      o.provider.id === access.providerId &&
+      o.provider.version === access.providerVersion &&
+      o.provider.schemaDigest === access.schemaDigest &&
+      o.protocol === access.protocol
+  )
+  if (
+    !match ||
+    Object.keys(access.parameters).some(
+      key => !(match.commands && key === 'CommandRawList') && !match.fields.some(f => f.key === key)
+    )
+  )
+    return
+  if (match.commands && !Array.isArray(access.parameters.CommandRawList)) return
+  commands.value = match.commands ? JSON.parse(JSON.stringify(access.parameters.CommandRawList)) : []
+  protocolKey.value = match.value
+  parameters.value = Object.fromEntries(
+    Object.entries(access.parameters).filter(([key]) => key !== 'CommandRawList')
+  ) as Record<string, string | number>
+  protocolEditable.value = true
+}
+
 const selectedModelID = ref('')
 const selectedRevision = ref<number | null>(null)
 
@@ -93,28 +195,11 @@ function clearModelSelection() {
   selectedRevision.value = null
   modelLabel.value = ''
 }
-const credentialKind = ref<CredentialKind>('none')
-const autoRegister = ref(false)
-const connectionDirection = ref<ConnectionDirection>('device_to_platform')
-const onlineMode = ref<OnlineMode>('transport')
-const timeoutSeconds = ref<number | null>(60)
-
-const builtinMqtt = computed(() =>
-  isBuiltinNativeMqttConfiguration({
-    deviceKind: form.deviceKind,
-    access: configurationBase.value?.access ?? { mode: 'direct', protocol: 'mqtt' }
-  })
-)
-const capabilityIssue = computed(() =>
-  nativeMqttPolicyIssue(
-    { onlineMode: onlineMode.value, onlineTimeoutSeconds: timeoutSeconds.value ?? 0 },
-    builtinMqtt.value
-  )
-)
-function changeOnlineMode(mode: OnlineMode) {
-  onlineMode.value = mode
-  if (builtinMqtt.value && mode === 'transport') timeoutSeconds.value = 60
-}
+const pickerModalProps = {
+  preset: 'card',
+  style: { width: 'min(720px, calc(100vw - 32px))', maxHeight: '80vh' },
+  contentStyle: { display: 'flex', flexDirection: 'column', overflow: 'auto', overscrollBehavior: 'contain' }
+} as const
 const modelPickerVisible = ref(false)
 const versionPickerVisible = ref(false)
 const modelLoading = ref(false)
@@ -124,6 +209,7 @@ const modelPage = ref(1)
 const modelPageSize = 20
 const modelTotal = ref(0)
 const modelRows = ref<ModelSummary[]>([])
+const modelTable = ref<DataTableInst>()
 const activePickerModel = ref<ModelSummary | null>(null)
 const versionPage = ref(1)
 const versionPageSize = 20
@@ -149,21 +235,6 @@ let writeSequence = 0
 let pendingCreate: { fingerprint: string; key: string } | null = null
 let pendingUpdate: { fingerprint: string; key: string } | null = null
 
-const credentialOptions = [
-  { label: '无额外凭据', value: 'none' },
-  { label: 'Token', value: 'token' },
-  { label: '用户名和密码', value: 'username_password' },
-  { label: 'X.509 证书', value: 'x509' }
-]
-const onlineModeOptions = [
-  { label: '传输状态', value: 'transport' },
-  { label: '心跳', value: 'heartbeat' },
-  { label: '活动状态', value: 'activity' }
-]
-const directionOptions = [
-  { label: '设备到平台', value: 'device_to_platform' },
-  { label: '平台到设备', value: 'platform_to_device' }
-]
 const modelColumns: DataTableColumns<ModelSummary> = [
   { title: '物模型名称', key: 'name', ellipsis: { tooltip: true } },
   {
@@ -179,6 +250,7 @@ const modelColumns: DataTableColumns<ModelSummary> = [
     title: '操作',
     key: 'action',
     width: 110,
+    fixed: 'right',
     render: row =>
       h(
         NButton,
@@ -216,8 +288,8 @@ function defaultConfiguration(): TemplateConfiguration {
       providerId: null,
       parameters: {},
       credentialPolicy: { kind: 'none', autoRegister: false },
-      onlinePolicy: { mode: onlineMode.value, timeoutSeconds: timeoutSeconds.value ?? 60 },
-      connectionDirection: connectionDirection.value,
+      onlinePolicy: { mode: 'transport', timeoutSeconds: 60 },
+      connectionDirection: 'device_to_platform',
       serviceInstanceId: null
     },
     topicMappings: [],
@@ -238,25 +310,43 @@ function isEditableMqtt(configuration: TemplateConfiguration): boolean {
 function buildConfiguration(): TemplateConfiguration {
   const next = configurationBase.value ? cloneConfiguration(configurationBase.value) : defaultConfiguration()
   next.deviceKind = form.deviceKind
+  const choice = selected.value
+  if (choice) {
+    if (!isEdit.value)
+      Object.assign(next.access, {
+        mode: 'protocol_connector',
+        protocol: choice.protocol,
+        providerId: choice.provider.id,
+        providerVersion: choice.provider.version,
+        schemaDigest: choice.provider.schemaDigest,
+        connectionDirection: choice.direction
+      })
+    next.access.parameters = Object.fromEntries(
+      Object.entries(parameters.value).filter(([, value]) => value !== null && value !== '')
+    )
+    if (choice.commands) {
+      next.access.parameters.CommandRawList = commands.value.map(row => ({ ...row }))
+      if (!isEdit.value && form.deviceKind !== 'gateway') {
+        next.access.onlinePolicy = {
+          mode: 'activity',
+          timeoutSeconds: Math.min(86400, Math.max(60, ...commands.value.map(row => row.Interval * 3)))
+        }
+      }
+    }
+  }
   next.model =
     selectedModelID.value && selectedRevision.value !== null
       ? { modelId: selectedModelID.value, publishedRevision: selectedRevision.value }
       : null
-  next.access.credentialPolicy = {
-    ...next.access.credentialPolicy,
-    kind: builtinMqtt.value ? 'none' : credentialKind.value,
-    autoRegister: !builtinMqtt.value && autoRegister.value
-  }
-  next.access.connectionDirection = connectionDirection.value
-  next.access.onlinePolicy = {
-    ...next.access.onlinePolicy,
-    mode: onlineMode.value,
-    timeoutSeconds: timeoutSeconds.value ?? 60
-  }
   return next
 }
 
 function resetCreateForm() {
+  chooseProtocol('mqtt')
+  providers.value = []
+  catalogFailed.value = false
+  catalogLoading.value = false
+  optionalExpandedNames.value = []
   original.value = null
   configurationBase.value = null
   etag.value = ''
@@ -273,11 +363,6 @@ function resetCreateForm() {
   selectedModelID.value = ''
   selectedRevision.value = null
   modelLabel.value = ''
-  credentialKind.value = 'none'
-  autoRegister.value = false
-  connectionDirection.value = 'device_to_platform'
-  onlineMode.value = 'transport'
-  timeoutSeconds.value = 60
 }
 
 async function loadTemplate(id: string, epoch: number) {
@@ -291,6 +376,7 @@ async function loadTemplate(id: string, epoch: number) {
     original.value = template
     configurationBase.value = cloneConfiguration(template.configuration)
     etag.value = result.etag
+    optionalExpandedNames.value = []
     protocolEditable.value = isEditableMqtt(template.configuration)
     form.name = template.name
     form.description = template.description ?? ''
@@ -299,13 +385,9 @@ async function loadTemplate(id: string, epoch: number) {
     form.modelNumber = template.modelNumber ?? ''
     form.tags = [...template.tags]
     form.deviceKind = template.configuration.deviceKind
+    if (template.configuration.access.mode === 'protocol_connector') void loadProviders()
     selectedModelID.value = template.configuration.model?.modelId ?? ''
     selectedRevision.value = template.configuration.model?.publishedRevision ?? null
-    credentialKind.value = template.configuration.access.credentialPolicy.kind
-    autoRegister.value = template.configuration.access.credentialPolicy.autoRegister
-    connectionDirection.value = template.configuration.access.connectionDirection
-    onlineMode.value = template.configuration.access.onlinePolicy.mode
-    timeoutSeconds.value = template.configuration.access.onlinePolicy.timeoutSeconds
     modelLabel.value = selectedModelID.value ? `已绑定物模型 · v${selectedRevision.value}` : ''
     if (selectedModelID.value) {
       const modelID = selectedModelID.value
@@ -349,6 +431,7 @@ watch(
       ++loadSequence
       loading.value = false
       resetCreateForm()
+      if (canWrite.value) void loadProviders()
     }
   },
   { immediate: true }
@@ -366,6 +449,7 @@ async function loadModels() {
     if (sequence !== modelSequence || !modelPickerVisible.value) return
     modelRows.value = result.items
     modelTotal.value = result.total
+    modelTable.value?.scrollTo({ top: 0, left: 0 })
   } catch {
     if (sequence === modelSequence) message.error('已发布物模型加载失败，请稍后重试。')
   } finally {
@@ -501,21 +585,55 @@ async function save() {
   } catch {
     return
   }
-  if (
-    protocolEditable.value &&
-    (timeoutSeconds.value === null ||
-      !Number.isInteger(timeoutSeconds.value) ||
-      timeoutSeconds.value < 1 ||
-      timeoutSeconds.value > 86400)
-  ) {
-    message.error('在线策略时长须为 1 到 86400 秒。')
+  if (!isEdit.value && protocolKey.value !== 'mqtt' && !selected.value) {
+    message.error('协议已不可用，请重新选择。')
     return
   }
-  if (capabilityIssue.value) {
-    message.error(t('native-mqtt-policy.' + capabilityIssue.value))
+  for (const field of selected.value?.fields ?? []) {
+    const value = parameters.value[field.key]
+    if (field.required && (value == null || String(value).trim() === '')) {
+      message.warning('请填写' + field.label)
+      return
+    }
+    if (
+      typeof value === 'number' &&
+      ((field.type === 'integer' && !Number.isSafeInteger(value)) ||
+        (field.min !== undefined && value < field.min) ||
+        (field.max !== undefined && value > field.max))
+    ) {
+      message.warning(field.label + '超出允许范围')
+      return
+    }
+  }
+  if (
+    ['MODBUS_TCP', 'modbus-tcp'].includes(selected.value?.protocol ?? '') &&
+    Number(parameters.value.address) + Number(parameters.value.quantity) > 65536
+  ) {
+    message.warning('起始地址与读取数量之和不能超过 65536。')
     return
+  }
+  if (
+    selected.value?.protocol === 'MODBUS_TCP' &&
+    'identifier' in parameters.value &&
+    !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(String(parameters.value.identifier ?? ''))
+  ) {
+    message.warning('属性标识符须以字母或下划线开头，限 64 个字母、数字或下划线。')
+    return
+  }
+  if (selected.value?.commands) {
+    const codes = selected.value.allowedCodes
+    if (codes && commands.value.some(row => !codes.includes(row.FunctionCode))) {
+      message.warning('所选插件不支持该功能码。')
+      return
+    }
+    const issue = commandError(commands.value)
+    if (issue) {
+      message.warning(issue)
+      return
+    }
   }
   if (form.tags.length > 32) {
+    optionalExpandedNames.value = ['optional']
     message.error('标签最多支持32个。')
     return
   }
@@ -539,7 +657,7 @@ async function save() {
       if (epoch !== routeEpoch || sequence !== writeSequence) return
       pendingCreate = null
       message.success('模板已保存，正在读取最新内容。')
-      await router.replace({ path: route.path, query: { ...route.query, id: result.template.id } })
+      await router.replace({ path: '/device/template/edit', query: { ...route.query, id: result.template.id } })
       return
     }
 
@@ -620,28 +738,6 @@ function goBack() {
           <NFormItem label="模板名称" path="name" class="editor-width">
             <NInput v-model:value="form.name" maxlength="128" show-count placeholder="请输入模板名称" />
           </NFormItem>
-          <NFormItem label="描述" class="editor-width">
-            <NInput
-              v-model:value="form.description"
-              type="textarea"
-              maxlength="2000"
-              show-count
-              placeholder="可填写模板说明"
-            />
-          </NFormItem>
-          <NFormItem label="品牌" class="editor-width">
-            <NInput v-model:value="form.brand" maxlength="64" placeholder="可选" />
-          </NFormItem>
-          <NFormItem label="产品名称" class="editor-width">
-            <NInput v-model:value="form.productName" maxlength="128" placeholder="可选" />
-          </NFormItem>
-          <NFormItem label="型号" class="editor-width">
-            <NInput v-model:value="form.modelNumber" maxlength="64" placeholder="可选" />
-          </NFormItem>
-          <NFormItem label="标签" class="editor-width">
-            <NDynamicTags v-model:value="form.tags" :max="32" />
-          </NFormItem>
-
           <NFormItem v-if="!isEdit" label="设备类型" class="editor-width">
             <NRadioGroup v-model:value="form.deviceKind">
               <NSpace>
@@ -659,83 +755,107 @@ function goBack() {
             </NTag>
           </NFormItem>
 
-          <div class="section-title">接入配置</div>
-          <NAlert v-if="isEdit && !protocolEditable" type="warning" class="mb-4 editor-width">
-            此模板使用当前页面暂不支持编辑的协议配置。协议与物模型信息仅供查看；保存基本资料时会保留完整现有配置。
-          </NAlert>
-          <NFormItem label="协议" class="editor-width">
-            <NInput
-              :value="
-                configurationBase
-                  ? `${configurationBase.access.mode} · ${configurationBase.access.protocol}`
-                  : 'direct · MQTT'
-              "
-              disabled
-            />
-          </NFormItem>
-          <NFormItem label="物模型版本" class="editor-width">
-            <NSpace align="center">
-              <span>{{ modelLabel || '未选择物模型' }}</span>
-              <NButton
-                size="small"
-                :disabled="!canWrite || !protocolEditable || saving || Boolean(loadError) || (isEdit && !original)"
-                @click="openModelPicker"
-              >
-                选择物模型版本
-              </NButton>
-              <NButton
-                v-if="selectedModelID"
-                size="small"
-                quaternary
-                :disabled="!canWrite || !protocolEditable || saving || Boolean(loadError) || (isEdit && !original)"
-                @click="clearModelSelection"
-              >
-                清除
-              </NButton>
-            </NSpace>
-          </NFormItem>
-          <NFormItem v-if="!builtinMqtt" label="凭据类型" class="editor-width">
+          <NFormItem label="接入协议" class="editor-width">
+            <span v-if="isEdit">{{ protocolName(configurationBase?.access.protocol ?? '—') }}</span>
             <NSelect
-              v-model:value="credentialKind"
-              :options="credentialOptions"
-              :disabled="!protocolEditable || saving"
+              v-else-if="options.length"
+              :value="protocolKey"
+              :options="protocolChoices"
+              @update:value="chooseProtocol"
             />
+            <span v-else>{{ form.deviceKind === 'subdevice' ? 'MQTT（通过网关接入）' : 'MQTT' }}</span>
           </NFormItem>
-          <NFormItem v-if="!builtinMqtt" label="自动注册" class="editor-width">
-            <NCheckbox v-model:checked="autoRegister" :disabled="!protocolEditable || saving">启用自动注册</NCheckbox>
-          </NFormItem>
-          <NFormItem label="连接方向" class="editor-width">
-            <NSelect
-              v-model:value="connectionDirection"
-              :options="directionOptions"
-              :disabled="!protocolEditable || saving"
-            />
-          </NFormItem>
-          <NFormItem label="在线策略" class="editor-width">
-            <NSpace>
-              <NSelect
-                :value="onlineMode"
-                :options="onlineModeOptions"
-                class="online-mode"
-                :disabled="!protocolEditable || saving"
-                @update:value="changeOnlineMode"
+          <div v-if="catalogFailed" class="editor-width mb-4">
+            {{ isEdit ? '暂时无法读取插件参数，原有配置会保留。' : '未能加载其他协议，仍可使用 MQTT。' }}
+            <NButton text type="primary" @click="loadProviders">重试</NButton>
+          </div>
+          <div v-if="catalogLoading" class="editor-width mb-4">正在读取可用协议…</div>
+          <template v-if="selected">
+            <NFormItem label="协议插件" class="editor-width">
+              {{ selected.provider.name }} · {{ selected.provider.version }}
+            </NFormItem>
+            <NFormItem
+              v-for="field in selected.fields"
+              :key="field.key"
+              :label="field.label"
+              :required="field.required"
+              class="editor-width"
+            >
+              <NInput
+                v-if="field.type === 'string'"
+                :value="String(parameters[field.key] ?? '')"
+                @update:value="parameters[field.key] = $event"
               />
               <NInputNumber
-                v-if="!builtinMqtt || onlineMode !== 'transport'"
-                v-model:value="timeoutSeconds"
-                :min="1"
-                :max="86400"
-                :disabled="!protocolEditable || saving"
+                v-else
+                :value="typeof parameters[field.key] === 'number' ? Number(parameters[field.key]) : null"
+                :min="field.min"
+                :max="field.max"
+                :precision="field.type === 'integer' ? 0 : undefined"
+                @update:value="parameters[field.key] = $event"
               />
-              <span v-if="!builtinMqtt || onlineMode !== 'transport'" class="unit-label">秒</span>
-              <NSpace v-if="builtinMqtt && onlineMode === 'transport' && timeoutSeconds !== 60" vertical>
-                <span>{{ t('native-mqtt-policy.transportNeedsReset') }}</span>
-                <NButton size="small" :disabled="!protocolEditable || saving" @click="timeoutSeconds = 60">
-                  {{ t('native-mqtt-policy.resetTransport') }}
-                </NButton>
-              </NSpace>
-            </NSpace>
-          </NFormItem>
+            </NFormItem>
+            <p v-if="selected.commands && form.deviceKind === 'standalone'" class="mb-4 text-sm text-gray-500">
+              同型号设备共用下方采集表。IP 地址、端口和从站地址在创建设备时填写。
+            </p>
+            <ModbusCommands v-if="selected.commands" :rows="commands" :allowed-codes="selected.allowedCodes" />
+            <p v-if="selected.commands && !isEdit && form.deviceKind !== 'gateway'" class="mb-4 text-sm text-gray-500">
+              根据采集数据判断在线状态，超过
+              {{ Math.min(86400, Math.max(60, ...commands.map(row => row.Interval * 3))) }} 秒未收到数据时判定为离线。
+            </p>
+          </template>
+          <NCollapse :key="templateID" v-model:expanded-names="optionalExpandedNames" class="editor-width mb-4">
+            <NCollapseItem name="optional" :title="isEdit ? '模板资料与物模型' : '更多设置（选填）'">
+              <NFormItem label="产品名称" class="editor-width">
+                <NInput v-model:value="form.productName" maxlength="128" placeholder="可选" />
+              </NFormItem>
+              <div class="product-row">
+                <NFormItem label="品牌" class="editor-width">
+                  <NInput v-model:value="form.brand" maxlength="64" placeholder="可选" />
+                </NFormItem>
+                <NFormItem label="型号" class="editor-width">
+                  <NInput v-model:value="form.modelNumber" maxlength="64" placeholder="可选" />
+                </NFormItem>
+              </div>
+              <NFormItem label="标签" class="editor-width">
+                <NDynamicTags v-model:value="form.tags" :max="32" />
+              </NFormItem>
+
+              <NAlert v-if="isEdit && !protocolEditable" type="warning" class="mb-4 editor-width">
+                此模板使用当前页面暂不支持编辑的协议配置。保存资料时会保留原有接入配置和物模型。
+              </NAlert>
+              <NFormItem label="物模型版本" class="editor-width">
+                <NSpace align="center">
+                  <span>{{ modelLabel || '未选择物模型' }}</span>
+                  <NButton
+                    size="small"
+                    :disabled="!canWrite || !protocolEditable || saving || Boolean(loadError) || (isEdit && !original)"
+                    @click="openModelPicker"
+                  >
+                    选择物模型版本
+                  </NButton>
+                  <NButton
+                    v-if="selectedModelID"
+                    size="small"
+                    quaternary
+                    :disabled="!canWrite || !protocolEditable || saving || Boolean(loadError) || (isEdit && !original)"
+                    @click="clearModelSelection"
+                  >
+                    清除
+                  </NButton>
+                </NSpace>
+              </NFormItem>
+              <NFormItem label="描述" class="editor-width">
+                <NInput
+                  v-model:value="form.description"
+                  type="textarea"
+                  maxlength="2000"
+                  show-count
+                  placeholder="可填写模板说明"
+                />
+              </NFormItem>
+            </NCollapseItem>
+          </NCollapse>
 
           <NSpace justify="end" class="editor-width">
             <NButton :disabled="saving" @click="goBack">返回</NButton>
@@ -745,36 +865,50 @@ function goBack() {
               :disabled="!canWrite || loading || Boolean(loadError) || (isEdit && !original)"
               @click="save"
             >
-              保存
+              {{ isEdit ? '保存' : '创建模板' }}
             </NButton>
           </NSpace>
         </NForm>
       </NSpin>
     </NCard>
 
-    <NModal v-model:show="modelPickerVisible" preset="card" title="选择物模型" class="picker-modal">
-      <NSpace class="mb-3" justify="space-between">
+    <NModal v-model:show="modelPickerVisible" v-bind="pickerModalProps" title="选择物模型">
+      <div class="model-search">
         <NInput v-model:value="modelSearch" clearable placeholder="搜索物模型名称" @keydown.enter="searchModels" />
         <NButton type="primary" @click="searchModels">搜索</NButton>
-      </NSpace>
-      <NSpin :show="modelLoading">
-        <NDataTable :columns="modelColumns" :data="modelRows" :row-key="row => row.modelID" :pagination="false" />
-        <NEmpty v-if="!modelRows.length && !modelLoading" class="py-6" description="没有可选择的已发布物模型" />
+      </div>
+      <NDataTable
+        ref="modelTable"
+        class="model-table"
+        flex-height
+        :scroll-x="420"
+        :loading="modelLoading"
+        :columns="modelColumns"
+        :data="modelRows"
+        :row-key="row => row.modelID"
+        :pagination="false"
+      >
+        <template #empty>
+          <NEmpty description="没有可选择的已发布物模型" />
+        </template>
+      </NDataTable>
+      <template v-if="modelTotal > modelPageSize" #footer>
         <NPagination
-          v-if="modelTotal > modelPageSize"
           v-model:page="modelPage"
+          class="picker-pagination"
+          :page-slot="5"
           :page-size="modelPageSize"
           :item-count="modelTotal"
-          class="mt-4 justify-end"
+          :disabled="modelLoading"
           @update:page="loadModels"
         />
-      </NSpin>
+      </template>
     </NModal>
 
-    <NModal v-model:show="versionPickerVisible" preset="card" title="选择已发布版本" class="picker-modal">
+    <NModal v-model:show="versionPickerVisible" v-bind="pickerModalProps" title="选择已发布版本">
       <p v-if="activePickerModel" class="mb-3">{{ activePickerModel.name }}</p>
-      <NSpin :show="versionLoading">
-        <NRadioGroup v-model:value="pickerRevision" class="version-list">
+      <NSpin :key="versionPage" class="version-list" :show="versionLoading">
+        <NRadioGroup v-model:value="pickerRevision">
           <NSpace vertical>
             <NRadio v-for="version in versionRows" :key="version.publishedRevision" :value="version.publishedRevision">
               v{{ version.publishedRevision }} · {{ new Date(version.createdAt).toLocaleString() }}
@@ -782,12 +916,17 @@ function goBack() {
           </NSpace>
         </NRadioGroup>
         <NEmpty v-if="!versionRows.length && !versionLoading" class="py-6" description="没有已发布版本" />
-        <NSpace class="mt-4" justify="space-between">
+      </NSpin>
+      <template #footer>
+        <NSpace :justify="versionTotal > versionPageSize ? 'space-between' : 'end'">
           <NPagination
             v-if="versionTotal > versionPageSize"
             v-model:page="versionPage"
+            class="picker-pagination"
+            :page-slot="5"
             :page-size="versionPageSize"
             :item-count="versionTotal"
+            :disabled="versionLoading"
             @update:page="loadVersions"
           />
           <NSpace>
@@ -806,7 +945,7 @@ function goBack() {
             </NButton>
           </NSpace>
         </NSpace>
-      </NSpin>
+      </template>
     </NModal>
   </div>
 </template>
@@ -820,28 +959,39 @@ function goBack() {
   width: min(680px, 100%);
 }
 
-.section-title {
-  margin: 20px 0 14px;
-  font-size: 16px;
-  font-weight: 600;
+.model-search {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 12px;
 }
 
-.picker-modal {
-  width: min(720px, calc(100vw - 32px));
+.model-table {
+  height: min(60vh, 560px);
+  min-height: 144px;
 }
 
-.online-mode {
-  width: 180px;
+.picker-pagination {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 8px;
 }
 
-.unit-label {
-  align-self: center;
-  color: var(--n-text-color-3);
+.product-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 680px) {
+  .product-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 .version-list {
-  display: block;
-  max-height: 360px;
   overflow: auto;
+}
+
+.version-list {
+  max-height: 360px;
 }
 </style>

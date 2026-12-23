@@ -139,6 +139,7 @@ declare namespace Api {
     }
 
     interface UserRoute {
+      notificationCenter?: 'tenant' | 'platform'
       list: ElegantConstRoute[]
       home: import('@elegant-router/types').LastLevelRouteKey
     }
@@ -380,19 +381,6 @@ declare namespace Api {
       total: number
     }
   }
-  namespace NotificationServices {
-    interface Email {
-      id: string
-      config: string
-      email_config: any
-      notice_type: string
-      remark: string
-      status: string
-    }
-    interface PushNotification {
-      url: string
-    }
-  }
   namespace UserManagement {
     type TenantActivityScope = 'today' | 'last_7_days' | 'last_30_days' | 'inactive_over_30_days'
 
@@ -572,58 +560,6 @@ declare namespace Api {
     }
   }
 
-  /** 告警 */
-  namespace Alarm {
-    interface NotificationGroupParams {
-      name?: string
-      notification_type?: string
-      page: number
-      page_size: number
-      status?: string
-      tenant_id?: string
-    }
-
-    interface AddNotificationGroupParams {
-      name: string
-      description?: string
-      notification_config?: string
-      notification_type: string
-      remark?: string
-      status: string
-      tenant_id?: string
-    }
-
-    interface NotificationGroupList {
-      created_at: Date
-      description: string
-      id: string
-      name: string
-      notification_config: string
-      notification_type: string
-      remark: string
-      status: string
-      tenant_id: string
-      updated_at: Date
-    }
-
-    interface NotificationHistoryParams {
-      page: number
-      page_size: number
-      notification_type: string
-      send_target?: string
-      send_time_start?: string
-      send_time_stop?: string
-    }
-
-    interface NotificationHistoryList {
-      id?: string
-      send_time?: string
-      send_content?: string
-      send_target?: string
-      send_result?: string
-      notification_type?: string
-    }
-  }
   /** 灌溉计划 */
   namespace Irrigation {
     interface AddTimeIrrigation {

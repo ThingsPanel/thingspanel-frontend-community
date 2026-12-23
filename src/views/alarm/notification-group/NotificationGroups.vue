@@ -1,15 +1,34 @@
 <script setup lang="tsx">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useI18n } from 'vue-i18n'
-import { NButton, NSpace } from 'naive-ui'
-import type { DataTableColumns, SelectOption } from 'naive-ui'
 import {
-  getNativeNotificationGroupPublishStatus,
-  getUserList,
-  publishNativeNotificationGroup,
-  type NativeNotificationGroupRouteRequest,
-  type NativeNotificationGroupPublishStatus
-} from '@/service/api/notification'
+  fixedGroup,
+  aliyunSms,
+  needsNotificationCatalog,
+  notificationTemplateCodes
+} from '@/service/api/notification-kit'
+import PolicyEditor from '@/views/notification-live/PolicyEditor.vue'
+import { mode as policyMode } from '@/views/notification-live/PolicyApi'
+import { peopleApi, type RecipientGroup } from '@/views/notification-live/people-api'
+import DeliveryChoice from './DeliveryChoice.vue'
+import PolicyMessage from './PolicyMessage.vue'
+import {
+  addressKind,
+  displayTokens,
+  messageVariables,
+  isOriginal,
+  mappingError,
+  mappingPayload,
+  mappingRows,
+  newTemplate,
+  originalMessage,
+  type MappingRow
+} from './delivery'
+import { saveState, usePolicyActions } from './usePolicyActions'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { AddOutline, RefreshOutline } from '@vicons/ionicons5'
+import { useI18n } from 'vue-i18n'
+import { NButton, NSpace, NSwitch, NTag } from 'naive-ui'
+import type { DataTableColumns, SelectOption } from 'naive-ui'
+import { getUserList } from '@/service/api/notification'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   getNotificationUiCapabilities,
@@ -24,14 +43,12 @@ import {
 } from '@/service/api/notification-v2'
 import type * as NotificationV2 from '@/service/api/notification-v2.types'
 import {
-  canEnableNotificationGroup,
   cloneNotificationGroupBindings,
   isNotificationGroupEditable,
   isNotificationMemberContactSupported,
   supportsNotificationMemberTarget
 } from './workflow'
 
-const emit = defineEmits<{ published: [] }>()
 const auth = useAuthStore()
 const notificationApiConfigured = Boolean(import.meta.env.VITE_NOTIFICATION_API_BASE_URL)
 const { locale } = useI18n()
@@ -47,8 +64,9 @@ const instances = ref<NotificationInstance[]>([])
 const plugins = ref<NotificationPlugin[]>([])
 const total = ref(0)
 const loading = ref(false)
+const retrying = ref(false)
+const listUnavailable = ref(false)
 const saving = ref(false)
-const publishAfterSave = ref(false)
 const errorText = ref('')
 const successText = ref('')
 const modal = ref(false)
@@ -60,7 +78,7 @@ const viewGeneration = ref(0)
 const listController = ref<AbortController | null>(null)
 const detailController = ref<AbortController | null>(null)
 const draftName = ref('')
-const draftEnabled = ref(false)
+const editState = ref({ enabled: true, expectedRouteVersion: 0 })
 const bindings = ref<NotificationV2.GroupBinding[]>([])
 const memberOptions = ref<SelectOption[]>([])
 const memberSelections = reactive<Record<string, string[]>>({})
@@ -75,25 +93,24 @@ const pendingSave = ref<{
   body: NotificationV2.GroupCreate | NotificationV2.GroupUpdate
   groupId?: string
 } | null>(null)
-const publishStatuses = ref<Record<string, NativeNotificationGroupPublishStatus>>({})
-const publishErrors = ref<Record<string, string>>({})
-const publishLoading = ref<Record<string, boolean>>({})
-const pendingPublish = ref<{ key: string; body: NativeNotificationGroupRouteRequest; groupId: string } | null>(null)
-const publishSaving = ref(false)
+const actions = usePolicyActions(loadPage, tx)
+const { statuses, selected, blocked, defaultError, pending, busy, message } = actions
 const versionConflict = ref(false)
-const advancedBindings = reactive<Record<string, boolean>>({})
-const templateMappings = reactive<Record<string, string>>({})
+const templateMappings = reactive<Record<string, MappingRow[]>>({})
 const formReadOnly = computed(() => editorMode.value === 'view' || Boolean(pendingSave.value))
 
 function resetDraft() {
   draftName.value = ''
-  draftEnabled.value = true
+  editState.value = { enabled: true, expectedRouteVersion: 0 }
   bindings.value = []
   bindingErrors.value = {}
   bindingErrorFields.value = {}
   Object.keys(memberSelections).forEach(key => delete memberSelections[key])
   Object.keys(memberBindingIds).forEach(key => delete memberBindingIds[key])
-  Object.keys(advancedBindings).forEach(key => delete advancedBindings[key])
+  groupController?.abort()
+  groupController = undefined
+  recipientGroups.value = []
+  groupsLoading.value = groupLoadFailed.value = false
   Object.keys(templateMappings).forEach(key => delete templateMappings[key])
   selectedGroup.value = null
 }
@@ -103,19 +120,18 @@ function groupFieldId(field: string, bindingId?: string) {
 }
 function groupFieldLabel(field: string) {
   const labels: Record<string, [string, string]> = {
-    name: ['组名称', 'Group name'],
-    instance: ['通知实例', 'Notification instance'],
-    'recipient-source': ['目标类型', 'Recipient source'],
-    'recipient-kind': ['接收地址类型', 'Recipient kind'],
-    'recipient-address': ['接收地址', 'Recipient address'],
+    name: ['方案名称', 'Policy name'],
+    instance: ['通知渠道', 'Notification channel'],
+    'recipient-source': ['发送给谁', 'Send to'],
+    'recipient-kind': ['收件人', 'Recipient'],
+    'recipient-address': ['收件人', 'Recipient'],
+    'recipient-group': ['接收组', 'Recipient group'],
     member: ['成员', 'Member'],
-    'contact-field': ['联系字段', 'Contact field'],
-    'content-mode': ['内容模式', 'Content mode'],
-    title: ['标题', 'Title'],
-    text: ['文本', 'Text'],
-    'template-id': ['模板 ID', 'Template ID'],
-    locale: ['语言', 'Locale'],
-    params: ['参数映射 JSON', 'Parameter mapping JSON']
+    'content-mode': ['消息内容', 'Message content'],
+    title: ['标题', 'Subject'],
+    text: ['正文', 'Message'],
+    'template-id': ['服务商模板', 'Provider template'],
+    params: ['模板变量', 'Template variables']
   }
   const label = labels[field]
   return label ? tx(label[0], label[1]) : field
@@ -141,11 +157,12 @@ function bindingControlForErrorPath(path: string) {
   if (path.includes('recipientSource.recipient.address')) return 'recipient-address'
   if (path.includes('recipientSource.recipient.kind')) return 'recipient-kind'
   if (path.includes('recipientSource.userId')) return 'member'
-  if (path.includes('recipientSource.contactField')) return 'contact-field'
+  if (path.includes('recipientSource.contactField')) return 'member'
+  if (path.includes('recipientSource.recipientGroupId')) return 'recipient-group'
   if (path.includes('contentBinding.title')) return 'title'
   if (path.includes('contentBinding.text')) return 'text'
   if (path.includes('contentBinding.templateId')) return 'template-id'
-  if (path.includes('contentBinding.locale')) return 'locale'
+  if (path.includes('contentBinding.locale')) return 'template-id'
   if (path.includes('contentBinding.paramsMapping')) return 'params'
   if (path.includes('recipientSource.kind')) return 'recipient-source'
   if (path.includes('contentBinding.kind')) return 'content-mode'
@@ -171,7 +188,16 @@ function focusFirstInvalidGroupField() {
   })
 }
 
+const policyId = ref<string | null>(null)
+async function policySaved() {
+  policyId.value = null
+  message.value = ''
+  currentPage.value = 1
+  successText.value = tx('方案已保存。', 'Policy saved.')
+  await loadPage()
+}
 function clearSession() {
+  policyId.value = null
   listController.value?.abort()
   detailController.value?.abort()
   rows.value = []
@@ -184,11 +210,9 @@ function clearSession() {
   total.value = 0
   modal.value = false
   pendingSave.value = null
-  publishStatuses.value = {}
-  publishErrors.value = {}
-  publishLoading.value = {}
-  pendingPublish.value = null
-  publishSaving.value = false
+  actions.reset()
+  retrying.value = false
+  listUnavailable.value = false
   errorText.value = ''
   successText.value = ''
   resetDraft()
@@ -202,17 +226,49 @@ watch(
 )
 onBeforeUnmount(() => {
   unregisterCleanup()
-  listController.value?.abort()
-  detailController.value?.abort()
+  clearSession()
 })
 
 const migrationLabel = (state: NotificationV2.GroupView['migrationState']) => {
   const labels = {
-    native: tx('可配置策略', 'Configurable policy'),
-    legacy_unmigrated: tx('历史配置（只读）', 'Historical configuration (read only)'),
-    projection_pending: tx('等待整理（只读）', 'Pending review (read only)')
+    native: tx('可配置方案', 'Configurable policy'),
+    binding_upgrade_required: tx('请升级客户端后编辑', 'Upgrade the client to edit')
   }
   return labels[state]
+}
+
+// A restarting gateway may return its HTML error page as a 404. Only retry
+// collection reads, never a record lookup, a permission error or a write.
+function isTemporaryListError(error: unknown) {
+  if (!(error instanceof NotificationClientError)) return false
+  return (error.httpStatus === 404 && error.code == null) || [502, 503, 504].includes(error.httpStatus ?? 0)
+}
+
+async function readPolicyLists(signal: AbortSignal) {
+  const delays = [2000, 5000, 10000]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await Promise.all([
+        notificationV2.listGroups({ page: currentPage.value, pageSize: pageSize.value }, signal),
+        notificationV2.listInstances({ page: 1, pageSize: 100 }),
+        notificationV2.listPlugins()
+      ])
+    } catch (error) {
+      const delay = delays[attempt]
+      if (signal.aborted || !delay || !isTemporaryListError(error)) throw error
+      retrying.value = true
+      await new Promise<void>(resolve => {
+        function done() {
+          clearTimeout(timer)
+          signal.removeEventListener('abort', done)
+          resolve()
+        }
+        const timer = setTimeout(done, delay)
+        signal.addEventListener('abort', done, { once: true })
+      })
+      if (signal.aborted) throw error
+    }
+  }
 }
 
 async function loadPage() {
@@ -221,21 +277,19 @@ async function loadPage() {
   const controller = new AbortController()
   listController.value = controller
   loading.value = true
+  retrying.value = false
+  listUnavailable.value = false
   errorText.value = ''
   try {
-    const [groupResponse, instanceResponse, pluginResponse] = await Promise.all([
-      notificationV2.listGroups({ page: currentPage.value, pageSize: pageSize.value }, controller.signal),
-      notificationV2.listInstances({ page: 1, pageSize: 100 }),
-      notificationV2.listPlugins()
-    ])
+    const [groupResponse, instanceResponse, pluginResponse] = await readPolicyLists(controller.signal)
     if (generation !== viewGeneration.value) return
+    retrying.value = false
     rows.value = groupResponse.data.items
     total.value = groupResponse.data.total
     instances.value = instanceResponse.data.items
     plugins.value = pluginResponse.data.items
-    publishStatuses.value = {}
-    publishErrors.value = {}
-    void Promise.all(groupResponse.data.items.map(row => refreshPublishStatus(row, generation)))
+    if (needsNotificationCatalog(plugins.value)) void notificationV2.listCatalog().catch(() => undefined)
+    if (capabilities.value.canManage) await actions.load(rows.value, controller.signal)
   } catch (error) {
     if (
       generation !== viewGeneration.value ||
@@ -243,165 +297,17 @@ async function loadPage() {
       error instanceof NotificationSessionChangedError
     )
       return
-    errorText.value = notificationErrorMessage(error, '加载通知组失败。', 'Could not load notification groups.')
+    rows.value = []
+    total.value = 0
+    listUnavailable.value = true
+    errorText.value = isTemporaryListError(error)
+      ? tx('暂时无法连接通知服务，请稍后点击“刷新”。', 'Notification service unavailable. Select Refresh to try again.')
+      : notificationErrorMessage(error, '加载通知方案失败。', 'Could not load notification groups.')
   } finally {
-    if (generation === viewGeneration.value) loading.value = false
-  }
-}
-
-const isTenantAdmin = computed(() => {
-  const roles = new Set([...(auth.userInfo.roles || []), auth.userInfo.authority].filter(Boolean))
-  return roles.has('TENANT_ADMIN')
-})
-
-async function refreshPublishStatus(row: NotificationV2.GroupView, generation = viewGeneration.value) {
-  publishLoading.value[row.id] = true
-  delete publishErrors.value[row.id]
-  try {
-    const status = await getNativeNotificationGroupPublishStatus(row.id)
-    if (generation !== viewGeneration.value) return
-    publishStatuses.value[row.id] = status
-  } catch (error) {
-    if (generation !== viewGeneration.value || error instanceof NotificationSessionChangedError) return
-    publishErrors.value[row.id] = tx(
-      '无法确认社区告警入口状态，请刷新后重试。',
-      'Could not confirm the community alert entry. Refresh and try again.'
-    )
-  } finally {
-    if (generation === viewGeneration.value) delete publishLoading.value[row.id]
-  }
-}
-
-function nativePublishLabel(row: NotificationV2.GroupView) {
-  if (pendingPublish.value?.groupId === row.id)
-    return tx('结果未确认，使用同一请求重试', 'Result unconfirmed; retry the same request')
-  const status = publishStatuses.value[row.id]
-  if (status?.published && status.effectiveGroupRevision === row.revision) return tx('已生效', 'Enabled')
-  if (status?.published || status?.status === 'stopped') return tx('发布生效', 'Enable policy')
-  if (publishErrors.value[row.id]) return tx('刷新策略状态', 'Refresh policy status')
-  return tx('发布生效', 'Enable policy')
-}
-
-function nativePublishErrorStatus(error: unknown) {
-  if (!error || typeof error !== 'object') return null
-  const value = error as { status?: unknown; response?: { status?: unknown } }
-  const nested = error as { error?: { status?: unknown } }
-  const status = value.status ?? value.response?.status ?? nested.error?.status
-  return typeof status === 'number' ? status : null
-}
-
-async function sendPendingPublish() {
-  const pending = pendingPublish.value
-  if (!pending || publishSaving.value) return
-  publishSaving.value = true
-  delete publishErrors.value[pending.groupId]
-  try {
-    const status = await publishNativeNotificationGroup(pending.body, pending.key)
-    publishStatuses.value[pending.groupId] = status
-    pendingPublish.value = null
-    emit('published')
-    await loadPage()
-    publishErrors.value[pending.groupId] =
-      pending.body.operation === 'unpublish'
-        ? tx('策略已停用。此操作只影响之后产生的告警。', 'The policy is disabled. This affects future alerts only.')
-        : tx('策略已启用，供后续告警使用。', 'Policy enabled for future alerts.')
-    return status
-  } catch (error) {
-    const status = nativePublishErrorStatus(error)
-    if (status === 409) {
-      pendingPublish.value = null
-      const row = rows.value.find(item => item.id === pending.groupId)
-      if (row) await refreshPublishStatus(row)
-      publishErrors.value[pending.groupId] = tx(
-        '策略状态已变化并已刷新；请检查后再重试。',
-        'Policy status changed and was refreshed. Review it before trying again.'
-      )
-    } else if (status !== null && status >= 400 && status < 500) {
-      pendingPublish.value = null
-      publishErrors.value[pending.groupId] =
-        status === 401
-          ? tx('登录状态已失效，请重新登录。', 'Your session has expired. Sign in again.')
-          : status === 403
-            ? tx('当前账号无权启用此策略。', 'This account cannot enable this policy.')
-            : tx('请求未被接受，请检查策略并重试。', 'The request was rejected. Review the policy and try again.')
-    } else {
-      publishErrors.value[pending.groupId] = tx(
-        '启用结果未确认。刷新状态后再决定是否重试。',
-        'The enable result is unconfirmed. Refresh the status before deciding whether to retry.'
-      )
+    if (generation === viewGeneration.value) {
+      loading.value = false
+      retrying.value = false
     }
-  } finally {
-    publishSaving.value = false
-  }
-}
-
-async function publishForCommunityAlerts(row: NotificationV2.GroupView) {
-  if (!isTenantAdmin.value || !row.enabled || row.migrationState !== 'native' || publishSaving.value) return
-  if (pendingPublish.value) {
-    if (pendingPublish.value.groupId === row.id) return await sendPendingPublish()
-    return
-  }
-  delete publishErrors.value[row.id]
-  publishLoading.value[row.id] = true
-  try {
-    const status = await getNativeNotificationGroupPublishStatus(row.id)
-    publishStatuses.value[row.id] = status
-    if (status.published && status.effectiveGroupRevision === row.revision) {
-      publishErrors.value[row.id] = tx('策略已启用。', 'Policy is enabled.')
-      return status
-    }
-    pendingPublish.value = {
-      key: notificationV2.createIdempotencyKey(),
-      body: {
-        operation: 'publish',
-        nativeGroupId: row.id,
-        groupRevision: row.revision,
-        name: row.name,
-        expectedRouteVersion: status.routeVersion
-      },
-      groupId: row.id
-    }
-    return await sendPendingPublish()
-  } catch (error) {
-    if (!(error instanceof NotificationSessionChangedError))
-      publishErrors.value[row.id] = tx(
-        '无法确认当前策略状态。请刷新后重试。',
-        'Could not confirm the current policy status. Refresh and try again.'
-      )
-  } finally {
-    delete publishLoading.value[row.id]
-  }
-}
-
-async function stopCommunityAlerts(row: NotificationV2.GroupView) {
-  if (!isTenantAdmin.value || publishSaving.value) return
-  if (pendingPublish.value) {
-    if (pendingPublish.value.groupId === row.id) await sendPendingPublish()
-    return
-  }
-  delete publishErrors.value[row.id]
-  publishLoading.value[row.id] = true
-  try {
-    const status = await getNativeNotificationGroupPublishStatus(row.id)
-    publishStatuses.value[row.id] = status
-    if (!status.published) {
-      publishErrors.value[row.id] = tx('当前策略已停用。', 'This policy is already disabled.')
-      return
-    }
-    pendingPublish.value = {
-      key: notificationV2.createIdempotencyKey(),
-      body: { operation: 'unpublish', nativeGroupId: row.id, expectedRouteVersion: status.routeVersion },
-      groupId: row.id
-    }
-    await sendPendingPublish()
-  } catch (error) {
-    if (!(error instanceof NotificationSessionChangedError))
-      publishErrors.value[row.id] = tx(
-        '无法确认当前策略状态。请刷新后重试。',
-        'Could not confirm the current policy status. Refresh and try again.'
-      )
-  } finally {
-    delete publishLoading.value[row.id]
   }
 }
 
@@ -410,12 +316,14 @@ function newBinding(): NotificationV2.GroupBinding {
     bindingId: notificationV2.createIdempotencyKey(),
     instanceId: '',
     recipientSource: { kind: 'literal', recipient: { kind: 'phone', address: '' } },
-    contentBinding: { kind: 'text', title: '', text: '' }
+    contentBinding: originalMessage()
   }
 }
 
 function addBinding() {
-  bindings.value.push(newBinding())
+  const item = newBinding()
+  bindings.value.push(item)
+  templateMappings[item.bindingId] = []
 }
 
 function removeBinding(bindingId: string) {
@@ -434,7 +342,7 @@ function useAppAlarm(binding: NotificationV2.GroupBinding) {
   binding.recipientSource = { kind: 'member', userId, contactField: 'appDevice' }
   const paramsMapping = { title: 'subject', text: 'text', alarmId: 'alarmId', alarmKind: 'alarmKind' }
   binding.contentBinding = { kind: 'template', templateId: 'device_alarm', locale: 'zh-CN', paramsMapping }
-  templateMappings[binding.bindingId] = JSON.stringify(paramsMapping, null, 2)
+  templateMappings[binding.bindingId] = mappingRows(binding.contentBinding)
 }
 
 function selectedMembers(binding: NotificationV2.GroupBinding): string[] {
@@ -483,36 +391,71 @@ function groupMemberBindings(items: NotificationV2.GroupBinding[]) {
   return grouped
 }
 
-function changeInstance(binding: NotificationV2.GroupBinding) {
+function instanceOf(binding: NotificationV2.GroupBinding) {
+  return instances.value.find(i => i.id === binding.instanceId)
+}
+
+function pluginOf(binding: NotificationV2.GroupBinding) {
+  const instance = instanceOf(binding)
+  return plugins.value.find(p => p.id === instance?.pluginRegistrationId)
+}
+
+function groupTarget(binding: NotificationV2.GroupBinding) {
+  return fixedGroup(pluginOf(binding))
+}
+
+function smsTemplates(binding: NotificationV2.GroupBinding) {
+  return notificationTemplateCodes(pluginOf(binding), instanceOf(binding)?.config)
+}
+
+function legacySms(binding: NotificationV2.GroupBinding) {
+  return pluginOf(binding)?.pluginId === aliyunSms.pluginId
+}
+
+function contentModes(binding: NotificationV2.GroupBinding): ('text' | 'template')[] {
+  if (smsTemplates(binding)) return ['template']
+  return pluginOf(binding)?.manifest.contentModes ?? [binding.contentBinding.kind]
+}
+
+function changeInstance(binding: NotificationV2.GroupBinding, id: string) {
+  if (binding.instanceId === id) return
+  const before = binding.recipientSource
+  const wasFixed = groupTarget(binding)
+  binding.instanceId = id
+  const instance = instanceOf(binding)
+  if (!instance) return
+  const channel = instance.channel
+  delete bindingErrors.value[binding.bindingId]
+  delete bindingErrorFields.value[binding.bindingId]
   if (isAppInstance(binding)) {
     useAppAlarm(binding)
     return
   }
-  const instance = instances.value.find(item => item.id === binding.instanceId)
-  const contact =
-    instance?.channel === 'email'
-      ? 'email'
-      : instance?.channel === 'sms' || instance?.channel === 'voice'
-        ? 'phone'
-        : undefined
-  if (contact && binding.recipientSource.kind === 'member') {
-    binding.recipientSource.contactField = contact
+  const fixed = groupTarget(binding)
+  if (fixed) {
+    binding.recipientSource = { kind: 'literal', recipient: { ...fixed } }
   } else if (
-    contact &&
-    binding.recipientSource.kind === 'literal' &&
-    binding.recipientSource.recipient.kind !== contact
+    supportsNotificationMemberTarget(channel) &&
+    before.kind === 'member' &&
+    before.contactField !== 'applicationUserId'
   ) {
-    binding.recipientSource.recipient = { kind: contact, address: '' }
+    before.contactField = channel === 'email' ? 'email' : 'phone'
+  } else if (supportsNotificationMemberTarget(channel) && before.kind === 'recipientGroup') {
+    // The same group can resolve different addresses for each channel.
+    void loadRecipientGroups()
+  } else {
+    const kind = addressKind(channel)
+    const address =
+      !wasFixed && before.kind === 'literal' && before.recipient.kind === kind ? before.recipient.address : ''
+    binding.recipientSource = { kind: 'literal', recipient: { kind, address } }
   }
-  const plugin = plugins.value.find(item => item.id === instance?.pluginRegistrationId)
-  if (
-    binding.contentBinding.kind === 'template' &&
-    plugin?.manifest.contentModes?.includes('text') &&
-    !plugin.manifest.contentModes.includes('template')
-  ) {
-    binding.contentBinding = { kind: 'text', title: '{{subject}}', text: '{{text}}' }
-    delete templateMappings[binding.bindingId]
+  if (binding.recipientSource.kind !== 'member') delete memberSelections[binding.bindingId]
+  if (!contentModes(binding).includes('text')) {
+    binding.contentBinding = newTemplate(smsTemplates(binding), legacySms(binding))
+  } else if (binding.contentBinding.kind !== 'text') {
+    binding.contentBinding = originalMessage()
   }
+  templateMappings[binding.bindingId] = []
 }
 
 function isAppAlarmPreset(binding: NotificationV2.GroupBinding) {
@@ -533,55 +476,117 @@ function isAppAlarmPreset(binding: NotificationV2.GroupBinding) {
   )
 }
 
-function policyState(row: NotificationV2.GroupView) {
-  if (row.migrationState !== 'native') return migrationLabel(row.migrationState)
-  const status = publishStatuses.value[row.id]
-  if (!status) return publishErrors.value[row.id] ? tx('状态读取失败', 'Status unavailable') : tx('读取中', 'Loading')
+function policyState(row: NotificationV2.GroupView): {
+  label: string
+  tone: 'success' | 'error' | 'default' | 'warning'
+  awaiting?: boolean
+} {
+  const status = statuses.value[row.id]
+  if (row.migrationState !== 'native') return { label: migrationLabel(row.migrationState), tone: 'default' }
+  if (!capabilities.value.canManage) return { label: tx('只读', 'View only'), tone: 'default' }
+  if (!status) return { label: status === null ? tx('状态未知', 'Unknown') : tx('读取中', 'Loading'), tone: 'default' }
   if (status.published)
-    return status.effectiveGroupRevision === row.revision
-      ? tx('已生效', 'Active')
-      : tx('有未生效修改', 'Unpublished changes')
-  return status.status === 'stopped' ? tx('已停用', 'Stopped') : tx('未生效', 'Not published')
+    return status.ready === false
+      ? { label: tx('渠道异常', 'Unavailable'), tone: 'error' }
+      : { label: tx('已启用', 'Enabled'), tone: 'success' }
+  if (!row.enabled || status.status === 'stopped') return { label: tx('已停用', 'Disabled'), tone: 'default' }
+  return { label: tx('待发布', 'Pending publication'), tone: 'warning', awaiting: true }
 }
 
-function updateRecipientKind(binding: NotificationV2.GroupBinding, kind: 'literal' | 'member') {
+function hasChanges(row: NotificationV2.GroupView) {
+  const status = statuses.value[row.id]
+  return status?.published && status.effectiveGroupRevision !== row.revision
+}
+
+type SourceKind = NotificationV2.RecipientSource['kind']
+
+function updateRecipientKind(binding: NotificationV2.GroupBinding, kind: SourceKind) {
+  const channel = instanceOf(binding)?.channel
+  if (!channel || kind === binding.recipientSource.kind) return
   delete memberSelections[binding.bindingId]
-  const instance = instances.value.find(item => item.id === binding.instanceId)
-  const contact = instance?.channel === 'email' ? 'email' : 'phone'
-  binding.recipientSource =
-    kind === 'literal'
-      ? { kind, recipient: { kind: contact, address: '' } }
-      : { kind, userId: '', contactField: isAppInstance(binding) ? 'appDevice' : contact }
-}
-
-function updateContentKind(binding: NotificationV2.GroupBinding, kind: 'text' | 'template') {
-  binding.contentBinding =
-    kind === 'text' ? { kind, title: '', text: '' } : { kind, templateId: '', locale: 'zh-CN', paramsMapping: {} }
-  if (kind === 'template') templateMappings[binding.bindingId] = '{}'
-  else delete templateMappings[binding.bindingId]
+  delete bindingErrors.value[binding.bindingId]
+  delete bindingErrorFields.value[binding.bindingId]
+  if (kind === 'recipientGroup') {
+    binding.recipientSource = { kind, recipientGroupId: '' }
+    void loadRecipientGroups()
+  } else if (kind === 'member') {
+    binding.recipientSource = { kind, userId: '', contactField: channel === 'email' ? 'email' : 'phone' }
+  } else {
+    binding.recipientSource = { kind, recipient: { kind: addressKind(channel), address: '' } }
+  }
 }
 
 function isUnsupportedMemberTarget(binding: NotificationV2.GroupBinding) {
-  if (binding.recipientSource.kind !== 'member') return false
-  const instance = instances.value.find(item => item.id === binding.instanceId)
   return (
-    (instance?.channel === 'im' && !isAppInstance(binding)) ||
-    binding.recipientSource.contactField === 'applicationUserId'
+    binding.recipientSource.kind === 'member' &&
+    ((instanceOf(binding)?.channel === 'im' && !isAppInstance(binding)) ||
+      binding.recipientSource.contactField === 'applicationUserId')
   )
 }
 
-function recipientSourceOptions(binding: NotificationV2.GroupBinding): SelectOption[] {
-  const instance = instances.value.find(item => item.id === binding.instanceId)
+function recipientSourceOptions(binding: NotificationV2.GroupBinding): { value: SourceKind; label: string }[] {
   return [
-    { label: tx('外部接收地址', 'Literal recipient'), value: 'literal' },
     {
-      label: isAppInstance(binding)
-        ? tx('应用成员（App 支持多设备）', 'Application member (App supports multiple devices)')
-        : tx('应用成员', 'Application member'),
-      value: 'member',
-      disabled: Boolean(instance && !supportsNotificationMemberTarget(instance.channel) && !isAppInstance(binding))
-    }
+      value: 'literal',
+      label:
+        instanceOf(binding)?.channel === 'email'
+          ? tx('手动填写邮箱', 'Enter email')
+          : tx('手动填写手机号', 'Enter phone number')
+    },
+    { value: 'member', label: tx('选择平台成员', 'Choose members') },
+    { value: 'recipientGroup', label: tx('选择接收组', 'Choose a recipient group') }
   ]
+}
+
+function changeChatTarget(binding: NotificationV2.GroupBinding, kind: string) {
+  if (kind === 'user_id' || kind === 'chat_id') {
+    binding.recipientSource = { kind: 'literal', recipient: { kind, address: '' } }
+  }
+}
+
+function addressLabel(binding: NotificationV2.GroupBinding) {
+  switch (instanceOf(binding)?.channel) {
+    case 'email':
+      return tx('收件邮箱', 'Recipient email')
+    case 'webhook':
+      return tx('Webhook 地址', 'Webhook URL')
+    case 'im':
+      return binding.recipientSource.kind === 'literal' && binding.recipientSource.recipient.kind === 'user_id'
+        ? tx('用户编号', 'User ID')
+        : tx('群聊编号', 'Chat ID')
+    default:
+      return tx('接收手机号', 'Recipient phone')
+  }
+}
+
+const recipientGroups = ref<RecipientGroup[]>([])
+const groupsLoading = ref(false)
+const groupLoadFailed = ref(false)
+let groupController: AbortController | undefined
+async function loadRecipientGroups(refresh = false) {
+  if (groupsLoading.value || (!refresh && groupController && !groupLoadFailed.value)) return
+  const controller = new AbortController()
+  groupController = controller
+  groupsLoading.value = true
+  groupLoadFailed.value = false
+  try {
+    const result = await peopleApi.groups(controller.signal)
+    if (!controller.signal.aborted) recipientGroups.value = result.items
+  } catch {
+    if (!controller.signal.aborted) groupLoadFailed.value = true
+  } finally {
+    if (!controller.signal.aborted) groupsLoading.value = false
+  }
+}
+function recipientGroupOptions(binding: NotificationV2.GroupBinding) {
+  const channel = instanceOf(binding)?.channel
+  return recipientGroups.value.map(g => {
+    const count = channel === 'voice' ? undefined : g.reachable?.[channel === 'email' ? 'email' : 'sms']
+    return {
+      label: count == null ? g.name : g.name + ' · ' + tx(`${count} 人可达`, `${count} reachable`),
+      value: g.id
+    }
+  })
 }
 
 async function searchMembers(query = '') {
@@ -602,6 +607,21 @@ async function searchMembers(query = '') {
   }
 }
 
+// Only an inactive native policy with a confirmed publication state may
+// release its last channel without requiring a replacement account.
+const canClearBindings = computed(() => {
+  const group = selectedGroup.value
+  return (
+    editorMode.value === 'edit' && group?.migrationState === 'native' && statuses.value[group.id]?.published === false
+  )
+})
+
+function recheckSmsTemplate(binding: NotificationV2.GroupBinding) {
+  if (bindingErrorFields.value[binding.bindingId] !== 'template-id' || !smsTemplates(binding)) return
+  if (validateBindings() && errorText.value === tx('请修正方案配置中的错误。', 'Fix the policy configuration errors.'))
+    errorText.value = ''
+}
+
 function validateBindings() {
   const errors: Record<string, string> = {}
   const errorFields: Record<string, string> = {}
@@ -609,44 +629,57 @@ function validateBindings() {
     errors[bindingId] = message
     errorFields[bindingId] = field
   }
-  if (!draftName.value.trim()) errors.name = tx('策略名称不能为空。', 'Policy name is required.')
-  if (bindings.value.length === 0) errors.bindings = tx('至少添加一条绑定。', 'Add at least one binding.')
+  if (!draftName.value.trim()) errors.name = tx('方案名称不能为空。', 'Policy name is required.')
+  if (!bindings.value.length && !canClearBindings.value)
+    errors.bindings = tx('至少添加一条绑定。', 'Add at least one binding.')
   bindings.value.forEach(binding => {
     const recipient = binding.recipientSource
     if (!binding.instanceId)
-      setBindingError(binding.bindingId, 'instance', tx('请选择通知实例。', 'Choose a notification instance.'))
-    const instance = instances.value.find(item => item.id === binding.instanceId)
-    if (recipient.kind === 'literal') {
-      if (!recipient.recipient.address.trim())
-        setBindingError(
+      return setBindingError(binding.bindingId, 'instance', tx('请选择通知渠道。', 'Choose a channel.'))
+    const instance = instanceOf(binding)
+    if (recipient.kind === 'recipientGroup') {
+      if (!recipient.recipientGroupId)
+        return setBindingError(binding.bindingId, 'recipient-group', tx('请选择接收组。', 'Select a recipient group.'))
+      if (instance && !supportsNotificationMemberTarget(instance.channel))
+        return setBindingError(
+          binding.bindingId,
+          'instance',
+          tx('该渠道不支持接收组。', 'This channel does not support groups.')
+        )
+    }
+    if (recipient.kind === 'literal' && !groupTarget(binding)) {
+      const { kind, address } = recipient.recipient
+      if (!address.trim())
+        return setBindingError(binding.bindingId, 'recipient-address', tx('请填写', 'Enter ') + addressLabel(binding))
+      if (instance && kind !== addressKind(instance.channel) && !(instance.channel === 'im' && kind === 'user_id'))
+        return setBindingError(
+          binding.bindingId,
+          'instance',
+          tx('请重新选择对应的通知渠道。', 'Select the matching channel again.')
+        )
+      if (kind === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address.trim()))
+        return setBindingError(
           binding.bindingId,
           'recipient-address',
-          tx('请填写直接接收目标。', 'Enter a literal recipient.')
+          tx('请填写有效的收件邮箱。', 'Enter a valid email address.')
         )
-      const compatibleRecipient: Record<NotificationV2.Channel, string[]> = {
-        email: ['email'],
-        sms: ['phone'],
-        voice: ['phone'],
-        im: ['chat_id', 'user_id'],
-        webhook: ['webhook']
-      }
-      if (instance && !compatibleRecipient[instance.channel].includes(recipient.recipient.kind))
-        setBindingError(
+      if (kind === 'phone' && !/^\+?[1-9]\d{6,14}$/.test(address.trim()))
+        return setBindingError(
           binding.bindingId,
-          'recipient-kind',
-          tx('接收地址类型与实例通道不匹配。', 'Recipient kind does not match the instance channel.')
+          'recipient-address',
+          tx('请输入 7 至 15 位手机号，可加国际区号。', 'Enter 7–15 digits with an optional country code.')
         )
     }
     if (recipient.kind === 'member' && !recipient.userId)
       setBindingError(binding.bindingId, 'member', tx('请选择成员。', 'Choose a member.'))
     if (recipient.kind === 'member') {
-      if ((instance?.channel === 'im' && !isAppInstance(binding)) || recipient.contactField === 'applicationUserId') {
+      if (isUnsupportedMemberTarget(binding)) {
         setBindingError(
           binding.bindingId,
           'member',
           tx(
-            '当前成员接收方式不可用，请更换联系字段或使用外部接收地址。',
-            'This member contact is unsupported. Choose another contact field or use an external recipient.'
+            '当前成员接收方式不可用，请重新选择收件人。',
+            'This member contact is unsupported. Choose a new recipient.'
           )
         )
       } else if (
@@ -656,38 +689,46 @@ function validateBindings() {
       ) {
         setBindingError(
           binding.bindingId,
-          'contact-field',
-          tx('成员联系字段与实例通道不匹配。', 'Member contact field does not match the instance channel.')
+          'member',
+          tx('请选择支持当前渠道的成员。', 'Choose members for this channel.')
         )
       }
     }
+    if (errors[binding.bindingId]) return
     const content = binding.contentBinding
+    if (!contentModes(binding).includes(content.kind))
+      return setBindingError(
+        binding.bindingId,
+        'instance',
+        tx('当前渠道不支持此消息内容，请重新选择。', 'Choose content supported by the channel.')
+      )
     if (content.kind === 'text' && !content.text.trim())
-      setBindingError(binding.bindingId, 'text', tx('请填写文本内容。', 'Enter text content.'))
+      setBindingError(binding.bindingId, 'text', tx('请填写正文。', 'Enter the message body.'))
     if (content.kind === 'template') {
-      if (!content.templateId.trim() || !content.locale.trim())
-        setBindingError(
+      const codes = smsTemplates(binding)
+      if (codes && !codes.includes(content.templateId.trim()))
+        return setBindingError(
           binding.bindingId,
           'template-id',
-          tx('模板 ID 与语言不能为空。', 'Template ID and locale are required.')
+          tx(
+            '请选择已授权的模板。没有可用模板时请联系管理员。',
+            'Choose an approved template code or ask your administrator to add it.'
+          )
         )
-      try {
-        const parsed = JSON.parse(templateMappings[binding.bindingId] || '{}')
-        if (
-          !parsed ||
-          typeof parsed !== 'object' ||
-          Array.isArray(parsed) ||
-          Object.values(parsed).some(value => typeof value !== 'string')
-        )
-          throw new Error()
-        content.paramsMapping = parsed
-      } catch {
+      if (!content.templateId.trim())
+        return setBindingError(binding.bindingId, 'template-id', tx('请填写服务商模板编号。', 'Enter a template code.'))
+      const issue = mappingError(templateMappings[binding.bindingId] || [])
+      if (issue)
         setBindingError(
           binding.bindingId,
           'params',
-          tx('参数映射必须是字符串值 JSON 对象。', 'Parameter mapping must be a JSON object with string values.')
+          issue === 'duplicate'
+            ? tx('变量名重复，请为每个变量只选择一次数据。', 'Each template variable must be unique.')
+            : tx(
+                '请补全变量名和对应数据，或删除空行。',
+                'Complete the variable name and source or delete the empty row.'
+              )
         )
-      }
     }
   })
   bindingErrors.value = errors
@@ -695,7 +736,19 @@ function validateBindings() {
   return Object.keys(errors).length === 0
 }
 
+function refreshList() {
+  message.value = successText.value = ''
+  return loadPage()
+}
+
+function createFromTemplate() {
+  resetDraft()
+  errorText.value = message.value = successText.value = ''
+  policyId.value = ''
+}
+
 function openCreate() {
+  errorText.value = message.value = successText.value = ''
   resetDraft()
   editorMode.value = 'create'
   pendingSave.value = null
@@ -710,35 +763,48 @@ async function openEdit(row: NotificationV2.GroupView) {
   detailController.value?.abort()
   const controller = new AbortController()
   detailController.value = controller
-  const generation = ++viewGeneration.value
+  const generation = viewGeneration.value
+  const status = statuses.value[row.id]
+  if (capabilities.value.canManage && !status && policyMode(row, true) !== 'locked') return
   try {
     const response = await notificationV2.getGroup(row.id, controller.signal)
-    if (generation !== viewGeneration.value) return
+    if (generation !== viewGeneration.value || controller.signal.aborted) return
     const group = response.data
+    if (group.version !== row.version) {
+      await loadPage()
+      errorText.value = tx('方案已更新，请重新打开。', 'Policy changed. Reopen the editor.')
+      return
+    }
+    if (policyMode(group, true) !== 'standard') {
+      if (status) editState.value = saveState(group, status)
+      policyId.value = group.id
+      return
+    }
     resetDraft()
     selectedGroup.value = group
-    editorMode.value = isNotificationGroupEditable(group.migrationState) ? 'edit' : 'view'
+    editorMode.value =
+      capabilities.value.canManage && isNotificationGroupEditable(group.migrationState) ? 'edit' : 'view'
     pendingSave.value = null
     draftName.value = group.name
-    draftEnabled.value = group.enabled
+    if (status) editState.value = saveState(group, status)
     bindings.value = groupMemberBindings(cloneNotificationGroupBindings(group.bindings))
     bindings.value.forEach(binding => {
-      if (binding.contentBinding.kind === 'template') {
-        templateMappings[binding.bindingId] = JSON.stringify(binding.contentBinding.paramsMapping, null, 2)
-      }
+      const content = binding.contentBinding
+      templateMappings[binding.bindingId] = content.kind === 'template' ? mappingRows(content) : []
+      if (binding.recipientSource.kind === 'recipientGroup') void loadRecipientGroups()
     })
     modal.value = true
     if (bindings.value.some(binding => binding.recipientSource.kind === 'member')) void searchMembers()
   } catch (error) {
     if (!controller.signal.aborted && !(error instanceof NotificationSessionChangedError))
-      errorText.value = notificationErrorMessage(error, '读取通知策略失败。', 'Could not load the group.')
+      errorText.value = notificationErrorMessage(error, '读取通知方案失败。', 'Could not load the group.')
   }
 }
 
 function buildGroupBody(): NotificationV2.GroupCreate | NotificationV2.GroupUpdate {
   if (!validateBindings()) {
     focusFirstInvalidGroupField()
-    throw new Error(tx('请修正策略配置中的错误。', 'Fix the policy configuration errors.'))
+    throw new Error(tx('请修正方案配置中的错误。', 'Fix the policy configuration errors.'))
   }
   const normalizedBindings = cloneNotificationGroupBindings(bindings.value).flatMap(binding => {
     if (binding.recipientSource.kind !== 'member') return [binding]
@@ -757,24 +823,18 @@ function buildGroupBody(): NotificationV2.GroupCreate | NotificationV2.GroupUpda
       binding.contentBinding.title = binding.contentBinding.title.trim()
       binding.contentBinding.text = binding.contentBinding.text.trim()
     } else {
+      binding.contentBinding.paramsMapping = mappingPayload(templateMappings[binding.bindingId] || [])
       binding.contentBinding.templateId = binding.contentBinding.templateId.trim()
-      binding.contentBinding.locale = binding.contentBinding.locale.trim()
+      binding.contentBinding.locale = legacySms(binding) ? '' : binding.contentBinding.locale.trim()
     }
   })
-  const base = { name: draftName.value.trim(), enabled: draftEnabled.value, bindings: normalizedBindings }
+  const base = {
+    name: draftName.value.trim(),
+    ...editState.value,
+    enabled: normalizedBindings.length > 0 && editState.value.enabled,
+    bindings: normalizedBindings
+  }
   return editorMode.value === 'edit' ? { ...base, expectedVersion: selectedGroup.value!.version } : base
-}
-
-async function saveAndPublish() {
-  if (pendingSave.value || pendingPublish.value || saving.value) return
-  publishAfterSave.value = true
-  draftEnabled.value = true
-  await saveGroup()
-}
-
-async function saveDraft() {
-  if (!pendingSave.value) publishAfterSave.value = false
-  await saveGroup()
 }
 
 async function saveGroup() {
@@ -788,9 +848,9 @@ async function saveGroup() {
       if (
         body.enabled &&
         editorMode.value === 'edit' &&
-        !canEnableNotificationGroup(selectedGroup.value!.migrationState)
+        !isNotificationGroupEditable(selectedGroup.value!.migrationState)
       ) {
-        throw new Error(tx('该策略尚未准备好，暂时不能启用。', 'This policy is not ready to be enabled yet.'))
+        throw new Error(tx('该方案尚未准备好，暂时不能启用。', 'This policy is not ready to be enabled yet.'))
       }
       pendingSave.value = {
         key: notificationV2.createIdempotencyKey(),
@@ -798,57 +858,51 @@ async function saveGroup() {
         groupId: editorMode.value === 'edit' ? selectedGroup.value!.id : undefined
       }
     } catch (error) {
-      errorText.value = notificationErrorMessage(error, '策略配置无效。', 'The policy configuration is invalid.')
+      errorText.value = notificationErrorMessage(error, '方案配置无效。', 'The policy configuration is invalid.')
       return
     }
   }
   saving.value = true
   const pending = pendingSave.value
   try {
-    const saved = pending.groupId
-      ? await notificationV2.updateGroup(pending.groupId, pending.body as NotificationV2.GroupUpdate, pending.key)
-      : await notificationV2.createGroup(pending.body as NotificationV2.GroupCreate, pending.key)
+    if (pending.groupId)
+      await notificationV2.updateGroup(pending.groupId, pending.body as NotificationV2.GroupUpdate, pending.key)
+    else await notificationV2.createGroup(pending.body, pending.key)
+    if (pendingSave.value !== pending) return
     pendingSave.value = null
     modal.value = false
-    successText.value = tx('已保存，发布后生效。', 'Saved. Publish to activate.')
-    await loadPage()
-    if (publishAfterSave.value && saved?.data) {
-      successText.value = tx('配置已保存，正在发布。', 'Configuration saved. Publishing.')
-      // List refresh clears the display cache and reloads it asynchronously.
-      // The publish response is the authoritative result of this operation.
-      const status = await publishForCommunityAlerts(saved.data)
-      successText.value =
-        status?.published && status.effectiveGroupRevision === saved.data.revision
-          ? tx('通知策略已保存并生效。', 'Policy saved and published.')
-          : tx('已保存，生效状态未确认，请刷新查看。', 'Saved. Publication is unconfirmed; refresh to check.')
-    }
+    await policySaved()
   } catch (error) {
+    if (pendingSave.value !== pending) return
     if (error instanceof NotificationClientError && error.outcomeUncertain) {
-      errorText.value = tx(
-        '保存结果未确认。请使用同一请求重试；系统不会创建第二个版本。',
-        'Save result is unknown. Retry the same request; this will not create a second version.'
-      )
+      errorText.value = tx('保存结果未确认，请重试。', 'Save result unconfirmed. Retry the same request.')
     } else if (error instanceof NotificationClientError && error.httpStatus === 409) {
       pendingSave.value = null
       versionConflict.value = true
       errorText.value = tx(
-        '组版本已被其他管理员修改，请刷新并重新确认。',
-        'Another administrator changed this group. Refresh and review before saving again.'
+        '方案状态已变化或渠道不可用，请刷新后检查。',
+        'Policy changed or unavailable. Refresh and review before saving again.'
       )
     } else {
       pendingSave.value = null
-      errorText.value = notificationErrorMessage(error, '保存通知策略失败。', 'Could not save notification group.')
+      errorText.value = notificationErrorMessage(error, '保存通知方案失败。', 'Could not save notification group.')
       if (error instanceof NotificationClientError) {
         const fields =
           (error.details as { fields?: Array<{ field: string; reason: string }> } | undefined)?.fields || []
         fields.forEach(field => {
-          const binding = bindings.value.find(
-            item =>
-              field.field.includes(item.bindingId) ||
-              Object.values(memberBindingIds[item.bindingId] || {}).some(id => field.field.includes(id))
-          )
+          const index = /^bindings\[(\d+)\]/.exec(field.field)
+          const binding = index
+            ? bindings.value[Number(index[1])]
+            : bindings.value.find(
+                item =>
+                  field.field.includes(item.bindingId) ||
+                  Object.values(memberBindingIds[item.bindingId] || {}).some(id => field.field.includes(id))
+              )
           if (binding) {
-            bindingErrors.value[binding.bindingId] = field.reason
+            bindingErrors.value[binding.bindingId] =
+              field.reason === 'template_not_allowed'
+                ? tx('模板授权已变更，请刷新并重新选择模板。', 'Reload and select an approved template.')
+                : field.reason
             bindingErrorFields.value[binding.bindingId] = bindingControlForErrorPath(field.field)
           }
         })
@@ -865,7 +919,10 @@ async function reloadConflictedGroup() {
   const row = selectedGroup.value
   pendingSave.value = null
   versionConflict.value = false
-  await openEdit(row)
+  await loadPage()
+  const current = rows.value.find(item => item.id === row.id)
+  if (current) await openEdit(current)
+  else closeEditor()
 }
 
 function closeEditor() {
@@ -875,12 +932,48 @@ function closeEditor() {
 }
 
 const columns: DataTableColumns<NotificationV2.GroupView> = [
-  { title: tx('策略名称', 'Policy'), key: 'name', minWidth: 160 },
+  {
+    title: tx('方案名称', 'Policy'),
+    key: 'name',
+    minWidth: 200,
+    render: row => (
+      <NSpace size="small" align="center">
+        {row.name}
+        {selected.value?.nativeGroupId === row.id ? (
+          <NTag size="small" type="info" bordered={false}>
+            {tx('默认', 'Default')}
+          </NTag>
+        ) : null}
+      </NSpace>
+    )
+  },
   {
     title: tx('状态', 'State'),
-    key: 'migrationState',
-    minWidth: 180,
-    render: row => policyState(row)
+    key: 'status',
+    width: 210,
+    render: row => {
+      const status = statuses.value[row.id]
+      const editable = policyMode(row, true) !== 'locked'
+      const state = policyState(row)
+      return (
+        <NSpace size="small" align="center">
+          {status && editable && capabilities.value.canManage && !state.awaiting ? (
+            <NSwitch
+              size="small"
+              value={status.published}
+              aria-label={tx('启用方案', 'Enable policy') + ' ' + row.name}
+              disabled={blocked.value || loading.value || (!status.published && !row.bindings.length)}
+              loading={busy.value && pending.value?.id === row.id}
+              onUpdateValue={value => actions.toggle(row, Boolean(value))}
+            />
+          ) : null}
+          <NTag size="small" type={state.tone} bordered={false}>
+            {state.label}
+          </NTag>
+          {hasChanges(row) ? <small>{tx('修改待发布', 'Changes pending')}</small> : null}
+        </NSpace>
+      )
+    }
   },
   {
     title: tx('通知渠道', 'Channels'),
@@ -889,7 +982,7 @@ const columns: DataTableColumns<NotificationV2.GroupView> = [
     render: row =>
       [
         ...new Set(
-          row.bindings.map(
+          (row.bindings || []).map(
             binding =>
               instances.value.find(item => item.id === binding.instanceId)?.name ||
               tx('渠道不可用', 'Unavailable channel')
@@ -897,76 +990,56 @@ const columns: DataTableColumns<NotificationV2.GroupView> = [
         )
       ].join('、') || '—'
   },
-  { title: tx('发送项', 'Delivery items'), key: 'bindings', width: 100, render: row => row.bindings.length },
   {
     title: tx('操作', 'Actions'),
     key: 'actions',
-    width: 330,
-    render: row => (
-      <NSpace size="small" align="center">
-        {row.migrationState === 'native' ? (
-          <>
-            <NButton
-              size="small"
-              disabled={!capabilities.value.canRead || Boolean(pendingPublish.value)}
-              onClick={() => openEdit(row)}
-            >
-              {isNotificationGroupEditable(row.migrationState) && capabilities.value.canManage
-                ? tx('编辑', 'Edit')
-                : tx('只读查看', 'View only')}
+    width: 260,
+    render: row => {
+      const status = statuses.value[row.id]
+      const editable = capabilities.value.canManage && policyMode(row, true) !== 'locked'
+      const disabled = blocked.value || loading.value
+      const isDefault = selected.value?.nativeGroupId === row.id
+      return (
+        <NSpace align="center" size="medium">
+          <NButton
+            text
+            type="primary"
+            disabled={disabled || !capabilities.value.canRead || (editable && !status)}
+            onClick={() => openEdit(row)}
+          >
+            {editable ? tx('编辑', 'Edit') : tx('查看', 'View only')}
+          </NButton>
+          {status === null ? (
+            <NButton text type="primary" disabled={disabled} onClick={() => loadPage()}>
+              {tx('刷新', 'Refresh')}
             </NButton>
-            {isTenantAdmin.value ? (
-              <NButton
-                size="small"
-                type="primary"
-                disabled={
-                  !row.enabled ||
-                  Boolean(
-                    !pendingPublish.value &&
-                      publishStatuses.value[row.id]?.published &&
-                      publishStatuses.value[row.id]?.effectiveGroupRevision === row.revision
-                  ) ||
-                  Boolean(publishLoading.value[row.id]) ||
-                  Boolean(pendingPublish.value && pendingPublish.value.groupId !== row.id) ||
-                  publishSaving.value
-                }
-                loading={
-                  publishLoading.value[row.id] || (publishSaving.value && pendingPublish.value?.groupId === row.id)
-                }
-                onClick={() => publishForCommunityAlerts(row)}
-              >
-                {nativePublishLabel(row)}
-              </NButton>
-            ) : null}
-            {isTenantAdmin.value && publishStatuses.value[row.id]?.published ? (
-              <NButton
-                size="small"
-                type="warning"
-                disabled={Boolean(publishLoading.value[row.id]) || Boolean(pendingPublish.value) || publishSaving.value}
-                loading={
-                  publishLoading.value[row.id] || (publishSaving.value && pendingPublish.value?.groupId === row.id)
-                }
-                onClick={() => stopCommunityAlerts(row)}
-              >
-                {tx('停用策略', 'Disable policy')}
-              </NButton>
-            ) : null}
-            {publishErrors.value[row.id] ? (
-              <div class="text-xs" role="status">
-                {publishErrors.value[row.id]}
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <div class="text-xs text-secondary" role="status">
-            {tx(
-              '此行是通知策略生成的告警入口，请在“通知策略”中维护。',
-              'This is an alert entry generated from a new notification group. Manage it under “New notification groups”.'
-            )}
-          </div>
-        )}
-      </NSpace>
-    )
+          ) : null}
+          {status?.published && status.ready === false && !disabled ? (
+            <a class="text-primary" href="/notification-center/channels">
+              {tx('检查渠道', 'Check channels')}
+            </a>
+          ) : null}
+          {editable && status && row.bindings.length && (hasChanges(row) || policyState(row).awaiting) ? (
+            <NButton text type="primary" disabled={disabled} onClick={() => actions.toggle(row, true)}>
+              {hasChanges(row) ? tx('发布修改', 'Apply changes') : tx('发布', 'Publish')}
+            </NButton>
+          ) : null}
+          {capabilities.value.canManage && (isDefault || actions.canSetDefault(row.id)) ? (
+            <NButton
+              text
+              type="primary"
+              disabled={disabled}
+              onClick={() => actions.setDefault(isDefault ? '' : row.id)}
+            >
+              {isDefault ? tx('取消默认', 'Clear default') : tx('设为默认', 'Set as default')}
+            </NButton>
+          ) : null}
+          {status && !status.published && !row.bindings.length ? (
+            <small>{tx('请先添加发送项', 'Add a delivery first')}</small>
+          ) : null}
+        </NSpace>
+      )
+    }
   }
 ]
 
@@ -982,23 +1055,32 @@ const previewText = computed(() =>
   bindings.value
     .map((binding, index) => {
       const instance = instances.value.find(item => item.id === binding.instanceId)
+      const source = binding.recipientSource
       const recipient =
-        binding.recipientSource.kind === 'member'
-          ? `${selectedMembers(binding)
-              .map(
-                id =>
-                  memberOptions.value.find(option => option.value === id)?.label || tx('所选成员', 'Selected member')
-              )
-              .join(
-                '、'
-              )}${binding.recipientSource.contactField === 'appDevice' ? tx('的全部有效手机', ' — all active phones') : ''}`
-          : `${binding.recipientSource.recipient.kind}:${binding.recipientSource.recipient.address || '—'}`
+        source.kind === 'recipientGroup'
+          ? recipientGroups.value.find(g => g.id === source.recipientGroupId)?.name ||
+            tx('所选接收组', 'Selected group')
+          : source.kind === 'member'
+            ? `${selectedMembers(binding)
+                .map(
+                  id =>
+                    memberOptions.value.find(option => option.value === id)?.label || tx('所选成员', 'Selected member')
+                )
+                .join('、')}${source.contactField === 'appDevice' ? tx('的全部有效手机', ' — all active phones') : ''}`
+            : groupTarget(binding)
+              ? tx('账号绑定的群', 'Linked group')
+              : source.recipient.address || '—'
       const content =
         binding.contentBinding.kind === 'text'
-          ? binding.contentBinding.text || '—'
+          ? isOriginal(binding.contentBinding)
+            ? tx('原始消息', 'Original message')
+            : displayTokens(
+                [binding.contentBinding.title, binding.contentBinding.text].filter(Boolean).join(' · '),
+                messageVariables(tx)
+              ) || '—'
           : isAppAlarmPreset(binding)
             ? tx('告警标题 + 告警详情，点击查看对应告警', 'Alert title and details, with a link to the alert')
-            : `${binding.contentBinding.templateId || '—'} · ${binding.contentBinding.locale || '—'}`
+            : binding.contentBinding.templateId || '—'
       return `${index + 1}. ${instance?.name || binding.instanceId || '—'} → ${recipient} → ${content}`
     })
     .join('\n')
@@ -1011,14 +1093,72 @@ onMounted(loadPage)
   <NCard>
     <div class="flex flex-wrap items-center justify-between gap-12px mb-12px">
       <div>
-        <div class="text-lg font-600">{{ tx('通知策略', 'Notification policies') }}</div>
+        <div class="text-16px font-600">{{ tx('公共通知方案', 'Shared notification policies') }}</div>
+        <div class="mt-4px text-13px text-secondary">
+          {{
+            tx(
+              '保存后，引用此方案的规则会使用新配置。默认方案仅用于选择了“跟随租户默认”的告警。',
+              'Changes affect all linked rules. Only alerts set to inherit use the default.'
+            )
+          }}
+        </div>
       </div>
-      <NButton type="primary" :disabled="!capabilities.canManage" @click="openCreate">
-        {{ tx('新建通知策略', 'Create policy') }}
-      </NButton>
+      <div class="flex flex-wrap items-center gap-12px">
+        <NButton :loading="loading" :disabled="blocked" @click="refreshList">
+          <template #icon><RefreshOutline /></template>
+          {{ tx('刷新', 'Refresh') }}
+        </NButton>
+        <div v-if="capabilities.canManage" class="policy-create-actions">
+          <NButton type="primary" :disabled="blocked || loading || listUnavailable" @click="createFromTemplate">
+            <template #icon><AddOutline /></template>
+            {{ tx('从消息模板新建', 'Create from template') }}
+          </NButton>
+          <NButton type="primary" :disabled="blocked || loading || listUnavailable" @click="openCreate">
+            <template #icon><AddOutline /></template>
+            {{ tx('自定义新建', 'Create custom policy') }}
+          </NButton>
+        </div>
+      </div>
     </div>
-    <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
-    <NAlert v-if="successText" type="success" class="mb-12px">{{ successText }}</NAlert>
+    <NAlert v-if="message" type="warning" class="mb-12px">
+      {{ message }}
+      <NButton v-if="pending" size="small" :loading="busy" @click="actions.retry">
+        {{ tx('重试', 'Retry same request') }}
+      </NButton>
+    </NAlert>
+    <NAlert v-if="defaultError" type="warning" class="mb-12px">
+      {{ tx('默认方案读取失败，请刷新。', 'Could not load the default. Refresh to retry.') }}
+    </NAlert>
+    <NAlert v-else-if="selected && (!selected.ready || selected.eventType === 'direct')" type="warning" class="mb-12px">
+      {{
+        tx('默认方案不可用，跟随默认的告警暂停发送。', 'The default is unavailable. Alerts inheriting it cannot send.')
+      }}
+      <NButton
+        v-if="!rows.some(row => row.id === selected?.nativeGroupId)"
+        text
+        type="primary"
+        :disabled="blocked || loading"
+        @click="actions.setDefault('')"
+      >
+        {{ tx('取消默认', 'Clear default') }}
+      </NButton>
+    </NAlert>
+    <PolicyEditor
+      v-if="policyId !== null"
+      :id="policyId"
+      :instances="
+        instances.filter(i => !plugins.some(p => p.id === i.pluginRegistrationId && p.pluginId === aliyunSms.pluginId))
+      "
+      :manage="capabilities.canManage"
+      :state="editState"
+      @close="policyId = null"
+      @saved="policySaved"
+    />
+    <NAlert v-if="retrying" type="info" class="mb-12px">
+      {{ tx('通知服务暂时无法连接，正在自动重试…', 'Reconnecting to the notification service…') }}
+    </NAlert>
+    <NAlert v-else-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
+    <NAlert v-if="successText && !message && !errorText" type="success" class="mb-12px">{{ successText }}</NAlert>
     <NAlert v-if="!notificationApiConfigured" type="info" class="mb-12px">
       {{
         tx(
@@ -1027,9 +1167,16 @@ onMounted(loadPage)
         )
       }}
     </NAlert>
-    <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="row => row.id" :scroll-x="880" />
-    <div class="mt-12px flex justify-end">
-      <NPagination v-model:page="currentPage" :page-size="pageSize" :item-count="total" @update:page="loadPage" />
+    <NDataTable
+      v-if="!listUnavailable"
+      :columns="columns"
+      :data="rows"
+      :loading="loading"
+      :row-key="row => row.id"
+      :scroll-x="880"
+    />
+    <div v-if="total > pageSize || currentPage > 1" class="mt-12px flex justify-end">
+      <NPagination v-model:page="currentPage" :page-size="pageSize" :item-count="total" @update:page="loadPage()" />
     </div>
 
     <NModal
@@ -1038,10 +1185,10 @@ onMounted(loadPage)
       class="notification-policy-editor"
       :title="
         editorMode === 'create'
-          ? tx('新建通知策略', 'Create notification policy')
+          ? tx('新建通知方案', 'Create notification policy')
           : editorMode === 'view'
-            ? tx('通知策略只读详情', 'Read-only group details')
-            : tx('编辑通知策略', 'Edit notification policy')
+            ? tx('通知方案只读详情', 'Read-only group details')
+            : tx('编辑通知方案', 'Edit notification policy')
       "
       :style="{ width: 'min(820px, calc(100vw - 32px))' }"
       :mask-closable="!pendingSave"
@@ -1052,7 +1199,7 @@ onMounted(loadPage)
       <div class="policy-editor-scroll">
         <NForm label-placement="top" :show-feedback="false" class="policy-form">
           <NFormItem
-            :label="tx('策略名称', 'Policy name')"
+            :label="tx('方案名称', 'Policy name')"
             :validation-status="bindingErrors.name ? 'error' : undefined"
             :feedback="bindingErrors.name"
           >
@@ -1066,31 +1213,16 @@ onMounted(loadPage)
               {{ bindingErrors.name }}
             </div>
           </NFormItem>
-          <details v-if="selectedGroup" class="mb-12px text-secondary">
-            <summary>{{ tx('配置版本详情', 'Configuration version details') }}</summary>
-            {{
-              tx(
-                `revision ${selectedGroup.revision} · version ${selectedGroup.version} · ${migrationLabel(selectedGroup.migrationState)}`,
-                `revision ${selectedGroup.revision} · version ${selectedGroup.version} · ${migrationLabel(selectedGroup.migrationState)}`
-              )
-            }}
-          </details>
-          <NAlert
-            v-if="selectedGroup && selectedGroup.migrationState === 'projection_pending'"
-            type="warning"
-            class="mb-12px"
-          >
-            {{ tx('历史策略尚未迁移，仅供查看。', 'Historical policy not migrated; read-only.') }}
+          <NAlert v-if="editorMode !== 'view' && !editState.enabled" type="info" class="mb-12px">
+            {{ tx('保存后仍为停用，可在列表中启用。', 'This policy stays disabled until enabled in the list.') }}
           </NAlert>
-          <NAlert v-if="selectedGroup?.migrationState === 'legacy_unmigrated'" type="info" class="mb-12px">
-            {{
-              tx(
-                '历史配置仅供查看，不能用于新告警。',
-                'This historical configuration is read only and cannot be used for new alerts.'
-              )
-            }}
+          <NAlert v-if="selectedGroup?.migrationState === 'binding_upgrade_required'" type="warning" class="mb-12px">
+            {{ tx('当前客户端不支持此方案，请升级后编辑。', 'Upgrade the client to edit this policy.') }}
           </NAlert>
           <div class="policy-section-title">{{ tx('发送设置', 'Delivery settings') }}</div>
+          <NAlert v-if="!bindings.length && canClearBindings" type="info" class="mb-12px">
+            {{ tx('移除全部发送项后，方案将保持停用。', 'Without delivery items the policy will stay disabled.') }}
+          </NAlert>
           <NAlert v-if="bindingErrors.bindings" type="error" class="mb-12px">{{ bindingErrors.bindings }}</NAlert>
           <NCard
             v-for="(binding, index) in bindings"
@@ -1108,7 +1240,7 @@ onMounted(loadPage)
             </div>
             <NFormItem :label="tx('通知渠道', 'Notification channel')">
               <NSelect
-                v-model:value="binding.instanceId"
+                :value="binding.instanceId"
                 :options="instanceOptions"
                 :disabled="formReadOnly"
                 :aria-label="tx('通知渠道', 'Notification channel')"
@@ -1120,219 +1252,136 @@ onMounted(loadPage)
                 "
                 :input-props="groupFieldAriaProps('instance', binding.bindingId)"
                 filterable
-                @update:value="changeInstance(binding)"
+                @update:value="id => changeInstance(binding, id)"
               />
             </NFormItem>
-            <div v-if="binding.instanceId" class="delivery-fields">
-              <NButton
-                v-if="isAppInstance(binding) && !isAppAlarmPreset(binding)"
-                class="mb-12px"
-                :disabled="formReadOnly"
-                @click="useAppAlarm(binding)"
-              >
-                {{ tx('使用 App 告警模板', 'Use App alert template') }}
-              </NButton>
-              <NFormItem
-                v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]"
-                :label="tx('接收对象', 'Recipient source')"
-              >
-                <NSelect
+            <div v-if="binding.instanceId && instanceOf(binding)" class="delivery-fields">
+              <p v-if="groupTarget(binding)" class="target-hint">
+                {{ tx('发送到此渠道账号绑定的群，无需填写收件人。', 'Sends to the group linked to this account.') }}
+              </p>
+              <template v-else>
+                <DeliveryChoice
+                  v-if="supportsNotificationMemberTarget(instanceOf(binding)!.channel)"
+                  :name="groupFieldId('recipient-source', binding.bindingId)"
+                  :label="tx('发送给谁', 'Send to')"
                   :value="binding.recipientSource.kind"
                   :options="recipientSourceOptions(binding)"
                   :disabled="formReadOnly"
-                  :aria-label="tx('接收对象', 'Recipient source')"
-                  :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-source' ? 'true' : undefined"
-                  :aria-describedby="
-                    bindingErrorFields[binding.bindingId] === 'recipient-source'
-                      ? `${groupFieldId('recipient-source', binding.bindingId)}-error`
-                      : undefined
-                  "
-                  :input-props="groupFieldAriaProps('recipient-source', binding.bindingId)"
-                  filterable
-                  @update:value="value => updateRecipientKind(binding, value as 'literal' | 'member')"
+                  @select="kind => updateRecipientKind(binding, kind)"
                 />
-              </NFormItem>
-              <template v-if="binding.recipientSource.kind === 'literal'">
-                <NFormItem :label="tx('接收地址类型', 'Recipient kind')">
-                  <NSelect
-                    v-model:value="binding.recipientSource.recipient.kind"
+                <template v-if="binding.recipientSource.kind === 'literal'">
+                  <DeliveryChoice
+                    v-if="instanceOf(binding)?.channel === 'im' && !isAppInstance(binding)"
+                    :name="groupFieldId('recipient-kind', binding.bindingId)"
+                    :label="tx('发送给谁', 'Send to')"
+                    :value="binding.recipientSource.recipient.kind"
                     :options="[
-                      { label: tx('邮箱', 'Email'), value: 'email' },
-                      { label: tx('手机号', 'Phone'), value: 'phone' },
-                      { label: 'chat_id', value: 'chat_id' },
-                      { label: 'user_id', value: 'user_id' },
-                      { label: 'Webhook', value: 'webhook' }
+                      { label: tx('群聊', 'Group chat'), value: 'chat_id' },
+                      { label: tx('个人', 'Individual'), value: 'user_id' }
                     ]"
                     :disabled="formReadOnly"
-                    :aria-label="tx('接收地址类型', 'Recipient kind')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'recipient-kind' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'recipient-kind'
-                        ? `${groupFieldId('recipient-kind', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('recipient-kind', binding.bindingId)"
-                    filterable
+                    @select="kind => changeChatTarget(binding, kind)"
                   />
-                </NFormItem>
-                <NFormItem :label="tx('接收地址', 'Recipient address')">
-                  <NInput
-                    v-model:value="binding.recipientSource.recipient.address"
-                    :disabled="formReadOnly"
-                    :input-props="groupInputProps('recipient-address', binding.bindingId)"
-                  />
-                </NFormItem>
+                  <NFormItem :label="addressLabel(binding)">
+                    <NInput
+                      v-model:value="binding.recipientSource.recipient.address"
+                      :disabled="formReadOnly"
+                      :placeholder="tx('请输入', 'Enter ') + addressLabel(binding)"
+                      :input-props="{
+                        ...groupInputProps('recipient-address', binding.bindingId),
+                        'aria-label': addressLabel(binding)
+                      }"
+                    />
+                  </NFormItem>
+                </template>
+                <div v-else-if="binding.recipientSource.kind === 'recipientGroup'">
+                  <NFormItem :label="tx('接收组', 'Recipient group')">
+                    <NSelect
+                      v-model:value="binding.recipientSource.recipientGroupId"
+                      filterable
+                      :options="recipientGroupOptions(binding)"
+                      :loading="groupsLoading"
+                      :disabled="formReadOnly"
+                      :input-props="groupFieldAriaProps('recipient-group', binding.bindingId)"
+                      :placeholder="tx('请选择接收组', 'Choose a group')"
+                    />
+                  </NFormItem>
+                  <div v-if="groupLoadFailed" class="target-hint">
+                    {{ tx('接收组加载失败。', 'Could not load groups.') }}
+                    <NButton text type="primary" @click="loadRecipientGroups(true)">{{ tx('重试', 'Retry') }}</NButton>
+                  </div>
+                  <p v-else-if="!groupsLoading && !recipientGroups.length" class="target-hint">
+                    {{ tx('暂无接收组，可在「接收对象」中创建。', 'Create a group under Recipients first.') }}
+                  </p>
+                </div>
+                <div v-else>
+                  <NAlert v-if="isUnsupportedMemberTarget(binding)" type="warning">
+                    {{
+                      tx(
+                        '当前成员接收方式不可用，请重新选择收件人。',
+                        'This member contact is unsupported. Choose a new recipient.'
+                      )
+                    }}
+                  </NAlert>
+                  <NFormItem :label="tx('接收成员（可多选）', 'Members (multiple)')">
+                    <NSelect
+                      :value="selectedMembers(binding)"
+                      multiple
+                      :options="memberOptions"
+                      :loading="memberLoading"
+                      :disabled="formReadOnly"
+                      filterable
+                      remote
+                      clearable
+                      :placeholder="tx('输入姓名搜索平台成员', 'Search members by name')"
+                      :aria-label="tx('成员', 'Member')"
+                      :input-props="groupFieldAriaProps('member', binding.bindingId)"
+                      @update:value="value => updateMembers(binding, value)"
+                      @search="searchMembers"
+                      @focus="searchMembers()"
+                    />
+                  </NFormItem>
+                  <div v-if="memberError" class="target-hint">
+                    {{ memberError }}
+                    <NButton text type="primary" @click="searchMembers()">
+                      {{ tx('重试读取成员', 'Retry member lookup') }}
+                    </NButton>
+                  </div>
+                  <p v-else-if="!isAppInstance(binding)" class="target-hint">
+                    {{
+                      instanceOf(binding)?.channel === 'email'
+                        ? tx('发送至成员资料中登记的邮箱。', 'Uses each member’s registered email.')
+                        : tx('发送至成员资料中登记的手机号。', 'Uses each member’s registered phone number.')
+                    }}
+                  </p>
+                </div>
               </template>
-              <template v-else>
-                <NAlert v-if="isUnsupportedMemberTarget(binding)" type="warning" class="mb-12px">
-                  {{
-                    tx(
-                      '当前成员接收方式不可用，请更换联系字段或使用外部接收地址。',
-                      'This member contact is unsupported. Choose another contact field or use an external recipient.'
-                    )
-                  }}
-                </NAlert>
-                <NFormItem :label="tx('接收成员（可多选）', 'Members (multiple)')">
-                  <NAlert v-if="memberError" type="error" class="mb-8px">{{ memberError }}</NAlert>
-                  <NButton v-if="memberError" size="small" :disabled="memberLoading" @click="searchMembers()">
-                    {{ tx('重试读取成员', 'Retry member lookup') }}
-                  </NButton>
-                  <NSelect
-                    :id="groupFieldId('member', binding.bindingId)"
-                    :value="selectedMembers(binding)"
-                    multiple
-                    :options="memberOptions"
-                    :loading="memberLoading"
-                    :disabled="formReadOnly"
-                    filterable
-                    remote
-                    clearable
-                    :aria-label="tx('成员', 'Member')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'member' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'member'
-                        ? `${groupFieldId('member', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('member', binding.bindingId)"
-                    @update:value="value => updateMembers(binding, value)"
-                    @search="searchMembers"
-                    @focus="searchMembers()"
-                  />
-                </NFormItem>
-                <NFormItem
-                  v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]"
-                  :label="tx('联系字段', 'Contact field')"
-                >
-                  <NSelect
-                    v-model:value="binding.recipientSource.contactField"
-                    :options="[
-                      { label: tx('邮箱', 'Email'), value: 'email' },
-                      { label: tx('手机号', 'Phone'), value: 'phone' },
-                      ...(isAppInstance(binding)
-                        ? [{ label: tx('App 全部有效手机', 'All active App devices'), value: 'appDevice' }]
-                        : [])
-                    ]"
-                    :disabled="formReadOnly"
-                    :aria-label="tx('联系字段', 'Contact field')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'contact-field' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'contact-field'
-                        ? `${groupFieldId('contact-field', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('contact-field', binding.bindingId)"
-                    filterable
-                  />
-                </NFormItem>
-              </template>
-              <div v-if="isAppAlarmPreset(binding)" class="mb-16px rounded border border-solid border-gray-200 p-12px">
-                <div class="font-600">{{ tx('设备告警内容', 'Device alarm content') }}</div>
-                <div class="mt-4px text-secondary">
+              <div v-if="isAppInstance(binding)">
+                <p v-if="isAppAlarmPreset(binding)" class="target-hint">
                   {{
                     tx(
                       '发送告警标题和详情至所选成员的全部有效手机。',
                       'Sends alert details to all active phones of the selected members.'
                     )
                   }}
-                </div>
-                <NButton
-                  text
-                  class="mt-8px"
-                  @click="advancedBindings[binding.bindingId] = !advancedBindings[binding.bindingId]"
-                >
-                  {{
-                    advancedBindings[binding.bindingId]
-                      ? tx('收起高级设置', 'Hide advanced settings')
-                      : tx('高级设置', 'Advanced settings')
-                  }}
+                </p>
+                <NButton v-else :disabled="formReadOnly" @click="useAppAlarm(binding)">
+                  {{ tx('使用 App 告警模板', 'Use App alert template') }}
                 </NButton>
               </div>
-              <div v-if="!isAppAlarmPreset(binding) || advancedBindings[binding.bindingId]">
-                <NFormItem :label="tx('内容模式', 'Content mode')">
-                  <NSelect
-                    :value="binding.contentBinding.kind"
-                    :options="[
-                      { label: tx('文本', 'Text'), value: 'text' },
-                      { label: tx('供应商模板', 'Provider template'), value: 'template' }
-                    ]"
-                    :disabled="formReadOnly"
-                    :aria-label="tx('内容模式', 'Content mode')"
-                    :aria-invalid="bindingErrorFields[binding.bindingId] === 'content-mode' ? 'true' : undefined"
-                    :aria-describedby="
-                      bindingErrorFields[binding.bindingId] === 'content-mode'
-                        ? `${groupFieldId('content-mode', binding.bindingId)}-error`
-                        : undefined
-                    "
-                    :input-props="groupFieldAriaProps('content-mode', binding.bindingId)"
-                    filterable
-                    @update:value="value => updateContentKind(binding, value as 'text' | 'template')"
-                  />
-                </NFormItem>
-                <template v-if="binding.contentBinding.kind === 'text'">
-                  <NFormItem :label="tx('标题', 'Title')">
-                    <NInput
-                      v-model:value="binding.contentBinding.title"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('title', binding.bindingId)"
-                    />
-                  </NFormItem>
-                  <NFormItem :label="tx('文本', 'Text')">
-                    <NInput
-                      v-model:value="binding.contentBinding.text"
-                      type="textarea"
-                      :autosize="{ minRows: 3, maxRows: 8 }"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('text', binding.bindingId)"
-                    />
-                  </NFormItem>
-                </template>
-                <template v-else>
-                  <NFormItem :label="tx('模板 ID', 'Template ID')">
-                    <NInput
-                      v-model:value="binding.contentBinding.templateId"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('template-id', binding.bindingId)"
-                    />
-                  </NFormItem>
-                  <NFormItem :label="tx('语言', 'Locale')">
-                    <NInput
-                      v-model:value="binding.contentBinding.locale"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('locale', binding.bindingId)"
-                    />
-                  </NFormItem>
-                  <NFormItem :label="tx('参数映射 JSON', 'Parameter mapping JSON')">
-                    <NInput
-                      v-model:value="templateMappings[binding.bindingId]"
-                      type="textarea"
-                      :autosize="{ minRows: 2, maxRows: 6 }"
-                      :disabled="formReadOnly"
-                      :input-props="groupInputProps('params', binding.bindingId)"
-                    />
-                  </NFormItem>
-                </template>
-              </div>
+              <PolicyMessage
+                v-if="!isAppAlarmPreset(binding)"
+                :key="binding.instanceId"
+                v-model="binding.contentBinding"
+                v-model:rows="templateMappings[binding.bindingId]"
+                :channel="instanceOf(binding)!.channel"
+                :modes="contentModes(binding)"
+                :codes="smsTemplates(binding)"
+                :legacy="legacySms(binding)"
+                :disabled="formReadOnly"
+                :field="name => groupFieldAriaProps(name, binding.bindingId)"
+                @template-changed="recheckSmsTemplate(binding)"
+              />
             </div>
             <div v-else class="empty-channel-hint">
               {{ tx('请选择通知渠道。', 'Choose a channel.') }}
@@ -1355,7 +1404,7 @@ onMounted(loadPage)
           </details>
           <NAlert v-if="errorText" type="error" class="mt-12px">{{ errorText }}</NAlert>
           <NButton v-if="versionConflict" class="mt-12px" @click="reloadConflictedGroup">
-            {{ tx('刷新此组后重新确认', 'Refresh this group and review again') }}
+            {{ tx('刷新方案后重新确认', 'Refresh this group and review again') }}
           </NButton>
         </NForm>
       </div>
@@ -1366,20 +1415,12 @@ onMounted(loadPage)
           </NButton>
           <NButton
             v-if="editorMode !== 'view'"
-            :disabled="!capabilities.canManage"
-            :loading="saving && !publishAfterSave"
-            @click="saveDraft"
-          >
-            {{ pendingSave ? tx('使用同一请求重试', 'Retry same request') : tx('仅保存草稿', 'Save group') }}
-          </NButton>
-          <NButton
-            v-if="editorMode !== 'view' && isTenantAdmin"
             type="primary"
-            :disabled="!capabilities.canManage || Boolean(pendingSave) || Boolean(pendingPublish)"
-            :loading="saving && publishAfterSave"
-            @click="saveAndPublish"
+            :loading="saving"
+            :disabled="!capabilities.canManage || blocked"
+            @click="saveGroup"
           >
-            {{ tx('保存并生效', 'Save and publish') }}
+            {{ pendingSave ? tx('重试', 'Retry same request') : tx('保存', 'Save') }}
           </NButton>
         </div>
       </template>
@@ -1388,6 +1429,15 @@ onMounted(loadPage)
 </template>
 
 <style scoped>
+.policy-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.policy-create-actions > button {
+  flex: 1 0 150px;
+  min-width: max-content;
+}
 .policy-editor-scroll {
   max-height: min(65vh, 650px);
   overflow-y: auto;
@@ -1405,16 +1455,22 @@ onMounted(loadPage)
   margin: 8px 0 12px;
 }
 .delivery-card {
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
 }
 .delivery-fields {
+  --delivery-primary: rgb(var(--primary-color, 88 92 248));
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 16px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-bottom: 4px;
 }
-.delivery-fields > div:not(.n-form-item),
-.delivery-fields > button {
-  grid-column: 1 / -1;
+.policy-form .delivery-fields :deep(.n-form-item) {
+  margin-bottom: 0;
+}
+.target-hint {
+  font-size: 13px;
+  margin: 6px 0 0;
+  opacity: 0.8;
 }
 .empty-channel-hint {
   color: var(--n-text-color);
@@ -1425,16 +1481,11 @@ onMounted(loadPage)
 .policy-preview {
   margin-top: 16px;
   padding: 12px;
-  border-radius: 6px;
-  background: rgba(128, 128, 128, 0.06);
+  border-radius: var(--tp-control-radius);
+  background: var(--tp-subtle);
 }
 .policy-preview summary {
   cursor: pointer;
   font-size: 13px;
-}
-@media (max-width: 640px) {
-  .delivery-fields {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

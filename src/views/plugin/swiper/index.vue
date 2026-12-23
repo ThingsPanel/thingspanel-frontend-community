@@ -88,7 +88,7 @@ const swiperExample: SwiperExample[] = [
 
 <template>
   <div>
-    <NCard :title="$t('generate.swiperPlugin')" :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :title="$t('generate.swiperPlugin')" :bordered="false" class="tp-panel">
       <NSpace :vertical="true">
         <GithubLink link="https://github.com/nolimits4web/swiper" />
         <WebSiteLink :label="$t('generate.vue3-doc-url')" link="https://swiperjs.com/vue" />

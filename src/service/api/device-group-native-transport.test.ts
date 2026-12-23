@@ -236,3 +236,29 @@ test('operation key uses secure random UUID v4', () => {
     /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
   )
 })
+
+test('direct memberships use device identity, preserve versions and collect all pages', async () => {
+  const second = { ...group, id: 'group-2', resourceVersion: 7 }
+  const { client, seen } = makeClient(async input => {
+    const page = String(input).includes('page=1&') ? 1 : 2
+    return Response.json({
+      data: { items: [page === 1 ? group : second], total: 2, page, pageSize: 1 },
+      meta: { requestId: 'r1' }
+    })
+  })
+  assert.deepEqual(await client.groupsForDevice('foo/bar'), [group, second])
+  assert.deepEqual(
+    seen.map(r => r.path),
+    ['/api/v2/devices/foo%2Fbar/groups?page=1&pageSize=100', '/api/v2/devices/foo%2Fbar/groups?page=2&pageSize=100']
+  )
+})
+
+test('a changing direct membership list fails closed rather than treating groups as absent', async () => {
+  const { client } = makeClient(async input =>
+    Response.json({
+      data: { items: [group], total: 2, page: String(input).includes('page=1&') ? 1 : 2, pageSize: 1 },
+      meta: { requestId: 'r2' }
+    })
+  )
+  await assert.rejects(client.groupsForDevice('d'), /刷新/)
+})

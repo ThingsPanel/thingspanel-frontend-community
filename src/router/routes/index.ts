@@ -1,3 +1,4 @@
+import { configureHub } from '../resource-hub'
 import type { CustomRoute, ElegantConstRoute, ElegantRoute } from '@elegant-router/types'
 import type { RouteComponent, RouteRecordRaw } from 'vue-router'
 import type { ElegantConstRoute as RuntimeRoute } from '@elegant-router/vue'
@@ -8,6 +9,7 @@ import { transformElegantRoutesToVueRoutes } from '../elegant/transform'
 /** App 嵌入页视图：elegant-router 需独立目录 page，此处兜底注册避免 watcher 覆盖后找不到组件 */
 const appEmbedViews: Record<string, RouteComponent | (() => Promise<RouteComponent>)> = {
   ...views,
+  'notification-channels': () => import('@/views/management/notification/NotificationInstances.vue'),
   'thingmodel-detail': () => import('@/components/thingmodel-detail.vue'),
   'visualization-app-dashboards': () => import('@/views/visualization-app-dashboards/index.vue'),
   'visualization-app-preview': () => import('@/views/visualization-app-preview/index.vue')
@@ -284,5 +286,5 @@ export function createRoutes() {
  * @param routes Elegant routes
  */
 export function getAuthVueRoutes(routes: ElegantConstRoute[]) {
-  return transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews)
+  return configureHub(transformElegantRoutesToVueRoutes(routes, layouts, appEmbedViews))
 }

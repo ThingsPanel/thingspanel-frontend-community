@@ -1,29 +1,25 @@
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import NotificationDefaultPolicy from '@/views/alarm/notification-group/NotificationDefaultPolicy.vue'
 import PopUp from '@/views/alarm/warning-message/components/pop-up.vue'
 
 const policy = {
   nativeGroupId: 'native-1',
-  aliasGroupId: 'legacy-1',
   name: 'Main policy',
   groupRevision: 2,
   routeVersion: 3,
   status: 'OPEN',
   ready: true
 }
-const { getPolicy, putPolicy, addAlarm, editAlarm, authState } = vi.hoisted(() => ({
+const { getPolicy, addAlarm, editAlarm, authState } = vi.hoisted(() => ({
   getPolicy: vi.fn(),
-  putPolicy: vi.fn(),
   addAlarm: vi.fn(),
   editAlarm: vi.fn(),
   authState: { token: 'session-a', userInfo: { tenant_id: 'tenant-a', id: 'user-a', userId: 'user-a' } }
 }))
 
 vi.mock('@/service/api/notification', () => ({
-  getNotificationDefaultPolicy: getPolicy,
-  putNotificationDefaultPolicy: putPolicy
+  getNotificationDefaultPolicy: getPolicy
 }))
 vi.mock('@/service/api/alarm-api', () => ({ addWarningMessage: addAlarm, editInfo: editAlarm }))
 vi.mock('@/store/modules/auth', async () => {
@@ -36,7 +32,8 @@ vi.mock('@/hooks/common/form', async () => {
     useNaiveForm: () => ({ formRef: ref({ validate: (callback: (...args: [null]) => void) => callback(null) }) })
   }
 })
-vi.mock('naive-ui', async () => ({
+vi.mock('naive-ui', async importOriginal => ({
+  ...(await importOriginal<typeof import('naive-ui')>()),
   useMessage: () => ({ success: vi.fn(), error: vi.fn() })
 }))
 vi.mock('@/locales', () => ({ $t: (key: string) => key }))
@@ -101,6 +98,7 @@ const stubs = {
   NFormItem: PassStub,
   NButton: ButtonStub,
   NSelect: SelectStub,
+  Select: SelectStub,
   NForm: NFormStub,
   NModal: PassStub,
   NInput: InputStub
@@ -109,51 +107,8 @@ const stubs = {
 describe('tenant default notification policy', () => {
   beforeEach(() => {
     getPolicy.mockReset()
-    putPolicy.mockReset()
     addAlarm.mockReset()
     editAlarm.mockReset()
-  })
-
-  it('saves, reads back and clears using the frozen native ID/version contract', async () => {
-    getPolicy
-      .mockResolvedValueOnce({ data: { version: 4, selected: null, availablePolicies: [policy] }, error: null })
-      .mockResolvedValueOnce({ data: { version: 5, selected: policy, availablePolicies: [policy] }, error: null })
-      .mockResolvedValueOnce({ data: { version: 6, selected: null, availablePolicies: [policy] }, error: null })
-    putPolicy
-      .mockResolvedValueOnce({ data: { version: 5, selected: policy, availablePolicies: [policy] }, error: null })
-      .mockResolvedValueOnce({ data: { version: 6, selected: null, availablePolicies: [policy] }, error: null })
-    const wrapper = mount(NotificationDefaultPolicy, { global: { stubs } })
-    await flushPromises()
-    const select = wrapper.get('select')
-    await select.setValue('native-1')
-    await wrapper.get('button').trigger('click')
-    await flushPromises()
-    expect(putPolicy).toHaveBeenNthCalledWith(
-      1,
-      { nativeGroupId: 'native-1', expectedVersion: 4 },
-      expect.any(AbortSignal)
-    )
-    expect(getPolicy).toHaveBeenCalledTimes(2)
-    expect(wrapper.text()).toContain('Main policy')
-    await select.setValue('')
-    await wrapper.get('button').trigger('click')
-    await flushPromises()
-    expect(putPolicy).toHaveBeenNthCalledWith(2, { nativeGroupId: '', expectedVersion: 5 }, expect.any(AbortSignal))
-    expect(getPolicy).toHaveBeenCalledTimes(3)
-    wrapper.unmount()
-  })
-
-  it('does not retry a stale-version update and tells the user to refresh', async () => {
-    getPolicy.mockResolvedValue({ data: { version: 8, selected: null, availablePolicies: [policy] }, error: null })
-    putPolicy.mockRejectedValue({ error: { status: 409, message: 'version conflict' } })
-    const wrapper = mount(NotificationDefaultPolicy, { global: { stubs } })
-    await flushPromises()
-    await wrapper.get('select').setValue('native-1')
-    await wrapper.get('button').trigger('click')
-    await flushPromises()
-    expect(putPolicy).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('The default policy changed elsewhere. Refresh and choose again.')
-    wrapper.unmount()
   })
 
   it('keeps an explicit rule policy ahead of the default and saving the rule never sends a notification', async () => {
@@ -167,24 +122,27 @@ describe('tenant default notification policy', () => {
     const selects = wrapper.findAll('select')
     const policySelect = selects.at(-1)!
     expect(policySelect.text()).toContain('Use tenant default policy (Main policy)')
-    await policySelect.setValue('legacy-1')
+    await policySelect.setValue('native-1')
     await wrapper.findAll('input').at(0)!.setValue('Rule')
     await wrapper
       .findAll('button')
       .find(button => button.text() === 'common.save')!
       .trigger('click')
     await flushPromises()
-    expect(addAlarm).toHaveBeenCalledWith(expect.objectContaining({ notification_group_id: 'legacy-1' }))
+    expect(addAlarm).toHaveBeenCalledWith(expect.objectContaining({ notification_group_id: 'native-1' }))
     expect(addAlarm.mock.calls[0][0]).not.toHaveProperty('send')
-    wrapper.findAllComponents(SelectStub).at(-1)!.vm.$emit('update:value', null)
+    expect(wrapper.text()).toContain('A stopped policy never falls back')
+    wrapper.findAllComponents(SelectStub).at(-1)!.vm.$emit('update:value', '')
     await flushPromises()
     await wrapper
       .findAll('button')
       .find(button => button.text() === 'common.save')!
       .trigger('click')
     await flushPromises()
-    expect(addAlarm).toHaveBeenNthCalledWith(2, expect.objectContaining({ notification_group_id: '' }))
-    expect(wrapper.text()).toContain('An explicit policy takes priority')
+    expect(addAlarm).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ notification_group_id: '', notification_use_default: true })
+    )
     wrapper.unmount()
   })
 

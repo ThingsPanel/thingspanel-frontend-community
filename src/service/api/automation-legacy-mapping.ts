@@ -54,7 +54,6 @@ export interface LegacyAction {
   action_param?: string | null
   action_value?: string | null
   remark?: string | null
-  notification_revision?: number
   continue_on_failure?: boolean
 }
 
@@ -80,6 +79,8 @@ export interface SceneForm {
 
 /** 联动编辑页的表单。 */
 export interface LinkageForm {
+  recoveryValue?: string
+  unsupportedRecovery?: boolean
   version?: number
   id?: string
   name: string | null
@@ -274,7 +275,6 @@ export function sceneFormToDefinition(form: SceneForm): MappingResult<RuleDefini
             kind: 'notify',
             notification_policy_id: target,
             value: action.action_value ?? '',
-            ...(action.notification_revision ? { notification_revision: action.notification_revision } : {}),
             ...(action.continue_on_failure ? { continue_on_failure: true } : {})
           })
         return
@@ -361,7 +361,6 @@ function notificationAction(step: Step): LegacyAction {
     action_type: LegacyActionType.notify,
     action_target: text(step.notification_policy_id),
     action_value: step.value ?? '',
-    notification_revision: step.notification_revision,
     continue_on_failure: step.continue_on_failure
   }
 }
@@ -656,7 +655,6 @@ function buildSteps(
             kind: 'notify',
             notification_policy_id: target,
             value: action.action_value ?? '',
-            ...(action.notification_revision ? { notification_revision: action.notification_revision } : {}),
             ...(action.continue_on_failure ? { continue_on_failure: true } : {})
           })
         return
@@ -695,6 +693,46 @@ function buildSteps(
  *   条件写死设备 id，动作写死各自的目标。
  * - 两者混用、或多个设备类型：新模型一条规则只能有一个目标集，报错让用户拆。
  */
+const inverse = new Map([
+  ['>', '<='],
+  ['>=', '<'],
+  ['<', '>='],
+  ['<=', '>']
+])
+export const recoveryHint = '自动恢复仅支持单个设备的一个数值阈值（>、≥、<、≤），且只能有一个触发告警动作。'
+function numeric(value: unknown) {
+  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(String(value).trim()) && Number.isFinite(Number(value))
+}
+
+export function recoveryOperator(groups: LegacyCondition[][], actions: LegacyAction[]) {
+  const row = groups[0]?.[0]
+  if (
+    groups.length !== 1 ||
+    groups[0].length !== 1 ||
+    actions.length !== 1 ||
+    actions[0].action_type !== '30' ||
+    row.trigger_conditions_type !== '10' ||
+    !row.trigger_source ||
+    !row.trigger_param ||
+    !['telemetry', 'attributes'].includes(row.trigger_param_type) ||
+    !numeric(row.trigger_value)
+  )
+    return ''
+  return inverse.get(row.trigger_operator || '') || ''
+}
+
+export function recoveryError(form: LinkageForm) {
+  if (form.unsupportedRecovery) return '已有恢复条件超出本页支持范围，无法安全保存。'
+  if (form.recoveryValue === undefined) return ''
+  const op = recoveryOperator(form.trigger_condition_groups, form.actions)
+  if (!op) return recoveryHint
+  if (!numeric(form.recoveryValue)) return '请输入有效的恢复阈值'
+  const threshold = Number(form.trigger_condition_groups[0][0].trigger_value)
+  const value = Number(form.recoveryValue)
+  if (op.startsWith('<') ? value > threshold : value < threshold) return '恢复条件与触发条件重叠，请调整恢复阈值'
+  return ''
+}
+
 export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDefinition> {
   const issues: MappingIssue[] = []
   const groups: ConditionGroup[] = []
@@ -803,8 +841,30 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
     scope = 'rule'
   }
 
+  const error = recoveryError(form)
+  if (error) issues.push(issue('recovery', 'invalid_recovery', error))
+  const recovery =
+    !error && form.recoveryValue !== undefined && groups[0]?.conditions[0]
+      ? {
+          for: '0s',
+          groups: [
+            {
+              conditions: [
+                {
+                  ...groups[0].conditions[0],
+                  operator: recoveryOperator(form.trigger_condition_groups, form.actions),
+                  value: form.recoveryValue.trim()
+                }
+              ]
+            }
+          ]
+        }
+      : undefined
+
   return {
     value: {
+      // saveEditedRule iterates own keys. Explicit undefined clears prior recovery and is omitted by JSON.
+      recovery,
       kind: 'automation',
       trigger_scope: uniqueCondConfigs.length
         ? {
@@ -915,11 +975,30 @@ export function definitionToLinkageForm(
     return []
   })
 
+  const recovery = definition.recovery
+  const condition = recovery?.groups?.[0]?.conditions?.[0]
+  const trigger = definition.trigger?.groups?.[0]?.conditions?.[0]
+  const unsupportedRecovery =
+    !!recovery &&
+    (!condition ||
+      !trigger ||
+      recovery.groups.length !== 1 ||
+      recovery.groups[0].conditions.length !== 1 ||
+      !!recovery.groups[0].time_windows?.length ||
+      !!recovery.groups[0].trigger_scope ||
+      !['', '0', '0s'].includes(recovery.for ?? '') ||
+      condition.source !== trigger.source ||
+      condition.device_id !== trigger.device_id ||
+      condition.signal !== trigger.signal ||
+      condition.key !== trigger.key ||
+      condition.operator !== recoveryOperator(groups, actions) ||
+      definition.steps.length !== 1)
   return {
     id,
     name,
     description: definition.description ?? '',
     enabled: enabled ? 'Y' : 'N',
+    ...(recovery ? { recoveryValue: condition?.value ?? '', unsupportedRecovery } : {}),
     trigger_condition_groups: groups,
     actions
   }

@@ -28,7 +28,7 @@ function printImage() {
 
 <template>
   <div class="h-full">
-    <NCard :title="$t('generate.print')" :bordered="false" class="rounded-8px shadow-sm">
+    <NCard :title="$t('generate.print')" :bordered="false" class="tp-panel">
       <NButton type="primary" class="mr-10px" @click="printTable">{{ $t('generate.print-table') }}</NButton>
       <NButton type="primary" @click="printImage">{{ $t('generate.printImage') }}</NButton>
       <template #footer>

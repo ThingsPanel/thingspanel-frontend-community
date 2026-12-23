@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
+import SceneList from '@/views/automation/scene-linkage/modules/dataList.vue'
 import { useRouter } from 'vue-router'
-import { NAlert, NButton, NCard, NEmpty, NFlex, NInput, NSelect, NTag } from 'naive-ui'
+import { NDrawer, NDrawerContent, NAlert, NButton, NCard, NEmpty, NFlex, NInput, NSelect, NTag } from 'naive-ui'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   AutomationNativeError,
@@ -17,9 +18,21 @@ import {
 const props = defineProps<{
   scope: 'device' | 'template'
   targetId: string
-  kind: 'automation' | 'alarm_policy'
 }>()
 
+const RuleEditor = defineAsyncComponent(() => import('@/views/automation/rule-edit/index.vue'))
+const choosing = ref(false)
+const kind = 'automation'
+const editing = ref<{
+  scope: 'device' | 'template'
+  id: string
+  ruleId?: string
+}>()
+const parentId = ref('')
+async function closeEditor() {
+  editing.value = undefined
+  await reload()
+}
 const authStore = useAuthStore()
 const router = useRouter()
 const canManage = computed(() => authStore.userInfo.roles?.includes('TENANT_ADMIN') ?? false)
@@ -42,31 +55,37 @@ let requestGeneration = 0
 const selectedRule = computed(() => rules.value.find(rule => rule.id === selectedRuleId.value) ?? null)
 const parameters = computed(() => selectedRule.value?.definition.params ?? [])
 const hasMoreRules = computed(() => rules.value.length < totalRules.value)
-const candidateOptions = computed(() => rules.value.map(rule => ({ label: rule.name, value: rule.id })))
+function unavailable(rule: AutomationRule) {
+  if (props.scope === 'device' && deviceRules.value.some(r => r.rule_id === rule.id && r.source !== 'condition'))
+    return '本机已绑定或继承'
+  if (
+    props.scope === 'template' &&
+    templateData.value?.bindings.some(b => b.rule_id === rule.id && b.enabled && !b.detached_at)
+  )
+    return '模板已绑定'
+  const scope = rule.definition.trigger_scope as { device_ids?: string[]; device_config_ids?: string[] } | undefined
+  if (!scope) return ''
+  if (props.scope === 'device' && scope.device_ids?.includes(props.targetId)) return ''
+  if (scope.device_config_ids?.includes(props.scope === 'template' ? props.targetId : parentId.value)) return ''
+  return '不在触发范围内'
+}
+const candidateOptions = computed(() =>
+  rules.value.map(rule => {
+    const reason = unavailable(rule)
+    return { label: reason ? rule.name + '（' + reason + '）' : rule.name, value: rule.id, disabled: !!reason }
+  })
+)
 const ruleKinds = computed(() => new Map(rules.value.map(rule => [rule.id, rule.kind])))
 const bindingKind = (binding: AutomationBinding) => binding.kind || ruleKinds.value.get(binding.rule_id)
 const templatesBindings = computed(() => {
   if (!templateData.value) return []
-  return templateData.value.bindings.filter(binding => bindingKind(binding) === props.kind)
+  return templateData.value.bindings.filter(binding => bindingKind(binding) === kind)
 })
 const unresolvedBindings = computed(() => templateData.value?.bindings.filter(binding => !bindingKind(binding)) ?? [])
-const otherKindBindings = computed(
-  () =>
-    templateData.value?.bindings.filter(binding => {
-      const kind = bindingKind(binding)
-      return kind && kind !== props.kind
-    }) ?? []
-)
-const bindingKindSummary = computed(() => {
-  const counts = new Map<string, number>()
-  for (const binding of templateData.value?.bindings ?? []) {
-    const kind = bindingKind(binding) || 'unknown'
-    counts.set(kind, (counts.get(kind) ?? 0) + 1)
-  }
-  return [...counts.entries()]
-})
+const activeBindings = computed(() => templatesBindings.value.filter(b => b.enabled && !b.detached_at))
+const historyBindings = computed(() => templatesBindings.value.filter(b => !b.enabled || b.detached_at))
 const isPartial = computed(() => issues.value.length > 0)
-const visibleDeviceRules = computed(() => deviceRules.value.filter(rule => rule.kind === props.kind))
+const visibleDeviceRules = computed(() => deviceRules.value.filter(rule => rule.kind === kind))
 
 const sourceLabel = (source: string) =>
   ({ template: '来自设备模板', device: '本设备绑定', condition: '条件匹配' })[source] || source
@@ -81,10 +100,11 @@ function operationKey(fingerprint: string): string {
 }
 
 function openRule(id?: string) {
-  const query =
-    props.scope === 'device'
-      ? { device_id: props.targetId, backType: 'device', kind: props.kind }
-      : { device_config_id: props.targetId, backType: 'config', kind: props.kind }
+  if (props.scope === 'template') {
+    editing.value = { scope: props.scope, id: props.targetId, ruleId: id }
+    return
+  }
+  const query = { device_id: props.targetId, backType: 'device', kind }
   void router.push({ path: '/automation/rule-edit', query: { ...query, ...(id ? { id } : {}) } })
 }
 
@@ -95,7 +115,7 @@ function visibleError(error: unknown): string {
 
 async function loadRulePage(generation: number, append: boolean) {
   const offset = append ? ruleOffset.value : 0
-  const result = await automationNative.rules({ kind: props.kind, limit: 200, offset })
+  const result = await automationNative.rules({ kind, limit: 200, offset })
   if (generation !== requestGeneration) return
   rules.value = append ? [...rules.value, ...result.rules] : result.rules
   totalRules.value = result.total
@@ -125,6 +145,7 @@ async function reload() {
       ])
       if (generation !== requestGeneration) return
       if (responseResult.status === 'fulfilled') {
+        parentId.value = responseResult.value.device_config_id || ''
         deviceRules.value = responseResult.value.rules
         issues.value = responseResult.value.issues ?? []
       } else {
@@ -172,6 +193,10 @@ async function loadMoreRules() {
   }
 }
 
+function togglePicker() {
+  choosing.value = !choosing.value
+  resetParameters(null)
+}
 function resetParameters(ruleId: string | null) {
   for (const key of Object.keys(parameterValues)) delete parameterValues[key]
   const selectedId = ruleId ?? ''
@@ -197,16 +222,15 @@ function paramsForSubmit(): Record<string, string> {
   )
 }
 
-function isCurrentOperation(generation: number, scope: 'device' | 'template', targetId: string, kind: string) {
-  return generation === requestGeneration && props.scope === scope && props.targetId === targetId && props.kind === kind
+function isCurrentOperation(generation: number, scope: 'device' | 'template', targetId: string) {
+  return generation === requestGeneration && props.scope === scope && props.targetId === targetId
 }
 
 async function attachRule() {
-  if (!canManage.value || writing.value || !selectedRule.value) return
+  if (!canManage.value || writing.value || !selectedRule.value || unavailable(selectedRule.value)) return
   const generation = requestGeneration
   const scope = props.scope
   const targetId = props.targetId
-  const kind = props.kind
   const ruleId = selectedRule.value.id
   const params = paramsForSubmit()
   const bodyBase = {
@@ -219,13 +243,14 @@ async function attachRule() {
   errorIssues.value = []
   try {
     await automationNative.attach(ruleId, { ...bodyBase, request_id: operationKey(fingerprint) })
-    if (!isCurrentOperation(generation, scope, targetId, kind)) return
+    if (!isCurrentOperation(generation, scope, targetId)) return
     pendingKeys.delete(fingerprint)
+    choosing.value = false
     resetParameters('')
     writing.value = false
     await reload()
   } catch (error) {
-    if (!isCurrentOperation(generation, scope, targetId, kind)) return
+    if (!isCurrentOperation(generation, scope, targetId)) return
     if (error instanceof AutomationNativeError) errorIssues.value = error.fieldIssues
     const outcome =
       error instanceof AutomationNativeError && error.outcomeUnknown
@@ -233,7 +258,7 @@ async function attachRule() {
         : ''
     readError.value = `${visibleError(error)}${outcome}`
   } finally {
-    if (isCurrentOperation(generation, scope, targetId, kind)) writing.value = false
+    if (isCurrentOperation(generation, scope, targetId)) writing.value = false
   }
 }
 
@@ -243,18 +268,17 @@ async function detach(binding: AutomationBinding | EffectiveAutomationRule) {
   const generation = requestGeneration
   const scope = props.scope
   const targetId = props.targetId
-  const kind = props.kind
   const fingerprint = JSON.stringify({ op: 'detach', bindingId, scope, targetId, kind })
   writing.value = true
   errorIssues.value = []
   try {
     await automationNative.detach(bindingId, operationKey(fingerprint))
-    if (!isCurrentOperation(generation, scope, targetId, kind)) return
+    if (!isCurrentOperation(generation, scope, targetId)) return
     pendingKeys.delete(fingerprint)
     writing.value = false
     await reload()
   } catch (error) {
-    if (!isCurrentOperation(generation, scope, targetId, kind)) return
+    if (!isCurrentOperation(generation, scope, targetId)) return
     if (error instanceof AutomationNativeError) errorIssues.value = error.fieldIssues
     const outcome =
       error instanceof AutomationNativeError && error.outcomeUnknown
@@ -262,13 +286,16 @@ async function detach(binding: AutomationBinding | EffectiveAutomationRule) {
         : ''
     readError.value = `${visibleError(error)}${outcome}`
   } finally {
-    if (isCurrentOperation(generation, scope, targetId, kind)) writing.value = false
+    if (isCurrentOperation(generation, scope, targetId)) writing.value = false
   }
 }
 
 watch(
-  () => [props.scope, props.targetId, props.kind],
+  () => [props.scope, props.targetId],
   () => {
+    editing.value = undefined
+    choosing.value = false
+    parentId.value = ''
     deviceRules.value = []
     templateData.value = null
     rules.value = []
@@ -288,6 +315,26 @@ watch(
 
 <template>
   <div class="native-automation-panel">
+    <NDrawer :show="!!editing" :width="'min(1360px, 100vw)'" :mask-closable="false" :close-on-esc="false">
+      <NDrawerContent title="模板自动化">
+        <NAlert v-if="scope === 'template'" type="info">
+          当前模板关联
+          {{ templateData?.device_count ?? '未知数量的' }} 台设备。启用后符合条件的关联设备均可能触发自动化。
+        </NAlert>
+        <NButton
+          v-if="editing && !editing.ruleId"
+          text
+          type="primary"
+          class="my-3"
+          @click="
+            router.push({ path: '/automation/linkage-edit', query: { device_config_id: targetId, backType: 'config' } })
+          "
+        >
+          使用原场景联动编辑器
+        </NButton>
+        <RuleEditor v-if="editing" :binding-target="editing" @close="closeEditor" />
+      </NDrawerContent>
+    </NDrawer>
     <NAlert v-if="readError" class="mb-4" type="error" :show-icon="false">{{ readError }}</NAlert>
     <NAlert v-if="optionsError" class="mb-4" type="warning" :show-icon="false">{{ optionsError }}</NAlert>
     <NAlert
@@ -311,7 +358,22 @@ watch(
       {{ issue.message }}
     </NAlert>
 
-    <NCard v-if="canManage" size="small" class="mb-4">
+    <NFlex v-if="scope === 'template'" justify="space-between" align="center" class="mb-4">
+      <div>
+        <strong>自动化</strong>
+        <span v-if="templateData" class="ml-3 text-secondary">当前模板关联 {{ templateData.device_count }} 台设备</span>
+      </div>
+      <NFlex align="center">
+        <NButton text :loading="loading" @click="reload">刷新</NButton>
+        <template v-if="canManage">
+          <NButton type="primary" @click="openRule()">新建自动化</NButton>
+          <NButton :disabled="writing" @click="togglePicker">
+            {{ choosing ? '取消引用' : '引用已有规则' }}
+          </NButton>
+        </template>
+      </NFlex>
+    </NFlex>
+    <NCard v-if="canManage && (scope === 'device' || choosing)" size="small" class="mb-4">
       <NFlex align="center" wrap>
         <NSelect
           :value="selectedRuleId || null"
@@ -319,13 +381,18 @@ watch(
           filterable
           clearable
           class="min-w-260px flex-1"
-          :placeholder="kind === 'automation' ? '选择已有自动化规则' : '选择已有告警规则'"
+          placeholder="选择已有自动化规则"
           @update:value="resetParameters"
         />
-        <NButton type="primary" :disabled="!selectedRule || writing" :loading="writing" @click="attachRule">
-          {{ scope === 'device' ? '绑定到本设备' : '绑定到模板' }}
+        <NButton
+          type="primary"
+          :disabled="!selectedRule || writing || loading || !!unavailable(selectedRule)"
+          :loading="writing"
+          @click="attachRule"
+        >
+          {{ scope === 'device' ? '绑定到本设备' : '确认引用' }}
         </NButton>
-        <NButton @click="openRule()">{{ kind === 'alarm_policy' ? '新建告警规则' : '新建规则' }}</NButton>
+        <NButton v-if="scope === 'device'" @click="openRule()">新建规则</NButton>
       </NFlex>
       <div v-if="selectedRule" class="mt-3 grid gap-3 md:grid-cols-2">
         <label v-for="param in parameters" :key="param.key" class="parameter-field">
@@ -408,74 +475,29 @@ watch(
       </div>
     </template>
     <template v-else>
-      <NFlex v-if="bindingKindSummary.length" class="mb-3" align="center" wrap>
-        <span class="text-secondary">模板绑定类型：</span>
-        <NTag v-for="[kind, count] in bindingKindSummary" :key="kind" :type="kind === props.kind ? 'info' : 'default'">
-          {{ kind === 'unknown' ? '类型未知' : kind }} · {{ count }}
-        </NTag>
-      </NFlex>
       <NAlert v-if="unresolvedBindings.length > 0" class="mb-4" type="warning" :show-icon="false">
-        有 {{ unresolvedBindings.length }} 条绑定没有 kind，且当前规则页未能匹配；类型未知，不能据此认定此类绑定为空。
+        有 {{ unresolvedBindings.length }} 条绑定尚未确认类型，未计入下方规则。
       </NAlert>
       <NAlert v-if="isPartial && templatesBindings.length === 0" class="mb-4" type="warning" :show-icon="false">
         依赖数据未能完整读取，当前没有可确认的模板规则清单。
       </NAlert>
-      <NAlert
-        v-if="templatesBindings.length === 0 && otherKindBindings.length > 0"
-        class="mb-4"
-        type="info"
-        :show-icon="false"
-      >
-        已确认 {{ otherKindBindings.length }} 条绑定属于其他规则类型；本页仅显示 {{ kind }}。
-      </NAlert>
-      <NEmpty
-        v-if="
-          templatesBindings.length === 0 &&
-          !isPartial &&
-          !readError &&
-          unresolvedBindings.length === 0 &&
-          otherKindBindings.length === 0
-        "
-        description="此模板当前没有该类绑定规则。"
+      <SceneList
+        :device_config_id="targetId"
+        back-type="config"
+        :bindings="activeBindings"
+        :detached="historyBindings"
+        :catalog="rules"
+        :can-manage="canManage"
+        @manage="openRule"
+        @detach="detach"
       />
-      <div v-if="templatesBindings.length > 0" class="native-rule-list">
-        <NCard v-for="binding in templatesBindings" :key="binding.id" size="small" class="mb-3">
-          <NFlex justify="space-between" align="center">
-            <div>
-              <strong>{{ binding.rule_name || ruleName(binding.rule_id) }}</strong>
-              <NTag class="ml-2" :type="binding.enabled && !binding.detached_at ? 'success' : 'default'">
-                {{ binding.enabled && !binding.detached_at ? '已绑定' : '已解绑' }}
-              </NTag>
-            </div>
-            <NFlex v-if="canManage" align="center">
-              <NButton size="small" @click="openRule(binding.rule_id)">管理规则</NButton>
-              <NButton
-                v-if="canManage && binding.enabled && !binding.detached_at"
-                size="small"
-                type="error"
-                :disabled="writing"
-                :loading="writing"
-                @click="detach(binding)"
-              >
-                解绑
-              </NButton>
-            </NFlex>
-          </NFlex>
-          <div class="mt-2 text-secondary">来源：{{ sourceLabel(binding.source) }}</div>
-          <div class="mt-2 text-secondary">规则版本 {{ binding.revision }} · {{ binding.created_at }}</div>
-          <div v-if="binding.effective_params && Object.keys(binding.effective_params).length" class="mt-2">
-            <strong>模板生效参数</strong>
-            <div v-for="[key, value] in Object.entries(binding.effective_params)" :key="key">
-              {{ key }}：{{ value }}
-            </div>
-          </div>
-          <div v-else class="mt-2 text-secondary">此绑定没有生效参数返回。</div>
-        </NCard>
-      </div>
-      <div v-if="templateData" class="mt-3 text-secondary">
-        已绑定 {{ templateData.attached }} 项，已解绑 {{ templateData.detached }} 项；当前模板设备数
-        {{ templateData.device_count }}。
-      </div>
+      <details v-if="historyBindings.length" class="mt-4 text-secondary">
+        <summary class="cursor-pointer">查看解绑记录</summary>
+        <div v-for="b in historyBindings" :key="b.id">
+          {{ b.rule_name || ruleName(b.rule_id) }} · {{ b.detached_at || '已解绑' }}
+          <NButton text @click="openRule(b.rule_id)">查看</NButton>
+        </div>
+      </details>
     </template>
   </div>
 </template>

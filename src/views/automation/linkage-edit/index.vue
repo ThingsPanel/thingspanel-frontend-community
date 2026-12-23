@@ -1,10 +1,19 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { useRuleNotifications } from '@/views/notification-live/rule-notification'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { FormInst } from 'naive-ui'
-import { NButton, NCard, useDialog } from 'naive-ui'
+import AutomationFields from '../modules/automation-fields.vue'
+import AutomationFooter from '../modules/automation-footer.vue'
+import ConditionRow from '../modules/condition-row.vue'
+import { NButton, NCheckbox, NFlex, NCard, useDialog } from 'naive-ui'
 import moment from 'moment'
-import { splitBetweenBounds } from '@/service/api/automation-legacy-mapping'
+import {
+  recoveryOperator,
+  recoveryHint,
+  recoveryError,
+  splitBetweenBounds
+} from '@/service/api/automation-legacy-mapping'
 import EditAction from '@/views/automation/linkage-edit/modules/edit-action.vue'
 import EditPremise from '@/views/automation/linkage-edit/modules/edit-premise.vue'
 import { sceneAutomationsAdd, sceneAutomationsEdit, sceneAutomationsInfo } from '@/service/api/automation-native'
@@ -52,7 +61,7 @@ function defaultConfigForm() {
     id: '',
     name: null,
     description: null,
-    enabled: 'Y',
+    enabled: 'N',
     trigger_condition_groups: [],
     actions: []
   }
@@ -60,12 +69,42 @@ function defaultConfigForm() {
 const tabStore = useTabStore()
 const editPremise = ref()
 const editAction = ref()
+const rows = computed(() => editPremise.value?.ifGroupsData() || [])
+const first = computed(() => rows.value[0]?.[0])
+const actions = computed(() =>
+  (editAction.value?.actionGroupsReturn() || []).map((a: any) => ({ action_type: a.actionType }))
+)
+const recoveryField = computed(() => first.value && editPremise.value?.triggerField?.(first.value))
+const reverse = computed(() => recoveryOperator(rows.value, actions.value))
+const optedIn = ref<boolean>()
+const recovering = computed(() => optedIn.value ?? (!configId.value && !!reverse.value))
+const customValue = ref<string>()
+const threshold = computed({
+  get: () => customValue.value ?? String(first.value?.trigger_value ?? ''),
+  set: (v: string | null) => {
+    customValue.value = v ?? ''
+  }
+})
+const saving = ref(false)
 const submitData = async () => {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await prepareSave()
+  } finally {
+    saving.value = false
+  }
+}
+const prepareNotifications = useRuleNotifications()
+const prepareSave = async () => {
   // 处理条件的数据保存
   configForm.value.trigger_condition_groups = handleIfData()
   // 处理动作数据保存
   configForm.value.actions = handleActionData()
 
+  configForm.value.recoveryValue = recovering.value ? threshold.value : undefined
+  const error = recoveryError(configForm.value)
+  if (error) return window.$message?.error(error)
   const isTimeRangeError = configForm.value.trigger_condition_groups.some((item: any) => {
     return item.every(subItem => {
       return subItem.trigger_conditions_type === '22'
@@ -92,38 +131,58 @@ const submitData = async () => {
   await configFormRef?.value?.validate()
   await editPremise.value.premiseFormRefReturn()?.validate()
   await editAction.value.actionFormRefReturn()?.validate()
-  dialog.warning({
-    title: $t('common.tip'),
-    content: $t('common.saveSceneInfo'),
-    positiveText: $t('device_template.confirm'),
-    negativeText: $t('common.cancel'),
-    onPositiveClick: async () => {
-      if (configId.value) {
-        const res = await sceneAutomationsEdit(configForm.value)
-        if (!res.error) {
-          await tabStore.removeTab(route.path)
-          if (backType.value === 'device') {
-            router.replace({ path: '/device/details', query: { d_id: propsData.value.device_id } })
-          } else if (backType.value === 'config') {
-            router.replace({ path: '/device/template/detail', query: { id: propsData.value.device_config_id } })
-          } else {
-            router.replace({ path: '/automation/scene-linkage' })
-          }
+  await new Promise<void>(resolve => {
+    let submitting = false
+    dialog.warning({
+      onAfterLeave: () => {
+        if (!submitting) resolve()
+      },
+      title: $t('common.tip'),
+      content: configForm.value.enabled === 'Y' ? '确认保存并启用该联动？' : '确认保存并停用该联动？',
+      positiveText: $t('device_template.confirm'),
+      negativeText: $t('common.cancel'),
+      onPositiveClick: async () => {
+        if (submitting) return false
+        submitting = true
+        try {
+          await prepareNotifications(configForm.value.name || '')
+        } catch (error) {
+          window.$message?.error((error as Error).message)
+          resolve()
+          return
         }
-      } else {
-        const res = await sceneAutomationsAdd(configForm.value)
-        if (!res.error) {
-          await tabStore.removeTab(route.path)
-          if (backType.value === 'device') {
-            router.replace({ path: '/device/details', query: { d_id: propsData.value.device_id } })
-          } else if (backType.value === 'config') {
-            router.replace({ path: '/device/template/detail', query: { id: propsData.value.device_config_id } })
+        try {
+          configForm.value.actions = handleActionData()
+          if (configId.value) {
+            const res = await sceneAutomationsEdit(configForm.value)
+            if (!res.error) {
+              await tabStore.removeTab(route.path)
+              if (backType.value === 'device') {
+                router.replace({ path: '/device/details', query: { d_id: propsData.value.device_id } })
+              } else if (backType.value === 'config') {
+                router.replace({ path: '/device/template/detail', query: { id: propsData.value.device_config_id } })
+              } else {
+                router.replace({ path: '/automation/scene-linkage' })
+              }
+            }
           } else {
-            router.replace({ path: '/automation/scene-linkage' })
+            const res = await sceneAutomationsAdd(configForm.value)
+            if (!res.error) {
+              await tabStore.removeTab(route.path)
+              if (backType.value === 'device') {
+                router.replace({ path: '/device/details', query: { d_id: propsData.value.device_id } })
+              } else if (backType.value === 'config') {
+                router.replace({ path: '/device/template/detail', query: { id: propsData.value.device_config_id } })
+              } else {
+                router.replace({ path: '/automation/scene-linkage' })
+              }
+            }
           }
+        } finally {
+          resolve()
         }
       }
-    }
+    })
   })
 }
 
@@ -142,8 +201,10 @@ const getSceneAutomationsInfo = async () => {
   if (res.data) {
     automationsInfo.value = res.data
     configForm.value = res.data
+    optedIn.value = configForm.value.recoveryValue !== undefined
+    customValue.value = configForm.value.recoveryValue
     // 条件数据回显
-    conditionData.value = echoIfData(automationsInfo.value.trigger_condition_groups)
+    conditionData.value = echoIfData(automationsInfo.value.trigger_condition_groups || [])
     // 动作数据回显
     actionData.value = echoActionData(automationsInfo.value.actions)
   }
@@ -411,37 +472,59 @@ if (configId.value) {
         label-width="80"
         size="small"
       >
-        <NFlex>
-          <NFormItem :label="$t('generate.labelName')" path="name" class="w-150">
-            <NInput v-model:value="configForm.name" :placeholder="$t('generate.enter-scene-linkage-name')" />
-          </NFormItem>
-          <NFormItem :label="$t('generate.description')" path="description" class="w-150">
-            <NInput
-              v-model:value="configForm.description"
-              type="textarea"
-              :placeholder="$t('generate.enter-description')"
-              rows="1"
+        <AutomationFields
+          v-model:name="configForm.name"
+          v-model:description="configForm.description"
+          :placeholder="$t('generate.enter-scene-linkage-name')"
+        >
+          <template #conditions>
+            <EditPremise
+              ref="editPremise"
+              :device_id="propsData.device_id"
+              :device_config_id="propsData.device_config_id"
+              :condition-data="conditionData"
+              @condition-chose="conditionChose"
             />
-          </NFormItem>
-        </NFlex>
-        <NFormItem :label="$t('generate.if')" class="w-100%" path="trigger_condition_groups" :show-feedback="false">
-          <EditPremise
-            ref="editPremise"
-            :device_id="propsData.device_id"
-            :device_config_id="propsData.device_config_id"
-            :condition-data="conditionData"
-            @condition-chose="conditionChose"
-          />
-        </NFormItem>
-        <n-divider dashed class="divider-class" />
-        <NFormItem :label="$t('generate.then')" class="w-100%" path="actions" :show-feedback="false">
+          </template>
           <EditAction ref="editAction" :conditions-type="conditionsType" :action-data="actionData" />
-        </NFormItem>
+        </AutomationFields>
+        <div v-if="recovering || actions.some((a: any) => a.action_type === '30')" class="ml-20 mt-3">
+          <NCheckbox
+            :checked="recovering"
+            :disabled="configForm.unsupportedRecovery || (!reverse && !recovering)"
+            @update:checked="v => (optedIn = v)"
+          >
+            自动恢复告警
+          </NCheckbox>
+          <div v-if="configForm.unsupportedRecovery">已有恢复条件超出本页支持范围，无法安全保存。</div>
+          <div v-else-if="!reverse">{{ recoveryHint }}{{ recovering ? '请调整条件或取消自动恢复。' : '' }}</div>
+          <NFlex v-else-if="recovering" align="center" class="mt-2">
+            同一设备满足以下条件时恢复
+            <ConditionRow
+              v-model:value="threshold"
+              fixed-comparison
+              compare
+              :metric="first.trigger_param"
+              :operator="reverse"
+              :metrics="[{ label: recoveryField?.label || first.trigger_param, value: first.trigger_param }]"
+              :operators="editPremise?.determineOptions || []"
+              :unit="recoveryField?.unit"
+              :choices="[]"
+            />
+          </NFlex>
+        </div>
       </NForm>
-      <n-divider class="divider-class" />
-      <NFlex justify="center">
-        <NButton type="primary" @click="submitData">{{ $t('generate.save-scene-linkage') }}</NButton>
-      </NFlex>
+      <AutomationFooter
+        :editing="!!configId"
+        :enabled="configForm.enabled === 'Y'"
+        subject="联动"
+        :save-label="$t('generate.save-scene-linkage')"
+        :saving="saving"
+        @enabled="v => (configForm.enabled = v ? 'Y' : 'N')"
+        @save="submitData"
+      >
+        <NButton v-if="!configId" :disabled="saving" @click="router.back()">取消</NButton>
+      </AutomationFooter>
     </NCard>
   </div>
 </template>

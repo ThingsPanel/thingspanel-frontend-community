@@ -205,7 +205,6 @@ export interface Step {
   wait?: string
   alarm_policy_id?: string
   notification_policy_id?: string
-  notification_revision?: number
   continue_on_failure?: boolean
   then?: Step[]
   else?: Step[]
@@ -504,7 +503,11 @@ export function explainRule(id: string, query: { device_id?: string; from?: stri
 }
 
 export function runRule(id: string, input: { device_id?: string } = {}, idem?: string) {
-  return call<Run>('post', `/v1/rules/${encodeURIComponent(id)}/run`, { body: input, idempotencyKey: idem })
+  return call<Run>('post', `/v1/rules/${encodeURIComponent(id)}/run`, {
+    query: input.device_id ? { device_id: input.device_id } : undefined,
+    body: input,
+    idempotencyKey: idem
+  })
 }
 
 export function listRuns(id: string, query: Query) {
@@ -587,4 +590,18 @@ export function getAlarmTransitions(id: string) {
     'get',
     `/v1/alarms/${encodeURIComponent(id)}/transitions`
   )
+}
+
+export interface NotificationFailure {
+  id: string
+  source: string
+  source_id: string
+  created_at: string
+  reason: string
+}
+
+export function listNotificationFailures(offset: number) {
+  return call<{ items: NotificationFailure[]; total: number }>('get', '/v1/notification-failures', {
+    query: { offset }
+  })
 }

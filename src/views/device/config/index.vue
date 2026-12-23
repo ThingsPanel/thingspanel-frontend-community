@@ -1,4 +1,7 @@
 <script lang="tsx" setup>
+import DeviceActions from '../shared/DeviceActions.vue'
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
+import { useRoute, useRouter } from 'vue-router'
 import { onMounted, ref, computed, h, onActivated } from 'vue'
 import { NButton, NInput, NIcon, NPagination, NDataTable, NTag, NSpace, NEmpty, NModal } from 'naive-ui'
 import { IosSearch } from '@vicons/ionicons4'
@@ -20,6 +23,9 @@ import ItemCard from '@/components/dev-card-item/index.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { tableThemeOverrides } from '@/utils/table-theme'
 
+defineProps<{ hubView?: string }>()
+const route = useRoute()
+const router = useRouter()
 const { routerPushByKey } = useRouterPush()
 const authStore = useAuthStore()
 const canWrite = computed(() => canManageDeviceGroups(authStore.userInfo.roles))
@@ -110,12 +116,15 @@ const handleReset = async () => {
 // 新建配置
 const handleAddNew = () => {
   if (!canWrite.value) return
-  routerPushByKey('device_config-edit')
+  void router.push('/device/template/create')
 }
 
 // Open the native template detail; editing remains a separate explicit action.
 const openTemplateEditor = (id: string) => {
-  routerPushByKey('device_config-detail', { query: { id } })
+  const algorithm = route.query.algorithm
+  routerPushByKey('device_config-detail', {
+    query: typeof algorithm === 'string' && algorithm ? { id, tab: 'algorithms', algorithm } : { id }
+  })
 }
 
 // 设备类型映射
@@ -167,34 +176,16 @@ const columns = computed(() => [
     title: $t('common.actions'),
     key: 'actions',
     width: 240,
-    render: (row: any) => {
-      return h(
-        NSpace,
-        { size: 'small', wrap: false },
-        {
-          default: () => [
-            ...(canWrite.value
-              ? [
-                  h(
-                    NButton,
-                    {
-                      size: 'small',
-                      onClick: () => handleEdit(row.id)
-                    },
-                    { default: () => '编辑模板' }
-                  ),
-                  h(NButton, { size: 'small', onClick: () => openCopy(row) }, { default: () => '复制' }),
-                  h(
-                    NButton,
-                    { size: 'small', type: 'error', onClick: () => handleDelete(row) },
-                    { default: () => '删除' }
-                  )
-                ]
-              : [])
-          ]
-        }
-      )
-    }
+    render: (row: DeviceAccessTemplate) =>
+      canWrite.value
+        ? h(DeviceActions, {
+            name: row.name,
+            allowCopy: true,
+            onEdit: () => handleEdit(row.id),
+            onCopy: () => openCopy(row),
+            onRemove: () => handleDelete(row)
+          })
+        : null
   }
 ])
 
@@ -314,22 +305,44 @@ const availableViews = [
 </script>
 
 <template>
+  <ResourceHubNav
+    v-if="hubView"
+    :keyword="queryData.name"
+    :add-label="canWrite ? $t('generate.createDeviceConfig') : undefined"
+    @search="
+      value => {
+        queryData.name = value
+        handleQuery()
+      }
+    "
+    @reset="handleReset"
+    @add="handleAddNew"
+  />
   <div class="p-4">
+    <NButton
+      v-if="route.name === 'resource-hub_device' && !loading && !listError && !queryData.name && !dataTotal"
+      secondary
+      type="primary"
+      @click="routerPushByKey('resource-hub_device', { query: { tab: 'resources' } })"
+    >
+      {{ $t('route.hubBrowse') }}
+    </NButton>
     <AdvancedListLayout
       :loading="loading"
       :inline-header="true"
       :show-query-button="false"
       :show-reset-button="false"
+      :controlled-view="hubView"
       :available-views="availableViews"
       @add-new="handleAddNew"
       @query="handleQuery"
       @reset="handleReset"
     >
-      <template #header-title>
+      <template v-if="!hubView" #header-title>
         <div class="device-template-header">
           <div class="flex items-center gap-3">
-            <h2 class="text-xl font-bold">设备模板</h2>
-            <span class="text-gray-400">{{ dataTotal }} 个模板</span>
+            <h2 v-if="!hubView" class="text-xl font-bold">设备模板</h2>
+            <span class="tp-secondary">{{ dataTotal }} 个模板</span>
           </div>
           <NButton v-if="canWrite" type="primary" @click="handleAddNew">
             {{ $t('generate.createDeviceConfig') }}
@@ -337,7 +350,7 @@ const availableViews = [
         </div>
       </template>
       <!-- 搜索表单内容 -->
-      <template #search-form-content>
+      <template v-if="!hubView" #search-form-content>
         <div class="device-filter-toolbar">
           <div class="device-filter-field device-filter-field--search">
             <NInput
@@ -386,13 +399,14 @@ const availableViews = [
 
                 <!-- 模板操作固定在右上角 -->
                 <template #top-right-icon>
-                  <NSpace v-if="canWrite" :size="12" :wrap="false" class="card-actions" @click.stop>
-                    <NButton size="small" type="primary" @click.stop="handleEdit(item.id)">
-                      {{ $t('common.edit') }}
-                    </NButton>
-                    <NButton size="small" @click.stop="openCopy(item)">复制</NButton>
-                    <NButton size="small" type="error" @click.stop="handleDelete(item)">删除</NButton>
-                  </NSpace>
+                  <DeviceActions
+                    v-if="canWrite"
+                    :name="item.name"
+                    allow-copy
+                    @edit="handleEdit(item.id)"
+                    @copy="openCopy(item)"
+                    @remove="handleDelete(item)"
+                  />
                 </template>
 
                 <!-- 底部图标 - 左下角显示配置图片 -->
@@ -476,7 +490,7 @@ const availableViews = [
 
 <style scoped>
 :deep(.item-card.device-template-card) {
-  border-radius: 4px;
+  border-radius: var(--tp-panel-radius);
 }
 
 .device-template-header {
@@ -506,8 +520,8 @@ const availableViews = [
 
 .device-filter-toolbar :deep(.n-input) {
   min-height: 36px;
-  border-radius: 8px;
-  background: var(--card-color);
+  border-radius: var(--tp-control-radius);
+  background: var(--tp-surface);
 }
 
 .device-filter-toolbar :deep(.n-input:hover) {
@@ -524,49 +538,14 @@ const availableViews = [
 .device-filter-actions :deep(.n-button) {
   height: 36px;
   padding: 0 16px;
-  border-radius: 8px;
+  border-radius: var(--tp-control-radius);
 }
 
 .device-config-data-table {
   min-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  background: var(--card-color);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 4%);
 
   :deep(.n-data-table-th) {
-    height: 44px;
-    color: var(--text-color);
-    font-size: 14px;
-    font-weight: 600;
-    line-height: 1.5;
     letter-spacing: 0.01em;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-  }
-
-  :deep(.n-data-table-th),
-  :deep(.n-data-table-td) {
-    padding-left: 12px;
-    padding-right: 12px;
-  }
-
-  :deep(.n-data-table-td) {
-    color: var(--text-color);
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.5;
-    border-bottom: 1px solid rgb(226 232 240 / 85%) !important;
-    transition:
-      background-color 180ms ease,
-      box-shadow 180ms ease;
-  }
-
-  :deep(.n-data-table-tr:not(.n-data-table-tr--summary):hover > .n-data-table-td) {
-    background: rgb(239 246 255) !important;
-    box-shadow:
-      inset 0 1px 0 rgb(191 219 254 / 60%),
-      inset 0 -1px 0 rgb(191 219 254 / 60%) !important;
   }
 
   :deep(.n-data-table-td--last-col),
@@ -607,11 +586,6 @@ const availableViews = [
   min-width: 0;
   max-width: 100%;
 }
-
-.card-actions {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
 </style>
 
 <style scoped lang="scss">
@@ -637,12 +611,12 @@ const availableViews = [
 }
 
 .info-label {
-  color: #666;
+  color: var(--tp-secondary);
   font-weight: 500;
 }
 
 .info-value {
-  color: #333;
+  color: var(--tp-body);
 }
 
 // 设备类型图标样式
@@ -662,8 +636,8 @@ const availableViews = [
   justify-content: center;
   overflow: hidden;
   border-radius: 6px;
-  background-color: #f8f9fa;
-  border: 1px solid #e9ecef;
+  background-color: var(--tp-subtle);
+  border: 1px solid var(--tp-edge);
 }
 
 .config-image {

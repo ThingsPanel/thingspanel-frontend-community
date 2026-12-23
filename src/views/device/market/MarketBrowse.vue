@@ -8,10 +8,24 @@
  * - 查看详情
  * - 下载模板到本地模板库
  */
+import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
-import { NSpin, NEmpty, NPagination, NIcon, NButton, NCard, NEllipsis, useDialog, useMessage } from 'naive-ui'
+import {
+  NSelect,
+  NTag,
+  NTable,
+  NSpin,
+  NEmpty,
+  NPagination,
+  NIcon,
+  NButton,
+  NCard,
+  NEllipsis,
+  useDialog,
+  useMessage
+} from 'naive-ui'
 import { CloudDownloadOutline, GridOutline, ListOutline } from '@vicons/ionicons5'
 import { $t } from '@/locales'
 import {
@@ -28,11 +42,14 @@ import MarketBundleDetailDrawer from './MarketBundleDetailDrawer.vue'
 import MarketLoginModal from '@/views/device/config/modules/market-login-modal.vue'
 import defaultDashboardCover from '@/assets/imgs/default_dashboard_cover.png'
 import AdvancedListLayout from '@/components/list-page/index.vue'
+import ResourceTile from '@/components/PluginTile.vue'
+import { useI18n } from 'vue-i18n'
 import CardGrid from '@/components/card-grid/index.vue'
 import MarketFilterBar from './MarketFilterBar.vue'
 
 const props = withDefaults(
   defineProps<{
+    hubView?: string
     embedded?: boolean
   }>(),
   {
@@ -42,10 +59,11 @@ const props = withDefaults(
 
 // ========== Auth ==========
 
+const { locale } = useI18n()
 const router = useRouter()
 const dialog = useDialog()
 const message = useMessage()
-const { isLoggedIn, getToken, clearToken } = useMarketAuth()
+const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
 
 // ========== State ==========
 
@@ -128,7 +146,9 @@ const hasMore = computed(() => total.value > searchParams.page_size)
 /**
  * 获取 Bundle 列表
  */
+let requestId = 0
 async function fetchBundleList() {
+  const current = ++requestId
   loading.value = true
 
   try {
@@ -148,6 +168,7 @@ async function fetchBundleList() {
 
     const result = await browseMarketBundles(params)
 
+    if (current !== requestId) return
     if (result.data) {
       bundleList.value = result.data.list || []
       total.value = result.data.total || 0
@@ -155,7 +176,7 @@ async function fetchBundleList() {
   } catch (err) {
     console.error('Failed to fetch bundle list:', err)
   } finally {
-    loading.value = false
+    if (current === requestId) loading.value = false
   }
 }
 
@@ -184,7 +205,7 @@ const debouncedSearch = useDebounceFn(() => {
 watch(
   () => searchParams.keyword,
   () => {
-    debouncedSearch()
+    if (!props.hubView) debouncedSearch()
   }
 )
 
@@ -296,7 +317,7 @@ function onMarketLoginSuccess() {
 }
 
 async function performDownload(item: MarketBundleListItem) {
-  const marketToken = getToken()
+  const marketToken = await requireMarketToken()
   if (!marketToken) {
     pendingDownloadBundle.value = item
     marketLoginRef.value?.open()
@@ -395,26 +416,50 @@ onMounted(() => {
 </script>
 
 <template>
+  <ResourceHubNav
+    v-if="hubView"
+    :keyword="searchParams.keyword"
+    @search="
+      value => {
+        searchParams.keyword = value
+        handleSearch()
+      }
+    "
+    @reset="clearFilters"
+  >
+    <template #filters>
+      <NSelect
+        clearable
+        :value="searchParams.category"
+        :options="categoryOptions"
+        :placeholder="$t('market.allCategories')"
+        @update:value="updateCategory"
+      />
+      <NSelect :value="searchParams.sort_by" :options="sortOptions" @update:value="updateSort" />
+      <slot name="records" />
+    </template>
+  </ResourceHubNav>
   <div :class="props.embedded ? 'h-full' : 'h-full p-4'">
     <AdvancedListLayout
       class="resource-market-layout"
       initial-view="card"
+      :controlled-view="hubView"
       :available-views="availableViews"
       :inline-header="true"
       :show-add-button="false"
       :show-query-button="false"
       :show-reset-button="false"
       memory-key="resource-hub-dashboard-view"
-      use-view-memory
+      :use-view-memory="!hubView"
     >
-      <template #header-title>
+      <template v-if="!hubView" #header-title>
         <div class="resource-market-title">
-          <h2 class="text-xl font-bold">看板模板</h2>
-          <span class="text-gray-400">{{ total }} 个模板</span>
+          <h2 v-if="!hubView" class="text-xl font-bold">看板模板</h2>
+          <span class="tp-secondary">{{ total }} 个模板</span>
         </div>
       </template>
 
-      <template #search-form-content>
+      <template v-if="!hubView" #search-form-content>
         <MarketFilterBar
           :keyword="searchParams.keyword"
           :category="searchParams.category"
@@ -442,6 +487,36 @@ onMounted(() => {
             </NEmpty>
           </div>
 
+          <CardGrid v-else-if="hubView" variant="rich">
+            <ResourceTile v-for="item in bundleList" :key="item.bundleKey" kind="dashboard" :thumbnail="item.thumbnail">
+              <template #title>
+                <button class="bundle-link" type="button" @click="handleViewDetail(item)">{{ item.name }}</button>
+              </template>
+              <template #status>
+                <NTag size="small" type="info">{{ locale.startsWith('zh') ? '可安装' : 'Available' }}</NTag>
+              </template>
+              <p v-if="item.description">{{ item.description }}</p>
+              <div class="flex justify-between gap-8px text-gray-500">
+                <span>{{ item.category ? getCategoryLabel(item.category) : $t('route.resource-hub_dashboard') }}</span>
+                <span v-if="item.latestVersion">{{ $t('card.version') }} {{ item.latestVersion }}</span>
+              </div>
+              <div class="flex justify-between gap-8px">
+                <span>{{ item.author }}</span>
+                <span>{{ formatInstallCount(item.installCount) }} {{ $t('market.installCount') }}</span>
+              </div>
+              <template #actions>
+                <NButton size="small" @click="handleViewDetail(item)">{{ $t('market.viewDetail') }}</NButton>
+                <NButton
+                  type="primary"
+                  size="small"
+                  :loading="downloadingBundleKey === item.bundleKey"
+                  @click="handleDownload(item)"
+                >
+                  {{ $t('market.browse.downloadTemplate') }}
+                </NButton>
+              </template>
+            </ResourceTile>
+          </CardGrid>
           <CardGrid v-else variant="rich">
             <div v-for="item in bundleList" :key="item.bundleKey" class="min-w-0">
               <NCard
@@ -507,50 +582,41 @@ onMounted(() => {
           <div v-if="!loading && bundleList.length === 0" class="empty-state">
             <NEmpty :description="$t('market.browse.noBundles')" />
           </div>
-          <div v-else class="bundle-list">
-            <div
-              v-for="item in bundleList"
-              :key="item.bundleKey"
-              class="bundle-list-row"
-              @click="handleViewDetail(item)"
-            >
-              <div
-                class="list-cover"
-                role="img"
-                :aria-label="item.name"
-                :style="{ backgroundImage: `url(${getCoverSrc(item)})` }"
-              />
-
-              <div class="list-main">
-                <div class="card-name">
-                  <NEllipsis :line-clamp="1">{{ item.name }}</NEllipsis>
-                </div>
-                <div class="list-sub">
-                  <span v-if="item.category" class="list-category" :style="{ color: getCategoryColor(item.category) }">
-                    {{ getCategoryLabel(item.category) }}
-                  </span>
-                  <span v-if="item.latestVersion" class="version-badge">v{{ item.latestVersion }}</span>
-                </div>
-              </div>
-
-              <div class="list-right">
-                <span class="install-stat">
-                  <NIcon size="14" class="install-icon"><CloudDownloadOutline /></NIcon>
-                  {{ formatInstallCount(item.installCount) }}
-                </span>
-                <div class="list-actions" @click.stop>
-                  <NButton size="small" @click="handleViewDetail(item)">{{ $t('market.viewDetail') }}</NButton>
-                  <NButton
-                    size="small"
-                    type="primary"
-                    :loading="downloadingBundleKey === item.bundleKey"
-                    @click="handleDownload(item)"
-                  >
-                    {{ $t('market.browse.downloadTemplate') }}
-                  </NButton>
-                </div>
-              </div>
-            </div>
+          <div v-else class="overflow-x-auto">
+            <NTable size="small">
+              <thead>
+                <tr>
+                  <th>{{ $t('route.resource-hub_dashboard') }}</th>
+                  <th>{{ $t('card.type') }}</th>
+                  <th>{{ $t('card.version') }}</th>
+                  <th>{{ $t('market.installCount') }}</th>
+                  <th>{{ $t('common.actions') }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in bundleList" :key="item.bundleKey">
+                  <td>
+                    <NButton text @click="handleViewDetail(item)">{{ item.name }}</NButton>
+                  </td>
+                  <td>{{ (item.category && getCategoryLabel(item.category)) || '—' }}</td>
+                  <td>{{ item.latestVersion || '—' }}</td>
+                  <td>{{ formatInstallCount(item.installCount) }}</td>
+                  <td>
+                    <div class="flex gap-8px">
+                      <NButton size="small" @click="handleViewDetail(item)">{{ $t('market.viewDetail') }}</NButton>
+                      <NButton
+                        size="small"
+                        type="primary"
+                        :loading="downloadingBundleKey === item.bundleKey"
+                        @click="handleDownload(item)"
+                      >
+                        {{ $t('market.browse.downloadTemplate') }}
+                      </NButton>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </NTable>
           </div>
         </NSpin>
       </template>
@@ -581,6 +647,16 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
+.bundle-link {
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .resource-market-layout {
   :deep(.inline-search-form),
   :deep(.market-filter-area) {
@@ -613,12 +689,12 @@ onMounted(() => {
   min-width: 0;
   width: 100%;
   height: 100%;
-  border-radius: 12px;
+  border-radius: var(--tp-panel-radius);
   cursor: pointer;
   transition: box-shadow 0.2s;
 
   &:hover {
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+    box-shadow: 0 3px 9px rgb(30 50 90 / 7%);
   }
 }
 
@@ -639,7 +715,7 @@ onMounted(() => {
   left: 10px;
   bottom: 10px;
   padding: 2px 10px;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
   font-size: 12px;
   font-weight: 500;
   background: rgba(255, 255, 255, 0.88);
@@ -660,14 +736,14 @@ onMounted(() => {
   font-size: 15px;
   font-weight: 600;
   margin-bottom: 8px;
-  color: #1a1a2e;
+  color: var(--tp-title);
 }
 
 .card-meta {
   width: 100%;
   min-width: 0;
   font-size: 12px;
-  color: #888;
+  color: var(--tp-secondary);
   margin-bottom: 12px;
   display: flex;
   align-items: center;
@@ -676,14 +752,14 @@ onMounted(() => {
 }
 
 .author-name {
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .version-badge {
   background: #ede9fe;
   color: #4f46e5;
   padding: 1px 8px;
-  border-radius: 10px;
+  border-radius: var(--tp-panel-radius);
   font-size: 11px;
   font-weight: 600;
 }
@@ -692,11 +768,11 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .install-icon {
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .card-actions {
@@ -724,16 +800,16 @@ onMounted(() => {
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
-  background: #fff;
-  border-radius: 12px;
-  border: 1px solid #eef0f4;
+  background: var(--tp-surface);
+  border-radius: var(--tp-panel-radius);
+  border: 1px solid var(--tp-edge);
   cursor: pointer;
   transition:
     box-shadow 0.2s,
     border-color 0.2s;
 
   &:hover {
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+    box-shadow: var(--tp-shadow);
     border-color: #e0e4ef;
   }
 }
@@ -742,7 +818,7 @@ onMounted(() => {
   flex-shrink: 0;
   width: 96px;
   aspect-ratio: 16 / 9;
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
   overflow: hidden;
   background-color: #0f172a;
   background-size: cover;

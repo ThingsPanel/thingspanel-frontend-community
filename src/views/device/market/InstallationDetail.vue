@@ -600,7 +600,7 @@ defineExpose({
 
   .installed-time {
     font-size: 14px;
-    color: #999;
+    color: var(--tp-secondary);
   }
 }
 
@@ -619,7 +619,7 @@ defineExpose({
 
 .stat-label {
   font-size: 14px;
-  color: #666;
+  color: var(--tp-secondary);
   margin-top: 4px;
 }
 
@@ -635,7 +635,7 @@ defineExpose({
   justify-content: space-between;
   padding: 12px 16px;
   background: #f5f5f5;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
 }
 
 .resource-info {
@@ -651,7 +651,7 @@ defineExpose({
 
 .resource-key {
   font-size: 12px;
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .binding-list {
@@ -666,7 +666,7 @@ defineExpose({
   align-items: center;
   padding: 12px 16px;
   background: #f9f9f9;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
   border-left: 3px solid #18a058;
 
   &.is-unbound {
@@ -696,7 +696,7 @@ defineExpose({
   align-items: center;
   gap: 12px;
   font-size: 12px;
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .binding-key {

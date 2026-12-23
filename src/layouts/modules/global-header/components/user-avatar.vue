@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { VNode } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSvgIconRender } from '@sa/hooks'
+import { useAppStore } from '@/store/modules/app'
 import { useAuthStore } from '@/store/modules/auth'
 import { useRouterPush } from '@/hooks/common/router'
 import { $t } from '@/locales'
@@ -11,6 +12,7 @@ defineOptions({
   name: 'UserAvatar'
 })
 
+const appStore = useAppStore()
 const authStore = useAuthStore()
 const { routerPushByKey, toLogin } = useRouterPush()
 const { SvgIconVNode } = useSvgIconRender(SvgIcon)
@@ -19,7 +21,7 @@ function loginOrRegister() {
   toLogin()
 }
 
-type DropdownKey = 'user-center' | 'logout'
+type DropdownKey = 'user-center' | 'theme' | 'logout'
 
 type DropdownOption =
   | {
@@ -38,6 +40,11 @@ const options = computed(() => {
       label: $t('common.userCenter'),
       key: 'user-center',
       icon: SvgIconVNode({ icon: 'ph:user-circle', fontSize: 18 })
+    },
+    {
+      label: $t('icon.themeConfig'),
+      key: 'theme',
+      icon: SvgIconVNode({ icon: 'majesticons:color-swatch-line', fontSize: 18 })
     },
     {
       type: 'divider',
@@ -66,7 +73,9 @@ function logout() {
 }
 
 function handleDropdown(key: DropdownKey) {
-  if (key === 'logout') {
+  if (key === 'theme') {
+    appStore.openThemeDrawer()
+  } else if (key === 'logout') {
     logout()
   } else if (key === 'user-center') {
     router.push('/personal-center')

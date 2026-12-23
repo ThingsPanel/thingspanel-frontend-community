@@ -23,6 +23,7 @@ function loadModule(path: URL, dependencies: Record<string, unknown>) {
 
 async function navigate(token: string | null) {
   const { createRoutes } = loadModule(new URL('../routes/index.ts', import.meta.url), {
+    '../resource-hub': loadModule(new URL('../resource-hub.ts', import.meta.url), {}),
     '../elegant/routes': { generatedRoutes: [] },
     '../elegant/imports': { layouts: {}, views: {} },
     '../elegant/transform': { transformElegantRoutesToVueRoutes: (routes: any[]) => routes }

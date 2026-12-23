@@ -7,6 +7,7 @@ import {
 } from './metadata-native-http'
 
 export type DeviceAccessTemplateListQuery = NonNullable<operations['listDeviceAccessTemplates']['parameters']['query']>
+export type ConnectionProviderPage = components['schemas']['ConnectionProviderPage']
 export type DeviceAccessTemplatePage = components['schemas']['DeviceAccessTemplatePage']
 export type DeviceAccessTemplate = components['schemas']['DeviceAccessTemplate']
 export type CreateDeviceAccessTemplate = components['schemas']['CreateDeviceAccessTemplate']
@@ -17,6 +18,9 @@ export type ProcessingScriptTestResult = components['schemas']['ProcessingScript
 
 export interface TemplateNativeClient {
   list(query?: DeviceAccessTemplateListQuery): Promise<DeviceAccessTemplatePage>
+  listConnectionProviders(
+    query?: operations['listConnectionProviders']['parameters']['query']
+  ): Promise<ConnectionProviderPage>
   get(id: string): Promise<{ template: DeviceAccessTemplate; etag: string }>
   /**
    * Same read as `get`, plus the exact response text. Callers that must
@@ -153,6 +157,15 @@ export function createTemplateNativeClient(options: MetadataNativeHttpOptions): 
   }
 
   return {
+    async listConnectionProviders(query) {
+      const { data } = await request<ConnectionProviderPage, TemplateNativeError>(
+        `/api/v2/connection-providers${queryString(query)}`,
+        200,
+        (status, body) => new TemplateNativeError(status, body),
+        { method: 'GET' }
+      )
+      return data
+    },
     async list(query) {
       const { data } = await request<DeviceAccessTemplatePage, TemplateNativeError>(
         `/api/v2/device-access-templates${queryString(query)}`,

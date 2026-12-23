@@ -27,8 +27,8 @@ onMounted(loadTenants)
 <template>
   <div>
     <NotificationPlugins v-if="!selectedTenant" channel-overview @configure-tenant="selectedTenant = $event" />
-    <div class="my-16px flex flex-wrap items-center gap-12px">
-      <label for="notification-account-tenant">{{ tx('租户渠道', 'Tenant channels') }}</label>
+    <div class="my-16px flex flex-wrap items-center gap-12px border-t tp-divider pt-16px">
+      <label class="tp-title font-500" for="notification-account-tenant">{{ tx('租户渠道', 'Tenant channels') }}</label>
       <NSelect
         v-model:value="selectedTenant"
         class="max-w-480px flex-1"

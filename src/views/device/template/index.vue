@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DeviceActions from '../shared/DeviceActions.vue'
 import { computed, h, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useDelayedListLoading } from '@/hooks/common/delayed-list-loading'
 import { useRouter } from 'vue-router'
@@ -13,8 +14,6 @@ import {
   NIcon,
   NInput,
   NPagination,
-  NPopconfirm,
-  NSpace,
   NSpin,
   NTag
 } from 'naive-ui'
@@ -157,6 +156,17 @@ const lifecycleLabel = (model: ModelSummary) =>
   model.lifecycle === 'ARCHIVED' ? '已归档' : model.publishedRevision ? `已发布 v${model.publishedRevision}` : '未发布'
 const statusType = (model: ModelSummary) =>
   model.lifecycle === 'ARCHIVED' ? 'default' : model.publishedRevision ? 'success' : 'warning'
+function confirmRemove(model: ModelSummary) {
+  if (deleting.value.includes(model.modelID)) return
+  window.$dialog?.warning({
+    title: $t('common.delete'),
+    content: deleteConfirmation(model),
+    positiveText: $t('common.delete'),
+    negativeText: $t('common.cancel'),
+    onPositiveClick: () => remove(model)
+  })
+}
+
 const columns = computed(() => [
   { title: '物模型名称', key: 'name', ellipsis: { tooltip: true } },
   {
@@ -174,32 +184,12 @@ const columns = computed(() => [
     title: '操作',
     key: 'actions',
     render: (row: ModelSummary) =>
-      h(
-        NSpace,
-        {},
-        {
-          default: () => [
-            h(
-              NButton,
-              { size: 'small', type: 'primary', onClick: () => edit(row.modelID) },
-              { default: () => $t('common.edit') }
-            ),
-            h(
-              NPopconfirm,
-              { onPositiveClick: () => remove(row) },
-              {
-                default: () => deleteConfirmation(row),
-                trigger: () =>
-                  h(
-                    NButton,
-                    { size: 'small', type: 'error', loading: deleting.value.includes(row.modelID) },
-                    { default: () => $t('common.delete') }
-                  )
-              }
-            )
-          ]
-        }
-      )
+      h(DeviceActions, {
+        name: row.name,
+        busy: deleting.value.includes(row.modelID),
+        onEdit: () => edit(row.modelID),
+        onRemove: () => confirmRemove(row)
+      })
   }
 ])
 onMounted(() => void load())
@@ -227,7 +217,7 @@ onActivated(() => {
       <template #header-title>
         <div class="flex items-center gap-3">
           <h2 class="text-xl font-bold">物模型</h2>
-          <span class="text-gray-400">{{ total }} 个物模型</span>
+          <span class="tp-secondary">{{ total }} 个物模型</span>
         </div>
       </template>
       <template #search-form-content>
@@ -272,17 +262,12 @@ onActivated(() => {
                   <div class="card-name">
                     <NEllipsis :line-clamp="1">{{ item.name }}</NEllipsis>
                   </div>
-                  <NSpace @click.stop>
-                    <NButton size="small" type="primary" @click="edit(item.modelID)">{{ $t('common.edit') }}</NButton>
-                    <NPopconfirm @positive-click="remove(item)">
-                      {{ deleteConfirmation(item) }}
-                      <template #trigger>
-                        <NButton size="small" type="error" :loading="deleting.includes(item.modelID)">
-                          {{ $t('common.delete') }}
-                        </NButton>
-                      </template>
-                    </NPopconfirm>
-                  </NSpace>
+                  <DeviceActions
+                    :name="item.name"
+                    :busy="deleting.includes(item.modelID)"
+                    @edit="edit(item.modelID)"
+                    @remove="confirmRemove(item)"
+                  />
                 </div>
                 <div class="card-desc">
                   更新于 {{ item.updatedAt ? new Date(item.updatedAt).toLocaleDateString() : '--' }}
@@ -382,14 +367,14 @@ onActivated(() => {
 
   :deep(.n-input) {
     min-height: 36px;
-    border-radius: 8px;
-    background: var(--card-color);
+    border-radius: var(--tp-control-radius);
+    background: var(--tp-surface);
   }
 
   :deep(.n-button) {
     height: 36px;
     padding: 0 12px;
-    border-radius: 8px;
+    border-radius: var(--tp-control-radius);
   }
 }
 
@@ -410,7 +395,7 @@ onActivated(() => {
 .template-create-form {
   :deep(.n-input) {
     min-height: 36px;
-    border-radius: 8px;
+    border-radius: var(--tp-control-radius);
   }
 
   :deep(.n-form-item-label) {
@@ -418,14 +403,14 @@ onActivated(() => {
   }
 
   :deep(.n-button) {
-    border-radius: 8px;
+    border-radius: var(--tp-control-radius);
   }
 }
 
 .template-create-actions :deep(.n-button) {
   height: 36px;
   min-width: 72px;
-  border-radius: 8px;
+  border-radius: var(--tp-control-radius);
 }
 .empty-state {
   display: flex;
@@ -436,14 +421,14 @@ onActivated(() => {
 .template-card {
   cursor: pointer;
   height: 160px;
-  border-radius: 4px;
-  border: 1px solid #e8ebf0;
+  border-radius: var(--tp-panel-radius);
+  border: 1px solid var(--tp-edge);
   transition:
     box-shadow 0.2s ease,
     border-color 0.2s ease;
   &:hover {
-    border-color: #c7d2fe;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+    border-color: var(--tp-accent);
+    box-shadow: var(--tp-shadow);
   }
 }
 .card-body {
@@ -462,14 +447,15 @@ onActivated(() => {
 .card-name {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: 16px;
+  color: var(--tp-title);
   font-weight: 600;
 }
 .card-desc {
   flex: 1;
   min-height: 32px;
   font-size: 12px;
-  color: #888;
+  color: var(--tp-secondary);
 }
 .card-meta {
   display: flex;

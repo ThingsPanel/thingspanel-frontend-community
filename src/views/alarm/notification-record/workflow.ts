@@ -7,12 +7,48 @@ export interface NotificationStatusLabel {
   retryAllowed: false
 }
 
+const failureHints: Record<string, [string, string]> = {
+  unsupported_locale: [
+    '短信模板不支持语言参数，请重新编辑并发布通知方案。',
+    'Edit and republish the SMS policy without a locale.'
+  ],
+  unsupported_request: ['渠道不支持此内容，请检查接收地址和模板类型。', 'Check the recipient and template type.'],
+  invalid_recipient: ['接收地址无效，请核对手机号或目标地址。', 'Verify the recipient address.'],
+  invalid_configuration: [
+    '渠道配置无效，请联系平台管理员重新校验账号。',
+    'Ask the administrator to validate the channel account.'
+  ],
+  template_not_allowed: ['模板未授权，请选择该渠道允许的模板代码。', 'Select an approved template code.'],
+  invalid_template_params: ['模板参数无效，请核对变量名与参数映射。', 'Check template variable names and mappings.'],
+  provider_rejected: [
+    '服务商拒绝请求，请核对签名、模板审核状态及账号余额。',
+    'Verify the signature, template approval and account balance.'
+  ],
+  provider_rate_limited: ['服务商限流，请检查发送频率与配额。', 'Review the provider rate limits and quota.']
+}
+export function hasFailureHint(code?: string): code is string {
+  return !!code && Object.hasOwn(failureHints, code)
+}
+
 export function describeDeliveryStatus(
   dispatchStatus: DispatchStatus,
-  deliveryStatus: DeliveryStatus
+  deliveryStatus: DeliveryStatus,
+  code?: string,
+  simulated = false
 ): NotificationStatusLabel {
+  if (simulated)
+    return {
+      zh: '模拟记录：未实际外发，不代表真实送达',
+      en: 'Simulation: no external delivery; does not indicate real delivery',
+      polling: false,
+      retryAllowed: false
+    }
   if (dispatchStatus === 'queued') return { zh: '已排队', en: 'Queued', polling: true, retryAllowed: false }
   if (dispatchStatus === 'sending') return { zh: '提交中', en: 'Submitting', polling: true, retryAllowed: false }
+  if (dispatchStatus === 'failed' && hasFailureHint(code)) {
+    const [zh, en] = failureHints[code]
+    return { zh, en, polling: false, retryAllowed: false }
+  }
   if (dispatchStatus === 'failed') return { zh: '发送失败', en: 'Sending failed', polling: false, retryAllowed: false }
   if (dispatchStatus === 'unknown') {
     return {
@@ -23,6 +59,17 @@ export function describeDeliveryStatus(
     }
   }
 
+  if (deliveryStatus === 'failed' && (code === 'UNDELIV' || code === 'sms_delivery_failed')) {
+    return {
+      zh: '短信投递失败（' + code + '），请核对手机号、运营商拦截情况和阿里云发送记录。',
+      en:
+        'SMS delivery failed (' +
+        code +
+        '). Check the mobile number, carrier filtering and Alibaba Cloud send history.',
+      polling: false,
+      retryAllowed: false
+    }
+  }
   const accepted: Record<DeliveryStatus, Omit<NotificationStatusLabel, 'retryAllowed'>> = {
     unsupported: {
       zh: '服务商已受理；此通道不提供送达回执',
@@ -72,4 +119,16 @@ export function describeIntakeStatus(intakeStatus: IntakeStatus, blockedReason?:
 
 export function getLegacyHistoryStatus(status: string) {
   return `历史记录 · ${status}`
+}
+
+const recipientReasons: Record<string, [string, string]> = {
+  missing_address: ['缺少地址', 'Missing address'],
+  invalid_address: ['地址无效', 'Invalid address'],
+  disabled: ['联系人已停用', 'Contact disabled'],
+  member_unavailable: ['成员不可用', 'Member unavailable'],
+  app_no_active_devices: ['没有可用的推送设备', 'No active device']
+}
+
+export function recipientReason(reason: string, zh = true) {
+  return recipientReasons[reason]?.[zh ? 0 : 1] ?? (zh ? '请检查接收人信息' : 'Check the recipient')
 }

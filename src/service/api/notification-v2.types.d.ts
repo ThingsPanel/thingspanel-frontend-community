@@ -165,6 +165,7 @@ export interface AcceptedData {
 
 export type RecipientSource =
   | { kind: 'literal'; recipient: Recipient }
+  | { kind: 'recipientGroup'; recipientGroupId: string }
   | { kind: 'member'; userId: string; contactField: 'email' | 'phone' | 'appDevice' | 'applicationUserId' }
 
 export type ContentBinding =
@@ -179,6 +180,7 @@ export interface GroupBinding {
 }
 
 export interface GroupCreate {
+  expectedRouteVersion?: number
   name: string
   enabled: boolean
   bindings: GroupBinding[]
@@ -188,24 +190,11 @@ export interface GroupUpdate extends GroupCreate {
   expectedVersion: number
 }
 
-export interface GroupView extends GroupCreate {
+export interface GroupView extends Omit<GroupCreate, 'expectedRouteVersion'> {
   id: string
   revision: number
   version: number
-  migrationState: 'native' | 'legacy_unmigrated' | 'projection_pending'
-  sourceProjections?: SourceGroupProjection[]
-}
-
-export interface SourceGroupProjectionRequest {
-  sourceDeploymentId: string
-  tenantId: string
-  legacyGroupId: string
-  notificationGroupId: string
-  groupRevision: number
-}
-
-export interface SourceGroupProjection extends SourceGroupProjectionRequest {
-  createdAt: string
+  migrationState: 'native' | 'binding_upgrade_required'
 }
 
 export interface Page<T> {
@@ -221,6 +210,8 @@ export interface ValidationResult {
 }
 
 export interface DeliverySummary {
+  simulated?: boolean
+  error?: { code: string; message?: string; reason?: string }
   deliveryId: string
   dispatchStatus: DispatchStatus
   deliveryStatus: DeliveryStatus
@@ -239,6 +230,12 @@ export interface DeliveryView extends DeliverySummary {
 }
 
 export interface NotificationView {
+  recipientIssues?: Array<{ binding: number; member?: number; reason: string }>
+  sourceDeploymentId?: string
+  sourceEventId?: string
+  actionId?: string
+  policyId?: string
+  policyRevision?: number
   id: string
   source: SourceRef
   intakeStatus: IntakeStatus
@@ -263,8 +260,9 @@ export interface SourceEventV1 {
   sourceEventId: string
   actionId: string
   tenantId: string
-  notificationGroupId: string
-  groupRevision: number
+  useDefault?: true
+  notificationGroupId?: string
+  groupRevision?: number
   occurredAt: string
   expiresAt: string
   payload: {

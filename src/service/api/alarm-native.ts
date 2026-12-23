@@ -28,7 +28,7 @@ import {
   updateRule
 } from './automation-rules'
 import type { RuleDefinition } from './automation-rules'
-import { getNotificationGroupList } from './notification'
+import { getNotificationDefaultPolicy } from './notification'
 
 export interface FlatResult<T = any> {
   data: T | null
@@ -72,6 +72,7 @@ function buildPolicyDefinition(input: {
   description?: string
   alarm_level: string
   notification_group_id?: string
+  notification_use_default?: boolean
   key?: string
 }): RuleDefinition {
   const definition: RuleDefinition = {
@@ -87,8 +88,8 @@ function buildPolicyDefinition(input: {
       sources: ['event'],
       allowed_sources: ['automation'],
       level: input.alarm_level || 'L',
-      notify_use_default: !input.notification_group_id,
-      notify_alias_id: input.notification_group_id || undefined
+      notify_use_default: !input.notification_group_id && input.notification_use_default !== false,
+      notify_policy_id: input.notification_group_id || undefined
     }
   }
   if (input.description) definition.description = input.description
@@ -105,15 +106,25 @@ function toPolicyRow(
   },
   groupNames: Record<string, string>
 ) {
-  const notify = (rule.definition.steps ?? []).find(step => step.kind === 'notify')
-  const groupId = rule.definition.alarm?.notify_alias_id ?? notify?.notification_policy_id ?? ''
+  const alarm = rule.definition.alarm
+  const groupId = alarm?.notify_policy_id ?? ''
+  const display = alarm?.notify_use_default
+    ? '跟随租户默认策略'
+    : groupId
+      ? groupNames[groupId] || (groupId.startsWith('rule-') ? '规则专属通知' : '指定通知策略')
+      : alarm?.notify_alias_id
+        ? '原策略需重新选择'
+        : '仅记录告警'
   return {
     id: rule.id,
     name: rule.name,
     description: rule.definition.description ?? '',
     alarm_level: rule.definition.alarm?.level ?? '',
     notification_group_id: groupId,
-    notification_group_name: groupNames[groupId] ?? '',
+    notification_use_default: Boolean(alarm?.notify_use_default),
+    has_detector: Boolean(alarm?.sources?.includes('detector')),
+    notification_needs_selection: Boolean(alarm?.notify_alias_id),
+    notification_group_name: display,
     enabled: rule.enabled ? 'Y' : 'N',
     version: rule.version
   }
@@ -122,13 +133,8 @@ function toPolicyRow(
 /** 通知组 id → 名称。通知组属于通知模块，这里只做一次只读查询用于展示。 */
 async function notificationGroupNames(): Promise<Record<string, string>> {
   try {
-    const res = await getNotificationGroupList({ page: 1, page_size: 200 })
-    const list = res?.data?.list ?? []
-    const map: Record<string, string> = {}
-    list.forEach((item: any) => {
-      if (item?.id) map[item.id] = item.name ?? item.id
-    })
-    return map
+    const { data } = await getNotificationDefaultPolicy()
+    return Object.fromEntries(data.availablePolicies.map(policy => [policy.nativeGroupId, policy.name]))
   } catch {
     // 拿不到名字不是错误：表格里退化成显示空，而不是整页报错。
     return {}
@@ -156,6 +162,7 @@ export async function addWarningMessage(data: {
   description?: string
   alarm_level: string
   notification_group_id?: string
+  notification_use_default?: boolean
 }): Promise<FlatResult> {
   try {
     const definition = buildPolicyDefinition(data)
@@ -175,23 +182,27 @@ export async function addWarningMessage(data: {
 export async function editInfo(data: {
   id?: string
   ID?: string
+  version?: number
   enabled?: string
   name?: string
   description?: string
   alarm_level?: string
   notification_group_id?: string
+  notification_use_default?: boolean
 }): Promise<FlatResult> {
   try {
     const id = String(data?.id || data?.ID || '')
     if (!id) throw new Error('缺少告警配置 id')
     const current = await getRule(id)
 
-    const toggleOnly = !!data.enabled && !data.name
+    const toggleOnly = !!data.enabled && data.name === undefined
     if (toggleOnly) {
       const rule = await setRuleEnabled(id, data.enabled === 'Y', current.version)
       return ok(rule)
     }
 
+    if (data.version !== undefined && current.version !== data.version)
+      throw new Error('告警配置已变更，请刷新列表后重新编辑')
     // This form edits policy metadata, not the detector definition. Rebuilding
     // with the create defaults would erase thresholds, recovery and targets.
     const alarm = current.definition.alarm
@@ -203,15 +214,16 @@ export async function editInfo(data: {
         ...(data.alarm_level !== undefined ? { level: data.alarm_level } : {}),
         ...(data.notification_group_id !== undefined
           ? {
-              notify_use_default: !data.notification_group_id,
-              notify_alias_id: data.notification_group_id || undefined
+              notify_use_default: !data.notification_group_id && data.notification_use_default !== false,
+              notify_alias_id: undefined,
+              notify_revision: undefined,
+              notify_policy_id: data.notification_group_id || undefined
             }
           : {})
       }
     }
     if (data.description !== undefined) definition.description = data.description
-    // 保存定义时不动开关：编辑弹窗里的 enabled 是页面写死的 'Y'，照它写会把
-    // 用户特意停用的告警配置重新打开。开关只有列表上的启停会改。
+    // 编辑保留已有启停状态，只有列表开关可以更改。
     return ok(
       await updateRule(id, {
         name: data.name ?? current.name,

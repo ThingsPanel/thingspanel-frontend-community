@@ -143,16 +143,16 @@ const getLayout = async (retryCount = 0) => {
     isThingsVisLoading.value = true
     const thingsVisResult = await getThingsVisHomeDashboard()
     isThingsVisLoading.value = false
-    const homeNotConfigured =
-      !thingsVisResult.data?.data && (!thingsVisResult.error || thingsVisResult.error.status === 404)
-    console.log('[Home] ThingsVis 响应:', thingsVisResult)
-    if (!thingsVisResult.error && thingsVisResult.data?.data) {
-      console.log('[Home] 使用 ThingsVis 首页:', thingsVisResult.data.data)
-      thingsVisHome.value = thingsVisResult.data.data
+    // Only an explicit null from the dashboard API means the space has no home.
+    // Gateway 404s and SPA fallback HTML must not be cached as an empty space.
+    const dashboard = thingsVisResult.data?.data
+    const homeNotConfigured = !thingsVisResult.error && dashboard === null
+    if (!thingsVisResult.error && isCompleteThingsVisDashboard(dashboard)) {
+      thingsVisHome.value = dashboard
       useThingsVis.value = true
       layoutFetched.value = true
       thingsVisRetryCount.value = 0
-      writeThingsVisHomeCache('thingsvis', thingsVisResult.data.data)
+      writeThingsVisHomeCache('thingsvis', dashboard)
       return
     }
 
@@ -168,7 +168,7 @@ const getLayout = async (retryCount = 0) => {
     }
 
     if (isSysAdmin.value) {
-      if (!homeNotConfigured && thingsVisResult.error) {
+      if (!homeNotConfigured) {
         isError.value = true
         layoutFetched.value = true
         return
@@ -186,9 +186,7 @@ const getLayout = async (retryCount = 0) => {
     if (homeNotConfigured) {
       writeThingsVisHomeCache('classic')
     }
-  } catch (e) {
-    // ThingsVis 服务不可用，继续使用原来的看板
-    console.log('[Home] ThingsVis 服务错误，使用原看板:', e)
+  } catch {
     isThingsVisLoading.value = false
     if (isSysAdmin.value) {
       isError.value = true
@@ -213,7 +211,7 @@ const throttledWatcher = debounce(() => {
 
 watch(
   () => layout,
-  _newLayout => {
+  () => {
     throttledWatcher()
   },
   { deep: true }
@@ -261,7 +259,7 @@ function updateConfigData(configJson: ICardView[]) {
     <div class="h-full w-full"></div>
   </div>
 
-  <div v-else-if="isError && !useThingsVis" class="h-full w-full flex-center">
+  <div v-else-if="isError && !useThingsVis" class="home-state h-full w-full flex-center">
     <n-result status="418" :title="$t('custom.home.title')" :description="$t('custom.home.description')">
       <template #footer>
         <n-button
@@ -286,7 +284,7 @@ function updateConfigData(configJson: ICardView[]) {
     </n-result>
   </div>
 
-  <div v-else-if="showSysAdminSetup" class="h-full w-full flex-center">
+  <div v-else-if="showSysAdminSetup" class="home-state h-full w-full flex-center">
     <n-result
       status="info"
       title="请先配置超管首页看板"
@@ -335,6 +333,26 @@ function updateConfigData(configJson: ICardView[]) {
 </template>
 
 <style scoped>
+.home-state :deep(.n-result) {
+  max-width: 600px;
+  padding: 24px;
+  color: var(--tp-body);
+}
+
+.home-state :deep(.n-result-header__title) {
+  color: var(--tp-title);
+  font-weight: 600;
+}
+
+.home-state :deep(.n-result-header__description) {
+  color: var(--tp-secondary);
+  line-height: 1.7;
+}
+
+.home-state :deep(.n-button) {
+  border-radius: var(--tp-control-radius);
+}
+
 .thingsvis-home-embed {
   width: 100%;
   max-width: 100%;

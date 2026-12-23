@@ -1,16 +1,16 @@
 <script setup lang="ts">
+import { loadPickerDevices, loadPickerGroupOptions, pickerFailure } from '@/service/api/device-picker'
+import { actionKey, useRuleNotifications } from '@/views/notification-live/rule-notification'
 import NotificationActionFields from '@/views/automation/modules/notification-action-fields.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NFlex, useDialog, useMessage } from 'naive-ui'
 import type { FormInst } from 'naive-ui'
-import { deviceGroupTree } from '@/service/api'
-import { warningMessageList } from '@/service/api/alarm-api'
+import { useAlarmOptions } from '@/views/automation/modules/use-alarm-options'
 import PopUp from '@/views/alarm/warning-message/components/pop-up.vue'
 import {
   deviceConfigAll,
   deviceConfigMetricsMenu,
-  deviceListAll,
   deviceMetricsMenu,
   sceneAdd,
   sceneEdit,
@@ -27,12 +27,6 @@ const dialog = useDialog()
 
 const configId = ref(route.query.id || '')
 
-// 新建告警弹窗显示状态
-const popUpVisible = ref(false)
-// 新建告警回执
-const newEdit = () => {
-  getAlarmList('')
-}
 // 场景表单实例
 const configFormRef = ref<FormInst | null>(null)
 // 场景表单数据
@@ -127,7 +121,6 @@ const actionChange = (actionGroupItem: any, actionGroupIndex: any, data: any) =>
   actionGroupItem.actionInstructList = []
   actionGroupItem.action_type = null
   actionGroupItem.action_target = null
-  actionGroupItem.notification_revision = undefined
   actionGroupItem.action_value = null
   if (data === '1') {
     // eslint-disable-next-line array-callback-return
@@ -172,13 +165,7 @@ const deviceGroupOptions = ref([] as any)
 // 获取设备分组
 const getGroup = async () => {
   deviceGroupOptions.value = []
-  const res = await deviceGroupTree({})
-  // 新装环境没有分组时接口返回 data:null，这里不兜住会整页抛异常，
-  // 「添加执行动作」就再也点不开了。
-  // eslint-disable-next-line array-callback-return
-  ;(res.data || []).map((item: any) => {
-    deviceGroupOptions.value.push(item.group)
-  })
+  deviceGroupOptions.value = await loadPickerGroupOptions().catch(pickerFailure)
 }
 
 // 设备列表
@@ -193,8 +180,8 @@ const queryDevice = ref({
 const getDevice = async (groupId: any, name: any) => {
   queryDevice.value.group_id = groupId || null
   queryDevice.value.device_name = name || null
-  const res = await deviceListAll(queryDevice.value)
-  deviceOptions.value = res.data || []
+  const devices = await loadPickerDevices(groupId, name).catch(pickerFailure)
+  deviceOptions.value = devices
 }
 
 const queryDeviceName = ref([] as any)
@@ -370,22 +357,8 @@ const getSceneList = async (name: string) => {
   loadingSelect.value = false
 }
 
-// 告警列表
-const alarmList = ref([])
-// 告警列表查询条件
-const queryAlarm = ref({
-  page: 1,
-  page_size: 10,
-  name: ''
-})
-const getAlarmList = async (name: string) => {
-  queryAlarm.value.name = name || ''
-  loadingSelect.value = true
-  const res = await warningMessageList(queryAlarm.value)
-  loadingSelect.value = false
-  if (res.error || !res.data) return
-  alarmList.value = res.data.list
-}
+const { popUpVisible, openAlarm, onCreated, newEdit, nativeAlarm, alarmLoading, getAlarmList, alarmOptions } =
+  useAlarmOptions()
 
 // 操作设备类型的数据Item
 const instructListItem = ref({
@@ -456,9 +429,9 @@ const deleteIfGroupsSubItem = (actionGroupIndex: any, ifIndex: any) => {
 
 const tabStore = useTabStore()
 // 表单提交
-const submitData = async () => {
-  await configFormRef.value?.validate()
-  const actionsData = configForm.value.actions.flatMap((item: any) => {
+const prepareNotifications = useRuleNotifications()
+const collectActions = () =>
+  configForm.value.actions.flatMap((item: any) => {
     if (item.actionType === '1') {
       return item.actionInstructList.map((instructItem: any) => {
         const actionItem = { ...instructItem }
@@ -490,15 +463,23 @@ const submitData = async () => {
     }
     return [{ ...item, action_type: item.actionType }]
   })
+
+const submitData = async () => {
+  await configFormRef.value?.validate()
   dialog.warning({
     title: $t('common.tip'),
     content: $t('common.saveSceneInfo'),
     positiveText: $t('device_template.confirm'),
     negativeText: $t('common.cancel'),
     onPositiveClick: async () => {
-      // configForm.value.actions = actionsData;
+      try {
+        await prepareNotifications(configForm.value.name)
+      } catch (error) {
+        window.$message?.error((error as Error).message)
+        return
+      }
       const configFormData = JSON.parse(JSON.stringify(configForm.value))
-      configFormData.actions = actionsData
+      configFormData.actions = collectActions()
       if (configId.value) {
         const res = await sceneEdit(configFormData)
         if (!res.error) {
@@ -623,7 +604,7 @@ onMounted(() => {
           <NFlex vertical class="scene-actions mt-1 w-100%">
             <NFlex
               v-for="(actionGroupItem, actionGroupIndex) in configForm.actions"
-              :key="actionGroupIndex"
+              :key="actionKey(actionGroupItem)"
               class="action-group mt-1 w-100%"
             >
               <NFormItem
@@ -897,7 +878,6 @@ onMounted(() => {
               <NotificationActionFields
                 v-if="actionGroupItem.actionType === 'notify'"
                 v-model:policy="actionGroupItem.action_target"
-                v-model:revision="actionGroupItem.notification_revision"
                 v-model:content="actionGroupItem.action_value"
                 :path="`actions[${actionGroupIndex}].action_target`"
               />
@@ -912,21 +892,24 @@ onMounted(() => {
                   >
                     <NSelect
                       v-model:value="actionGroupItem.action_target"
-                      :options="alarmList"
+                      :options="alarmOptions(actionGroupItem.action_target)"
                       label-field="name"
                       value-field="id"
                       :placeholder="$t('common.select')"
                       class="max-w-50"
                       filterable
-                      remote
-                      :loading="loadingSelect"
-                      @search="getAlarmList"
+                      :remote="!nativeAlarm"
+                      :loading="alarmLoading"
+                      @search="!nativeAlarm && getAlarmList($event)"
                     />
                   </NFormItem>
-                  <NButton class="w-20" dashed type="info" @click="popUpVisible = true">
+                  <NButton class="w-20" dashed type="info" @click="openAlarm(actionGroupItem)">
                     {{ $t('generate.create-alarm') }}
                   </NButton>
                 </NFlex>
+                <small v-if="nativeAlarm" class="ml-6">
+                  仅可选择已启用且允许场景联动触发的事件告警。执行此动作时直接触发，无需在告警中重复设置条件。
+                </small>
               </template>
               <NButton
                 v-if="actionGroupIndex > 0"
@@ -949,7 +932,7 @@ onMounted(() => {
         <NButton type="primary" @click="submitData">{{ $t('generate.save-scene-configuration') }}</NButton>
       </NFlex>
     </NCard>
-    <PopUp v-model:visible="popUpVisible" type="add" :edit-data="null" @new-edit="newEdit" />
+    <PopUp v-model:visible="popUpVisible" type="add" :edit-data="null" @created="onCreated" @new-edit="newEdit" />
   </div>
 </template>
 

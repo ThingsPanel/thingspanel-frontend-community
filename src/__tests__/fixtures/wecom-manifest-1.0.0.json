@@ -1,0 +1,64 @@
+{
+  "name": "WeCom custom group robot",
+  "channels": [
+    "im"
+  ],
+  "plugin_id": "thingspanel.wecom",
+  "api_version": "1.0",
+  "capabilities": {
+    "delivery_receipts": false
+  },
+  "config_schema": {
+    "type": "object",
+    "oneOf": [
+      {
+        "required": [
+          "webhook"
+        ]
+      },
+      {
+        "required": [
+          "mock_mode"
+        ]
+      }
+    ],
+    "properties": {
+      "webhook": {
+        "type": "string",
+        "format": "uri",
+        "description": "WeCom custom robot webhook URL; stored as a secret."
+      },
+      "mock_mode": {
+        "type": "boolean",
+        "description": "Isolated simulation; cannot be combined with a webhook."
+      }
+    },
+    "additionalProperties": false
+  },
+  "content_modes": [
+    "text"
+  ],
+  "secret_fields": [
+    "webhook"
+  ],
+  "plugin_version": "1.0.0",
+  "identity_fields": [
+    "webhook"
+  ],
+  "recipient_schema": {
+    "type": "object",
+    "required": [
+      "kind",
+      "address"
+    ],
+    "properties": {
+      "kind": {
+        "const": "chat_id"
+      },
+      "address": {
+        "const": "default"
+      }
+    },
+    "additionalProperties": false
+  }
+}

@@ -13,7 +13,7 @@ import {
   NSwitch,
   NTag,
   NInputNumber,
-  NTooltip,
+  NDropdown,
   NPagination,
   useMessage
 } from 'naive-ui'
@@ -471,6 +471,35 @@ onBeforeUnmount(() => {
   ++menuConfigLoadSeq.value
   clearTimeout(searchTimer)
 })
+
+function dashboardActions(dashboard: DashboardListItem) {
+  return [
+    { label: '复制看板', key: 'copy' },
+    { label: '发布到市场', key: 'publish' },
+    ...(dashboard.name === '超管首页v2' ? [{ label: '应用超管首页布局', key: 'apply' }] : []),
+    { label: menuConfigs.value[dashboard.id]?.enabled ? '编辑系统菜单' : '设为系统菜单', key: 'menu' },
+    { label: dashboard.homeFlag ? '当前首页' : '设为首页', key: 'home', disabled: Boolean(dashboard.homeFlag) },
+    { type: 'divider' as const, key: 'divider' },
+    { label: '删除看板', key: 'delete' }
+  ]
+}
+
+function selectAction(key: string, dashboard: DashboardListItem) {
+  if (key === 'copy') handleDuplicate(dashboard)
+  if (key === 'publish') handlePublishToMarket(dashboard.id)
+  if (key === 'apply' && dashboard.name === '超管首页v2') handleApplySuperAdminTemplate(dashboard)
+  if (key === 'menu') openMenuConfig(dashboard)
+  if (key === 'delete') openDeleteConfirm(dashboard.id, dashboard.name)
+  if (key === 'home' && !dashboard.homeFlag) {
+    window.$dialog?.warning({
+      title: '设为首页',
+      content: '设为首页后，其他看板的首页标记将被取消',
+      positiveText: $t('common.confirm'),
+      negativeText: $t('common.cancel'),
+      onPositiveClick: () => handleSetAsHomepage(dashboard)
+    })
+  }
+}
 </script>
 
 <template>
@@ -480,7 +509,7 @@ onBeforeUnmount(() => {
       <div class="visualization-page-header mb-5">
         <div class="visualization-page-heading flex items-center gap-3">
           <h2 class="text-xl font-bold">看板</h2>
-          <span class="text-gray-400">{{ total }} 个看板</span>
+          <span class="tp-secondary">{{ total }} 个看板</span>
         </div>
 
         <div class="visualization-filter-toolbar">
@@ -524,9 +553,7 @@ onBeforeUnmount(() => {
         <CardGrid v-else variant="rich">
           <div v-for="dashboard in allDashboards" :key="dashboard.id">
             <!-- Dashboard 卡片 -->
-            <div
-              class="group relative overflow-hidden rounded-lg border border-gray-200 bg-white transition-all hover:border-primary hover:shadow-lg"
-            >
+            <div class="group relative overflow-hidden tp-panel border transition-all hover:border-primary">
               <a
                 class="block cursor-pointer no-underline"
                 :href="getViewerHref(dashboard.id)"
@@ -545,20 +572,19 @@ onBeforeUnmount(() => {
                   />
                   <icon-mdi:chart-box v-else class="text-64px text-primary/40" />
 
-                  <!-- 右上角首页图标 -->
-                  <div
+                  <span
                     v-if="dashboard.homeFlag"
-                    class="absolute top-2 right-2 h-24px w-24px border-2 border-red-500 rounded-full text-center text-12px text-red-500 font-600 flex items-center justify-center bg-white shadow-sm"
+                    class="absolute top-3 left-3 rounded-md bg-white/90 px-2 py-1 text-xs text-primary"
                   >
-                    首
-                  </div>
+                    当前首页
+                  </span>
                 </div>
 
                 <!-- 卡片内容 -->
                 <div class="p-4">
                   <!-- 看板名称和状态 -->
                   <div class="mb-2 flex items-start justify-between gap-1">
-                    <h3 class="flex-1 truncate font-semibold text-gray-900">
+                    <h3 class="flex-1 truncate font-semibold tp-title">
                       {{ dashboard.name }}
                     </h3>
                     <NTag v-if="dashboard.isPublished" size="small" type="success">已发布</NTag>
@@ -566,7 +592,7 @@ onBeforeUnmount(() => {
                   </div>
 
                   <!-- 底部信息 -->
-                  <div class="flex items-center justify-between text-xs text-gray-400">
+                  <div class="flex items-center justify-between text-xs tp-secondary">
                     <div class="flex items-center gap-1">
                       <icon-mdi:tag-outline />
                       <span>v{{ dashboard.version }}</span>
@@ -579,117 +605,21 @@ onBeforeUnmount(() => {
                 </div>
               </a>
 
-              <!-- 操作按钮(始终显示) -->
-              <div class="px-4 pb-4">
-                <div class="flex flex-wrap gap-2 border-t border-gray-100 pt-3">
-                  <NButton size="small" secondary class="flex-1" @click.stop="openEditor(dashboard.id)">
-                    <template #icon>
-                      <icon-mdi:pencil />
-                    </template>
-                    编辑
+              <div class="mx-4 flex items-center justify-between border-t tp-divider py-2">
+                <NButton size="small" quaternary @click="openEditor(dashboard.id)">
+                  <template #icon><icon-mdi:pencil-outline /></template>
+                  编辑
+                </NButton>
+                <NDropdown
+                  trigger="click"
+                  placement="bottom-end"
+                  :options="dashboardActions(dashboard)"
+                  @select="selectAction($event, dashboard)"
+                >
+                  <NButton size="small" quaternary :aria-label="dashboard.name + '更多操作'">
+                    <template #icon><icon-mdi:dots-horizontal /></template>
                   </NButton>
-
-                  <!-- 发布到市场按钮 -->
-                  <NTooltip>
-                    <template #trigger>
-                      <NButton
-                        size="small"
-                        secondary
-                        type="success"
-                        aria-label="发布到市场"
-                        @click.stop="handlePublishToMarket(dashboard.id)"
-                      >
-                        <template #icon>
-                          <icon-mdi:cloud-upload />
-                        </template>
-                      </NButton>
-                    </template>
-                    发布到市场
-                  </NTooltip>
-
-                  <NTooltip>
-                    <template #trigger>
-                      <NButton size="small" secondary aria-label="复制看板" @click.stop="handleDuplicate(dashboard)">
-                        <template #icon>
-                          <icon-mdi:content-copy />
-                        </template>
-                      </NButton>
-                    </template>
-                    复制看板
-                  </NTooltip>
-
-                  <NTooltip v-if="dashboard.name === '超管首页v2'">
-                    <template #trigger>
-                      <NButton
-                        size="small"
-                        secondary
-                        type="primary"
-                        @click.stop="handleApplySuperAdminTemplate(dashboard)"
-                      >
-                        <template #icon>
-                          <icon-mdi:view-dashboard-edit-outline />
-                        </template>
-                      </NButton>
-                    </template>
-                    应用超管首页布局
-                  </NTooltip>
-
-                  <NTooltip>
-                    <template #trigger>
-                      <NButton
-                        size="small"
-                        :type="menuConfigs[dashboard.id]?.enabled ? 'info' : 'default'"
-                        aria-label="系统菜单设置"
-                        secondary
-                        @click.stop="openMenuConfig(dashboard)"
-                      >
-                        <template #icon>
-                          <icon-mdi:menu />
-                        </template>
-                      </NButton>
-                    </template>
-                    {{ menuConfigs[dashboard.id]?.enabled ? '编辑系统菜单' : '设为系统菜单' }}
-                  </NTooltip>
-
-                  <!-- 设为首页按钮 -->
-                  <NTooltip v-if="!dashboard.homeFlag">
-                    <template #trigger>
-                      <NPopconfirm @positive-click.stop="handleSetAsHomepage(dashboard)">
-                        <template #trigger>
-                          <NButton size="small" secondary aria-label="设为首页" @click.stop>
-                            <template #icon>
-                              <icon-mdi:home-outline />
-                            </template>
-                          </NButton>
-                        </template>
-                        设为首页后，其他看板的首页标记将被取消
-                      </NPopconfirm>
-                    </template>
-                    设为首页
-                  </NTooltip>
-                  <NTooltip v-else>
-                    <template #trigger>
-                      <NButton size="small" type="primary" secondary disabled @click.stop>
-                        <template #icon>
-                          <icon-mdi:home />
-                        </template>
-                      </NButton>
-                    </template>
-                    当前首页
-                  </NTooltip>
-
-                  <NButton
-                    size="small"
-                    secondary
-                    type="error"
-                    aria-label="删除看板"
-                    @click.stop="openDeleteConfirm(dashboard.id, dashboard.name)"
-                  >
-                    <template #icon>
-                      <icon-mdi:delete />
-                    </template>
-                  </NButton>
-                </div>
+                </NDropdown>
               </div>
             </div>
           </div>
@@ -751,9 +681,9 @@ onBeforeUnmount(() => {
               style="width: 120px"
               :show-button="false"
             />
-            <span class="text-sm text-gray-400">px</span>
+            <span class="text-sm tp-secondary">px</span>
           </div>
-          <div class="mt-2 text-xs text-gray-400">常用尺寸: 1920×1080(大屏) / 1366×768(普通显示器)</div>
+          <div class="mt-2 text-xs tp-secondary">常用尺寸: 1920×1080(大屏) / 1366×768(普通显示器)</div>
         </NFormItem>
       </NForm>
 

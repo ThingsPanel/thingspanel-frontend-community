@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, defineExpose, getCurrentInstance, reactive, ref, watch } from 'vue'
 import {
   type FormInst,
@@ -11,8 +12,6 @@ import {
   NFlex,
   NForm,
   NFormItem,
-  NGrid,
-  NGridItem,
   NIcon,
   NInput,
   NInputNumber,
@@ -28,7 +27,7 @@ import { useLoading } from '@sa/hooks'
 import { Refresh } from '@vicons/ionicons5'
 import type { FlatResponseFailData, FlatResponseSuccessData } from '@sa/axios'
 import moment from 'moment'
-import { commandDataById, commandDataPub, deviceCustomCommandsIdList, getAttributeDataSet } from '@/service/api'
+import { getAttributeDataSet } from '@/service/api'
 import { $t } from '@/locales'
 import { isJSON } from '@/utils/common/tool'
 import { createLogger } from '@/utils/logger'
@@ -41,23 +40,6 @@ import {
 } from '@/utils/device-detail-demo-data'
 const logger = createLogger('Table')
 
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
-
 const commandDataRowKey = (row: any) => row.id ?? row.key ?? row.data_identifier ?? row.data_name
 const props = defineProps<{
   id: string
@@ -66,7 +48,6 @@ const props = defineProps<{
   buttonName?: string
   tableColumns: any[] | undefined
   expect?: boolean
-  nativeOnly?: boolean
   manualCommand?: boolean
   liveOnly?: boolean
   submitApi?: (params: any) => Promise<FlatResponseSuccessData | FlatResponseFailData>
@@ -91,7 +72,6 @@ const formModel = reactive({
 const options = ref()
 const commandHistoryLoading = ref(false)
 const commandHistoryOptions = ref<{ data_name: string; data_identifier: string }[]>([])
-let commandDefinitionsRequestId = 0
 let deviceDataRequestId = 0
 let lastDeviceDataId: string | undefined
 watch(
@@ -275,16 +255,6 @@ const submit = async () => {
   }
 }
 
-const onCommandChange = async (row: any) => {
-  const parms = {
-    device_id: props.id,
-    value: row.instruct,
-    identify: row.data_identifier
-  }
-  await commandDataPub(parms)
-  fetchDataFunction()
-}
-
 const updatePage = (page: number) => {
   the_page.value = page
   fetchDataFunction()
@@ -295,24 +265,6 @@ const refresh = () => {
 }
 
 defineExpose({ refresh })
-const getOptions = async show => {
-  if (show && !props.manualCommand) {
-    if (props.nativeCommandsResolved) {
-      options.value = props.nativeCommandOptions || []
-      return
-    }
-    const requestId = commandDefinitionsRequestId
-    const res = await commandDataById(props.id)
-    if (requestId !== commandDefinitionsRequestId || props.nativeCommandsResolved) return
-
-    if (res && Array.isArray(res.data)) {
-      options.value = res.data
-    } else {
-      options.value = []
-    }
-  }
-}
-
 // 新增：处理命令标识符输入（支持输入和选择）
 const handleCommandInput = (value: string | null) => {
   formModel.commandValue = value ?? ''
@@ -332,21 +284,9 @@ const handleCommandInput = (value: string | null) => {
   }
 }
 
-const commandList = ref()
-
-const getListData = async (requestId = commandDefinitionsRequestId) => {
-  if (props.nativeCommandsResolved) {
-    commandList.value = []
-    return
-  }
-  const { data } = await deviceCustomCommandsIdList(props.id)
-  if (requestId !== commandDefinitionsRequestId || props.nativeCommandsResolved) return
-  commandList.value = data
-}
 watch(
   () => [props.id, props.nativeCommandsResolved, props.decorateRows],
   () => {
-    const requestId = ++commandDefinitionsRequestId
     if (lastDeviceDataId !== props.id) {
       tableData.value = undefined
       page_coune.value = 0
@@ -354,10 +294,6 @@ watch(
       commandHistoryOptions.value = []
     }
     options.value = props.nativeCommandsResolved ? props.nativeCommandOptions || [] : undefined
-    commandList.value = []
-    if (props.isCommand && !props.manualCommand && !props.nativeCommandsResolved && !props.nativeOnly) {
-      void getListData(requestId)
-    }
     void fetchDataFunction()
   },
   { immediate: true }
@@ -520,18 +456,6 @@ const buildAttributePayload = () => {
       </div>
     </div>
 
-    <NGrid v-if="isCommand" x-gap="20" y-gap="20" cols="1 s:2 m:3 l:4" responsive="screen">
-      <NGridItem v-for="item in commandList" :key="item.id">
-        <NButton
-          size="large"
-          :disabled="item.enable_status === 'disable'"
-          class="title w-160px p-24px cursor-pointer ellipsis-text text-16px font-600"
-          @click="onCommandChange(item)"
-        >
-          {{ item.buttom_name }}
-        </NButton>
-      </NGridItem>
-    </NGrid>
     <NDataTable
       class="device-detail-table mb-4 mt-4"
       :loading="loading"
@@ -602,7 +526,6 @@ const buildAttributePayload = () => {
               tag
               clearable
               :placeholder="$t('generate.command-identifier-placeholder')"
-              @update:show="getOptions"
               @update:value="handleCommandInput"
             />
           </NFormItem>

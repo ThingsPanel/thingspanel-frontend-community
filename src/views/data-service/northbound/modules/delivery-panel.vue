@@ -15,9 +15,12 @@ import {
 } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { $t } from '@/locales'
-import { fetchDeliveries, replayDelivery } from '@/service/api/northbound'
+import { fetchConnections, fetchPipelines, fetchDeliveries, replayDelivery } from '@/service/api/northbound'
 import { formatDateTime } from '@/utils/common/datetime'
 
+const props = defineProps<{ connectorId?: string }>()
+const pipelineId = ref<string>()
+const tasks = ref<{ label: string; value: string }[]>([])
 const message = useMessage()
 const loading = ref(false)
 const rows = ref<Northbound.Delivery[]>([])
@@ -67,10 +70,19 @@ const columns: DataTableColumns<Northbound.Delivery> = [
     width: 200,
     render(row) {
       if (!row.failureCode) return '-'
-      return h('span', { class: 'text-12px text-red-500' }, `${row.failureCode}${row.failureDetail ? ` · ${row.failureDetail}` : ''}`)
+      return h(
+        'span',
+        { class: 'text-12px text-red-500' },
+        `${row.failureCode}${row.failureDetail ? ` · ${row.failureDetail}` : ''}`
+      )
     }
   },
-  { title: $t('page.northbound.updatedAt'), key: 'updatedAt', width: 170, render: row => formatDateTime(row.updatedAt) },
+  {
+    title: $t('page.northbound.updatedAt'),
+    key: 'updatedAt',
+    width: 170,
+    render: row => formatDateTime(row.updatedAt)
+  },
   {
     title: $t('page.northbound.actions'),
     key: 'actions',
@@ -88,9 +100,11 @@ const columns: DataTableColumns<Northbound.Delivery> = [
 ]
 
 async function load(cursor = '') {
+  if (props.connectorId && !pipelineId.value) return
   loading.value = true
   try {
     const { data } = await fetchDeliveries({
+      pipelineId: pipelineId.value,
       state: filters.state ?? undefined,
       deviceId: filters.deviceId || undefined,
       cursor: cursor || undefined,
@@ -132,7 +146,19 @@ async function submitReplay() {
   await load()
 }
 
-onMounted(() => load())
+onMounted(async () => {
+  if (props.connectorId) {
+    const [p, c] = await Promise.all([fetchPipelines(), fetchConnections()])
+    const ids = new Set(
+      c.data?.connections?.filter(item => item.connectorId === props.connectorId).map(item => item.id)
+    )
+    tasks.value = (p.data?.pipelines ?? [])
+      .filter(item => ids.has(item.connectionId))
+      .map(item => ({ label: item.name, value: item.id }))
+    pipelineId.value = tasks.value[0]?.value
+  }
+  await load()
+})
 </script>
 
 <template>
@@ -141,14 +167,43 @@ onMounted(() => load())
       <div class="flex items-center justify-between">
         <span>{{ $t('page.northbound.tabDeliveries') }}</span>
         <NSpace>
-          <NSelect v-model:value="filters.state" clearable :options="stateOptions" :placeholder="$t('page.northbound.state')" style="width: 150px" size="small" />
-          <NInput v-model:value="filters.deviceId" :placeholder="$t('page.northbound.device')" style="width: 180px" size="small" />
+          <NSelect
+            v-if="connectorId"
+            v-model:value="pipelineId"
+            :options="tasks"
+            :placeholder="$t('page.northbound.tabPipelines')"
+            style="width: 170px"
+            size="small"
+            @update:value="search"
+          />
+          <NSelect
+            v-model:value="filters.state"
+            clearable
+            :options="stateOptions"
+            :placeholder="$t('page.northbound.state')"
+            style="width: 150px"
+            size="small"
+          />
+          <NInput
+            v-model:value="filters.deviceId"
+            :placeholder="$t('page.northbound.device')"
+            style="width: 180px"
+            size="small"
+          />
           <NButton size="small" @click="search">{{ $t('common.search') }}</NButton>
         </NSpace>
       </div>
     </template>
 
-    <NDataTable :columns="columns" :data="rows" :loading="loading" :row-key="(r: Northbound.Delivery) => r.id" size="small" :max-height="520" virtual-scroll />
+    <NDataTable
+      :columns="columns"
+      :data="rows"
+      :loading="loading"
+      :row-key="(r: Northbound.Delivery) => r.id"
+      size="small"
+      :max-height="520"
+      virtual-scroll
+    />
     <div v-if="nextCursor" class="mt-8px text-center">
       <NButton size="small" @click="load(nextCursor)">{{ $t('common.loadMore') }}</NButton>
     </div>

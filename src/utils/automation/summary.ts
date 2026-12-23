@@ -219,10 +219,17 @@ export function describeStep(step: SummaryStep, depth = 0, options: { indent?: b
   switch (step.kind) {
     case 'action': {
       const who = step.device_ref && step.device_ref !== 'target' ? `${step.device_ref} ` : ''
-      const what = step.action === 'command' ? '下发命令' : step.action === 'attribute' ? '写属性' : '写遥测'
+      const what =
+        step.action === 'command'
+          ? '下发命令'
+          : step.action === 'attribute'
+            ? '写属性'
+            : step.action === 'telemetry'
+              ? '遥测只读，需修改动作'
+              : '未选择动作'
       const value = step.value ? ` = ${step.value}` : ''
       const guard = step.guard ? `（前提：${describeGroup(step.guard)}）` : ''
-      return `${prefix}${who}${what} ${step.identifier ?? ''}${value}${guard}`
+      return `${prefix}${who}${what}${step.identifier ? ' ' + step.identifier : ''}${value}${guard}`
     }
     case 'wait':
       return `${prefix}等待 ${formatDuration(step.wait)}`
@@ -266,8 +273,7 @@ export function describeTargets(targets: SummaryDefinition['targets']): string {
   if (targets.area_ids?.length) parts.push(`${targets.area_ids.length} 个区域`)
   if (targets.labels?.length) parts.push(`标签 ${targets.labels.join('、')}`)
   if (parts.length === 0) return '未指定目标'
-  const limit = targets.max_targets ? `，上限 ${targets.max_targets} 台` : ''
-  return `${parts.join(' + ')}${limit}`
+  return parts.join(' + ')
 }
 
 /**
@@ -284,7 +290,7 @@ export function summarizeDefinition(definition: SummaryDefinition): string {
   const then = steps.length ? steps.join('；') : '（没有动作）'
   const scope = definition.targets ? `，作用于${describeTargets(definition.targets)}` : ''
   const mode = definition.mode && definition.mode !== 'single' ? `；重复触发时${describeMode(definition.mode)}` : ''
-  return `当 ${trigger}${holdText} 时，${then}${scope}${mode}。`
+  return `${trigger === '手动执行' ? trigger : `当${trigger}`}${holdText}时，${then}${scope}${mode}。`
 }
 
 // ---------------------------------------------------------------------------

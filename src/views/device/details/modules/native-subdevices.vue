@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="flex flex-col gap-4">
     <NAlert type="info" :show-icon="false">
-      绑定/解绑提交后为"已受理"，需运行时应用后才真正生效；运行时应用回执尚未接入，状态可能长期停留在待应用。
+      绑定或解绑后，“已受理”仅表示请求已提交。状态可能长时间显示为“待应用”，请在网关上确认是否生效。
     </NAlert>
     <div class="flex gap-2">
       <NInput v-model:value="search" placeholder="搜索名称或设备编号" @keyup.enter="searchDevices" />

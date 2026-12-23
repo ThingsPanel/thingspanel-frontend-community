@@ -10,6 +10,7 @@ export const templateNative = createTemplateNativeClient({
 
 export { TemplateNativeError } from './template-native-transport'
 export type {
+  ConnectionProviderPage,
   CreateDeviceAccessTemplate,
   DeviceAccessTemplate,
   DeviceAccessTemplateListQuery,

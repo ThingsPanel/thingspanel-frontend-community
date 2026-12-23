@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, h, nextTick, reactive, ref, watch } from 'vue'
 import { useLoading } from '@sa/hooks'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
@@ -31,23 +32,6 @@ const { loading, startLoading, endLoading } = useLoading()
 const tableData = ref<StatusHistoryItem[]>([])
 const total = ref(0)
 const loadError = ref('')
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const statusRowKey = (row: StatusHistoryItem) => `${row.change_time ?? ''}-${row.status}`
 
@@ -91,7 +75,7 @@ const columns: DataTableColumns<StatusHistoryItem> = [
   {
     title: $t('common.index'),
     key: 'index',
-    width: 100,
+    width: '20%',
     render: (_row: StatusHistoryItem, index: number) => {
       return index + 1
     }
@@ -99,7 +83,7 @@ const columns: DataTableColumns<StatusHistoryItem> = [
   {
     title: $t('common.status'),
     key: 'status',
-    width: 120,
+    width: '24%',
     render: (row: StatusHistoryItem) => {
       if (row.status === null) return h(NTag, { type: 'warning', size: 'small' }, { default: () => '未知' })
       const isOnline = row.status === 1
@@ -110,7 +94,6 @@ const columns: DataTableColumns<StatusHistoryItem> = [
   {
     title: $t('common.time'),
     key: 'change_time',
-    width: 200,
     render: (row: StatusHistoryItem) => {
       if (row.change_time) {
         return dayjs(row.change_time).format('YYYY-MM-DD HH:mm:ss')
@@ -204,71 +187,99 @@ watch(
 <template>
   <NModal
     v-model:show="showModal"
-    preset="dialog"
-    :showIcon="false"
+    preset="card"
+    class="activity-modal"
+    :bordered="false"
     :title="$t('common.deviceActiveTime')"
-    :style="{ minWidth: '600px', maxHeight: '90vh' }"
+    :style="{ width: 'min(720px, 96vw)' }"
   >
-    <NCard>
-      <NForm :model="queryParams" :show-feedback="false" label-placement="left" label-width="100px" label-align="left">
-        <NFlex :vertical="false" :gap="8" class="mb-4">
-          <NFormItem label="起始时间">
-            <NDatePicker
-              v-model:value="dateRangeValue"
-              type="datetime"
-              clearable
-              :placeholder="$t('common.selectPlaceholder')"
-              @update:value="handleDateRangeChange"
-            />
-          </NFormItem>
-          <NFormItem :label="$t('common.status')">
-            <NSelect
-              v-model:value="queryParams.status"
-              :options="statusOptions"
-              clearable
-              :placeholder="$t('generate.selectStatus')"
-              style="width: 200px"
-            />
-          </NFormItem>
-          <NFlex :vertical="false" :size="8">
-            <NButton type="primary" @click="handleSearch">{{ $t('common.search') }}</NButton>
-            <NButton quaternary @click="handleReset">{{ $t('common.reset') }}</NButton>
-          </NFlex>
-        </NFlex>
-      </NForm>
+    <NForm class="activity-filters" :model="queryParams" :show-feedback="false" label-placement="top">
+      <NFormItem label="起始时间">
+        <NDatePicker
+          v-model:value="dateRangeValue"
+          type="datetime"
+          clearable
+          class="activity-range"
+          @update:value="handleDateRangeChange"
+        />
+      </NFormItem>
+      <NFormItem :label="$t('common.status')">
+        <NSelect
+          v-model:value="queryParams.status"
+          :options="statusOptions"
+          clearable
+          :placeholder="$t('generate.selectStatus')"
+        />
+      </NFormItem>
+      <NFlex class="activity-actions" :size="8">
+        <NButton type="primary" @click="handleSearch">{{ $t('common.search') }}</NButton>
+        <NButton @click="handleReset">{{ $t('common.reset') }}</NButton>
+      </NFlex>
+    </NForm>
 
-      <NAlert v-if="loadError" type="warning" :show-icon="false" class="mb-4">{{ loadError }}</NAlert>
-      <div class="table-container">
-        <NDataTable
-          class="device-detail-table"
-          :columns="columns"
-          :data="tableData"
-          :loading="loading"
-          :pagination="pagination"
-          size="medium"
-          :theme-overrides="tableThemeOverrides"
-          :bordered="true"
-          :bottom-bordered="true"
-          :single-column="false"
-          :single-line="true"
-          :scroll-x="560"
-          :row-key="statusRowKey"
-          :max-height="350"
-          remote
-        >
-          <template #empty>
-            <NEmpty size="small" :description="$t('common.noData')" />
-          </template>
-        </NDataTable>
-      </div>
-    </NCard>
+    <NAlert v-if="loadError" type="warning" :show-icon="false" class="mb-4">{{ loadError }}</NAlert>
+    <NDataTable
+      class="device-detail-table"
+      :columns="columns"
+      :data="tableData"
+      :loading="loading"
+      :pagination="pagination"
+      size="medium"
+      :theme-overrides="tableThemeOverrides"
+      :bordered="true"
+      :bottom-bordered="true"
+      :single-column="false"
+      :single-line="true"
+      :scroll-x="320"
+      :row-key="statusRowKey"
+      max-height="min(42vh, 400px)"
+      remote
+    >
+      <template #empty>
+        <NEmpty size="small" :description="$t('common.noData')" />
+      </template>
+    </NDataTable>
   </NModal>
 </template>
 
 <style scoped lang="scss">
-.table-container {
-  margin-top: 16px;
+.activity-modal {
+  max-height: 92vh;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+
+.activity-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 152px auto;
+  align-items: end;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.activity-range {
   width: 100%;
-  overflow: hidden;
+  min-width: 0;
+}
+
+@container (max-width: 650px) {
+  .activity-filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+
+  .activity-filters > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 420px) {
+  .activity-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .activity-actions {
+    justify-self: end;
+  }
 }
 </style>

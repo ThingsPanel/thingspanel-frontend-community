@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { MovingNumbers } from 'moving-numbers-vue3'
 import dayjs from 'dayjs'
-import { telemetryDataCurrent } from '@/service/api/device'
+import { fetchLatestReadings } from '@/service/api/latest-readings'
 import { decorateNativeTelemetryRows } from '@/views/device/native-device-model-contract'
 import { getReadingDisplayValue } from '@/utils/device-readings'
 import { createLogger } from '@/utils/logger'
@@ -18,18 +18,39 @@ const props = defineProps<{
 }>()
 
 const rawTelemetry = ref<DeviceManagement.telemetryData[]>([])
-const telemetryData = computed(() => props.nativeModelExpected
-  ? decorateNativeTelemetryRows(rawTelemetry.value, props.platformFields || [])
-  : rawTelemetry.value)
+const telemetryData = computed(() =>
+  props.nativeModelExpected
+    ? decorateNativeTelemetryRows(rawTelemetry.value, props.platformFields || [])
+    : rawTelemetry.value
+)
 const nowTime = ref(dayjs().format('YYYY-MM-DD HH:mm:ss'))
 let requestSequence = 0
 
-watch(() => props.id, async id => {
-  const sequence = ++requestSequence
-  rawTelemetry.value = []
-  const { data, error } = await telemetryDataCurrent(id)
-  if (sequence === requestSequence && !error && data) rawTelemetry.value = data
-}, { immediate: true })
+watch(
+  () => props.id,
+  async id => {
+    const sequence = ++requestSequence
+    rawTelemetry.value = []
+    if (!id) return
+    try {
+      const rows = await fetchLatestReadings(id, 'telemetry')
+      if (sequence !== requestSequence) return
+      rawTelemetry.value = rows.map(row => ({
+        device_id: id,
+        tenant_id: '',
+        key: row.key,
+        label: '',
+        name: row.key,
+        unit: '',
+        ts: row.ts,
+        value: row.value as DeviceManagement.telemetryData['value']
+      }))
+    } catch (error) {
+      if (sequence === requestSequence) window.$message?.error(error instanceof Error ? error.message : '遥测读取失败')
+    }
+  },
+  { immediate: true }
+)
 
 const setItemRef = (el: any) => {
   logger.info(el)
@@ -45,7 +66,6 @@ const getValueClass = (value: unknown) => {
     'index-style--long': length > 48
   }
 }
-
 </script>
 
 <template>
@@ -53,7 +73,9 @@ const getValueClass = (value: unknown) => {
     <n-gi v-for="(i, index) in telemetryData" :key="i.key">
       <n-card class="telemetry-card" header-class="border-b h-36px" hoverable :style="{ minHeight: cardHeight + 'px' }">
         <div class="card-body">
-          <span v-if="isText(i)" :class="getValueClass(getReadingDisplayValue(i))">{{ getReadingDisplayValue(i) }}</span>
+          <span v-if="isText(i)" :class="getValueClass(getReadingDisplayValue(i))">
+            {{ getReadingDisplayValue(i) }}
+          </span>
           <MovingNumbers
             v-else
             :ref="setItemRef"

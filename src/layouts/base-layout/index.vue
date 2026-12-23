@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, onUnmounted, ref } from 'vue'
+import { computed, h, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import { AdminLayout, LAYOUT_SCROLL_EL_ID } from '@sa/materials'
 import type { LayoutMode } from '@sa/materials'
@@ -9,7 +9,7 @@ import { useThemeStore } from '@/store/modules/theme'
 import { useRouteStore } from '@/store/modules/route'
 import { localStg } from '@/utils/storage'
 import { useRouterPush } from '@/hooks/common/router'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { createLogger } from '@/utils/logger'
 import { $t } from '@/locales'
 import { getSSEEndpoint } from '~/env.config'
@@ -18,6 +18,7 @@ import GlobalSider from '../modules/global-sider/index.vue'
 import GlobalTab from '../modules/global-tab/index.vue'
 import GlobalContent from '../modules/global-content/index.vue'
 import GlobalFooter from '../modules/global-footer/index.vue'
+import LocalApplications from '@/views/resource-hub/LocalApplications.vue'
 import ThemeDrawer from '../modules/theme-drawer/index.vue'
 import BaseMenu from '../modules/global-menu/base-menu.vue'
 import GlobalBreadcrumb from '../modules/global-breadcrumb/index.vue'
@@ -35,6 +36,25 @@ const appStore = useAppStore()
 const themeStore = useThemeStore()
 const routeStore = useRouteStore()
 const route = useRoute()
+const appRouter = useRouter()
+watch(
+  () => [route.fullPath, routeStore.nodeRed?.canManage],
+  () => {
+    if (
+      route.path !== '/home' ||
+      route.query.category !== 'application-integration' ||
+      route.query.plugin !== 'node-red' ||
+      !routeStore.nodeRed?.canManage
+    )
+      return
+    routeStore.handleNodeRed('resource-hub_node-red')
+    const query = { ...route.query }
+    delete query.category
+    delete query.plugin
+    void appRouter.replace({ path: route.path, query })
+  },
+  { immediate: true }
+)
 const mobileMenuVisible = ref(false)
 
 const layoutMode = computed(() => {
@@ -438,6 +458,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <LocalApplications v-if="routeStore.managingNodeRed" />
   <!-- 移动端布局 -->
   <div v-if="appStore.isMobile" class="mobile-layout">
     <!-- 移动端头部：提供菜单入口，避免登录后无法进入其他功能 -->

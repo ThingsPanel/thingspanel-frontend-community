@@ -5,6 +5,11 @@ export interface NativeDeviceRegistrationInput {
   tags: string[]
   templateId?: string
   deviceKind: CreateDevice['deviceKind']
+  modbus?: boolean
+  endpoint?: { host: string; port: number | null; unitId: number | null }
+  modbusRegPkg?: string
+  gatewayId?: string
+  subdeviceAddress?: string
 }
 
 export interface NativeDeviceRegistrationAttempt {
@@ -36,15 +41,48 @@ export function normalizeNativeDeviceTags(values: string[]): string[] {
   return normalized
 }
 
+export function validateModbusEndpoint(endpoint: NativeDeviceRegistrationInput['endpoint']) {
+  const host = endpoint?.host.trim() ?? ''
+  const octets = host.split('.')
+  if (octets.length !== 4 || octets.some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255))
+    throw new Error('请填写有效的 IPv4 地址。')
+  const [a, b] = octets.map(Number)
+  if (!(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)))
+    throw new Error('请使用插件允许访问的内网 IPv4 地址。')
+  const port = endpoint?.port ?? 0
+  const unitId = endpoint?.unitId ?? 0
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口须为 1 至 65535 的整数。')
+  if (!Number.isInteger(unitId) || unitId < 1 || unitId > 247) throw new Error('从站地址须为 1 至 247 的整数。')
+  return { host, port, unitId }
+}
+
 export function createNativeDeviceRegistrationAttempt(
   input: NativeDeviceRegistrationInput,
   key: string
 ): NativeDeviceRegistrationAttempt {
+  const modbus = input.modbus
+  if (modbus && input.deviceKind === 'gateway' && !/^.{8,128}$/.test(input.modbusRegPkg?.trim() ?? ''))
+    throw new Error('网关注册包应为 8 至 128 个字符。')
+  if (modbus && input.deviceKind === 'subdevice') {
+    const address = Number(input.subdeviceAddress)
+    if (!input.gatewayId) throw new Error('请选择 Modbus TCP 网关。')
+    if (!/^\d+$/.test(input.subdeviceAddress ?? '') || address < 1 || address > 247)
+      throw new Error('从站号需为 1 至 247 的整数。')
+  }
   const payload: CreateDevice = {
     name: input.name,
     tags: normalizeNativeDeviceTags(input.tags),
     deviceKind: input.deviceKind,
     initialAdministrativeState: 'enabled',
+    ...(modbus && input.deviceKind === 'standalone' && input.templateId
+      ? { deviceParameters: validateModbusEndpoint(input.endpoint) }
+      : {}),
+    ...(modbus && input.deviceKind === 'gateway' && input.modbusRegPkg?.trim()
+      ? { deviceParameters: { reg_pkg: input.modbusRegPkg.trim() } }
+      : {}),
+    ...(modbus && input.deviceKind === 'subdevice' && input.gatewayId
+      ? { gatewayId: input.gatewayId, subdeviceAddress: input.subdeviceAddress }
+      : {}),
     ...(input.templateId
       ? { templateId: input.templateId }
       : input.deviceKind === 'standalone'

@@ -15,6 +15,17 @@ vi.mock('@/service/api/automation', () => ({}))
 import { sceneLog } from '@/service/api/automation-native'
 
 describe('native execution log evidence', () => {
+  it('counts a notification handoff as a completed action without claiming delivery', async () => {
+    mocks.listRuns.mockResolvedValue({ runs: [{ id: 'run-n', status: 'succeeded' }], total: 1 })
+    mocks.getRun.mockResolvedValue({
+      id: 'run-n',
+      status: 'succeeded',
+      steps: [{ kind: 'notify', status: 'handed_off' }]
+    })
+    const result = await sceneLog({ id: 'rule-n' })
+    expect(result.data.list[0].detail).toBe('1/1 步完成，1 条通知已交给通知服务')
+  })
+
   it('loads detail instead of treating a summary as zero steps', async () => {
     mocks.listRuns.mockResolvedValue({ runs: [{ id: 'run-a', status: 'succeeded', steps: null }], total: 1 })
     mocks.getRun.mockResolvedValue({

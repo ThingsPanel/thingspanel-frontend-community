@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FunctionSetting from './function-setting.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -15,6 +16,7 @@ const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('z
 const route = useRoute()
 const router = useRouter()
 const view = ref<ProviderSettingsView | null>(null)
+const policies = ref<InstanceType<typeof FunctionSetting>>()
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -78,6 +80,10 @@ function message(e: unknown) {
     '认证配置服务暂不可用。账号密码入口不受此页面操作影响，请检查部署配置后重试。',
     'Authentication configuration is unavailable. Check the deployment and retry.'
   )
+}
+function refreshAll() {
+  void load()
+  void policies.value?.refresh()
 }
 async function load() {
   loading.value = true
@@ -208,100 +214,99 @@ onMounted(async () => {
         <p>
           {{
             tx(
-              '管理第三方登录。完成配置和真实测试后，再向用户开放入口。',
-              'Configure and test external sign-in before making it available to users.'
+              '管理租户注册、账号登录和第三方认证方式。',
+              'Manage tenant registration, sign-in policies and external providers.'
             )
           }}
         </p>
       </div>
-      <NButton :loading="loading" @click="load">{{ tx('刷新', 'Refresh') }}</NButton>
+      <NButton :loading="loading" @click="refreshAll">{{ tx('刷新', 'Refresh') }}</NButton>
     </div>
-    <div class="local-method">
-      <div>
-        <strong>{{ tx('账号密码', 'Account and password') }}</strong>
-        <p>
-          {{
-            tx(
-              '使用现有平台账号，保留管理员恢复入口。',
-              'Uses existing platform accounts and preserves administrator recovery.'
-            )
-          }}
-        </p>
+    <FunctionSetting ref="policies">
+      <NAlert v-if="error" type="error" class="mb-16px">{{ error }}</NAlert>
+      <NAlert v-if="result" type="info" closable class="mb-16px" @close="result = ''">{{ result }}</NAlert>
+      <NAlert v-if="view && !view.editable" type="info" class="mb-16px">
+        {{
+          view.reason === 'native_auth_not_enabled'
+            ? tx(
+                '账号密码登录正常。如需第三方登录，请先在服务器启用统一认证并配置认证密钥，再点击“添加登录方式”。',
+                'Account sign-in is available. To add a sign-in method, enable native authentication and configure the provider encryption key on the server first.'
+              )
+            : tx(
+                '配置由部署文件管理。启用后台编辑前，需在服务器配置独立的认证设置加密密钥。',
+                'Configuration is deployment-managed. Configure the provider encryption key on the server to enable editing.'
+              )
+        }}
+      </NAlert>
+      <div class="settings-heading compact">
+        <h3>{{ tx('登录方式', 'Sign-in methods') }}</h3>
+        <NButton type="primary" :disabled="!view?.editable" @click="open(null)">
+          {{ tx('添加登录方式', 'Add sign-in method') }}
+        </NButton>
       </div>
-      <NTag type="success" :bordered="false">{{ tx('已保留', 'Available') }}</NTag>
-    </div>
-    <NAlert v-if="error" type="error" class="mb-16px">{{ error }}</NAlert>
-    <NAlert v-if="result" type="info" closable class="mb-16px" @close="result = ''">{{ result }}</NAlert>
-    <NAlert v-if="view && !view.editable" type="info" class="mb-16px">
-      {{
-        view.reason === 'native_auth_not_enabled'
-          ? tx(
-              '第三方认证尚未部署启用，当前使用原账号登录。请由运维完成统一认证部署后配置来源。',
-              'External authentication is not deployed. Complete the authentication deployment before configuring providers.'
-            )
-          : tx(
-              '配置由部署文件管理。启用后台编辑前，需在服务器配置独立的认证设置加密密钥。',
-              'Configuration is deployment-managed. Configure the provider encryption key on the server to enable editing.'
-            )
-      }}
-    </NAlert>
-    <div class="settings-heading compact">
-      <h3>{{ tx('第三方登录方式', 'External sign-in methods') }}</h3>
-      <NButton type="primary" :disabled="!view?.editable" @click="open(null)">
-        {{ tx('添加登录方式', 'Add sign-in method') }}
-      </NButton>
-    </div>
-    <NSpin :show="loading">
-      <NEmpty
-        v-if="!view?.providers.length"
-        class="empty-methods"
-        :description="
+      <NSpin :show="loading" class="mb-16px">
+        <div class="provider-row">
+          <div class="provider-copy">
+            <strong>{{ tx('账号密码', 'Account and password') }}</strong>
+            <p>
+              {{
+                tx(
+                  '使用平台账号和密码登录。第三方登录不可用时，管理员仍可通过此方式登录。',
+                  'Sign in with a platform account and password. Administrators can use this method when external sign-in is unavailable.'
+                )
+              }}
+            </p>
+          </div>
+          <NTag type="success" :bordered="false">{{ tx('默认启用', 'Enabled by default') }}</NTag>
+        </div>
+        <p v-if="view && !view.providers.length" class="empty-methods">
+          {{ tx('暂无其他登录方式。', 'No other sign-in methods configured.') }}
+        </p>
+        <div v-for="row in view?.providers" :key="row.config.id" class="provider-row">
+          <div class="provider-copy">
+            <strong>{{ row.config.label }}</strong>
+            <p>{{ kinds.find(k => k.value === row.config.kind)?.label }} · {{ row.config.id }}</p>
+            <p>
+              {{ tx('草稿版本', 'Draft revision') }} {{ row.revision }}
+              <span v-if="row.testedAt">
+                · {{ tx('最近测试', 'Last tested') }} {{ new Date(row.testedAt).toLocaleString() }}
+              </span>
+            </p>
+          </div>
+          <div class="provider-actions">
+            <NTag :type="row.enabled ? 'success' : 'default'" :bordered="false">{{ status(row) }}</NTag>
+            <NSpace :size="8">
+              <NButton size="small" :disabled="!view?.editable" @click="open(row)">
+                {{ tx('配置', 'Configure') }}
+              </NButton>
+              <NButton size="small" @click="open(row, 'validate')">{{ tx('校验', 'Validate') }}</NButton>
+              <NButton size="small" @click="open(row, 'test')">{{ tx('测试登录', 'Test sign-in') }}</NButton>
+              <NButton
+                v-if="!row.enabled || row.publishedRevision !== row.revision"
+                size="small"
+                type="primary"
+                :disabled="row.testedRevision !== row.revision"
+                @click="open(row, 'enable')"
+              >
+                {{ tx('启用此版本', 'Enable revision') }}
+              </NButton>
+              <NButton v-if="row.enabled" size="small" @click="open(row, 'disable')">
+                {{ tx('停用', 'Disable') }}
+              </NButton>
+            </NSpace>
+          </div>
+        </div>
+      </NSpin>
+      <div v-for="item in view?.diagnostics" :key="item.id" class="text-error mt-12px">
+        {{ item.id }}：{{
           tx(
-            '尚未配置第三方登录，用户仍可使用账号密码登录。',
-            'No external sign-in methods configured. Account and password sign-in remains available.'
+            '部署来源配置无效，已隔离；请检查私密配置文件。',
+            'Invalid deployment provider configuration; provider isolated. Check the private configuration.'
           )
-        "
-      />
-      <div v-for="row in view?.providers" :key="row.config.id" class="provider-row">
-        <div class="provider-copy">
-          <strong>{{ row.config.label }}</strong>
-          <p>{{ kinds.find(k => k.value === row.config.kind)?.label }} · {{ row.config.id }}</p>
-          <p>
-            {{ tx('草稿版本', 'Draft revision') }} {{ row.revision }}
-            <span v-if="row.testedAt">
-              · {{ tx('最近测试', 'Last tested') }} {{ new Date(row.testedAt).toLocaleString() }}
-            </span>
-          </p>
-        </div>
-        <div class="provider-actions">
-          <NTag :type="row.enabled ? 'success' : 'default'" :bordered="false">{{ status(row) }}</NTag>
-          <NSpace :size="8">
-            <NButton size="small" :disabled="!view?.editable" @click="open(row)">{{ tx('配置', 'Configure') }}</NButton>
-            <NButton size="small" @click="open(row, 'validate')">{{ tx('校验', 'Validate') }}</NButton>
-            <NButton size="small" @click="open(row, 'test')">{{ tx('测试登录', 'Test sign-in') }}</NButton>
-            <NButton
-              v-if="!row.enabled || row.publishedRevision !== row.revision"
-              size="small"
-              type="primary"
-              :disabled="row.testedRevision !== row.revision"
-              @click="open(row, 'enable')"
-            >
-              {{ tx('启用此版本', 'Enable revision') }}
-            </NButton>
-            <NButton v-if="row.enabled" size="small" @click="open(row, 'disable')">{{ tx('停用', 'Disable') }}</NButton>
-          </NSpace>
-        </div>
+        }}
+        ({{ item.code }})
       </div>
-    </NSpin>
-    <div v-for="item in view?.diagnostics" :key="item.id" class="text-error mt-12px">
-      {{ item.id }}：{{
-        tx(
-          '部署来源配置无效，已隔离；请检查私密配置文件。',
-          'Invalid deployment provider configuration; provider isolated. Check the private configuration.'
-        )
-      }}
-      ({{ item.code }})
-    </div>
+    </FunctionSetting>
     <NModal
       v-model:show="modal"
       preset="card"
@@ -444,7 +449,7 @@ onMounted(async () => {
 
 <style scoped>
 .auth-settings {
-  max-width: 1120px;
+  max-width: 880px;
   padding: 8px 0 20px;
 }
 .settings-heading {
@@ -466,17 +471,8 @@ h3 {
 }
 p {
   margin: 6px 0 0;
-  color: var(--n-text-color-3, #767c87);
+  color: var(--tp-secondary);
   line-height: 1.6;
-}
-.local-method {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 20px;
-  border: 1px solid var(--n-border-color, #e5e7eb);
-  border-radius: 8px;
-  margin-bottom: 24px;
 }
 .compact {
   align-items: center;
@@ -486,8 +482,9 @@ p {
   display: flex;
   justify-content: space-between;
   gap: 24px;
-  padding: 20px 0;
-  border-top: 1px solid var(--n-border-color, #e5e7eb);
+  align-items: center;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--tp-edge);
 }
 .provider-copy {
   min-width: 0;
@@ -500,9 +497,8 @@ p {
   gap: 12px;
 }
 .empty-methods {
-  padding: 40px 16px;
-  border: 1px dashed var(--n-border-color, #e5e7eb);
-  border-radius: 8px;
+  padding: 6px 0;
+  font-size: 13px;
 }
 .form-grid {
   display: grid;
@@ -515,10 +511,12 @@ p {
 }
 @media (max-width: 760px) {
   .provider-row {
+    align-items: flex-start;
     flex-direction: column;
     gap: 12px;
   }
   .provider-actions {
+    max-width: 100%;
     align-items: flex-start;
   }
   .form-grid {

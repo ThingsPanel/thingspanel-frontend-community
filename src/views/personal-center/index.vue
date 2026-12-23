@@ -12,10 +12,12 @@ import { computed, onMounted, ref, toRefs, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import type { FormItemRule, FormRules } from 'naive-ui'
 import { $t } from '@/locales'
+import { useAuthStore } from '@/store/modules/auth'
 import { localStg } from '@/utils/storage'
 import { getConfirmPwdRule } from '@/utils/form/rule'
 import { useNaiveForm } from '@/hooks/common/form'
-import { changeInformation, fetchUserInfo, passwordModification } from '@/service/api/personal-center'
+import { fetchGetUserInfo } from '@/service/api/auth'
+import { changeInformation, passwordModification } from '@/service/api/personal-center'
 import {
   encryptDataByRsa,
   generateRandomHexString,
@@ -30,6 +32,7 @@ import ProvinceCityDistrictSelector from '@/components/common/ProvinceCityDistri
 const isHttpProxy = import.meta.env.VITE_HTTP_PROXY === 'Y'
 const uploadUrl = isHttpProxy ? createProxyPattern() : getDemoServerUrl()
 const url = ref(uploadUrl)
+const authStore = useAuthStore()
 const { formRef, validate } = useNaiveForm()
 const editType = ref(false)
 const header = ref(false)
@@ -157,7 +160,10 @@ const parsePhoneNumber = (phoneNumber: string) => {
   }
 }
 
-const fullPhoneNumber = computed(() => `${userInfoData.value.country_code}${userInfoData.value.phone_only}`)
+const fullPhoneNumber = computed(() => {
+  const phone = userInfoData.value.phone_only.trim()
+  return phone ? `${userInfoData.value.country_code} ${phone}`.trim() : ''
+})
 const displayPhoneNumber = computed(() => {
   const code = userInfoData.value.country_code?.trim()
   const phone = userInfoData.value.phone_only?.trim()
@@ -175,11 +181,22 @@ watch(
   { immediate: true }
 )
 
+function profileInfo(value: unknown): string {
+  if (!value) return '{}'
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
 const getSubmitUserInfoData = () => {
-  const { country_code, phone_only, ...rest } = userInfoData.value
+  const { name, additional_info, organization, timezone, default_language, avatar_url, address } = userInfoData.value
   return {
-    ...rest,
-    phone_number: fullPhoneNumber.value
+    name,
+    phone_number: fullPhoneNumber.value,
+    additional_info,
+    organization,
+    timezone,
+    default_language,
+    avatar_url,
+    address
   }
 }
 /** 初始from数据 */
@@ -309,6 +326,8 @@ const submitPass = async () => {
   const res = await passwordModification(param)
   if (!res.error) {
     window.$message?.success($t('custom.grouping_details.operationSuccess'))
+    await resetPass()
+    await authStore.resetStore()
   }
 }
 
@@ -331,18 +350,22 @@ async function handleFinish({ event }: { event?: ProgressEvent }) {
     // header.value = true
 
     // 重新获取最新的用户信息，确保本地数据与服务器数据保持同步
-    const { data } = await fetchUserInfo()
+    const { data } = await fetchGetUserInfo()
+    if (!data) return
     const basePhone = data.phone_num || data.phone_number || ''
     const { country_code, phone_only } = parsePhoneNumber(basePhone)
     userInfoData.value = {
       ...data,
+      name: data.name ?? '',
+      email: data.email ?? '',
+      avatar_url: data.avatar_url ?? '',
       // 处理电话号码字段的兼容性映射
       phone_number: basePhone,
       country_code,
       phone_only,
       authority: data.authority || '',
       // 处理附加信息字段的兼容性映射
-      additional_info: data.additional_info || data.additionalInfo || '{}',
+      additional_info: profileInfo(data.additional_info || data.additionalInfo),
       // 确保新增字段有默认值
       organization: data.organization || '',
       timezone: data.timezone || '',
@@ -363,18 +386,22 @@ function handleUploadFinish(payload: { event?: ProgressEvent }) {
   void handleFinish(payload)
 }
 onMounted(async () => {
-  const { data } = await fetchUserInfo()
+  const { data } = await fetchGetUserInfo()
+  if (!data) return
   const basePhone = data.phone_num || data.phone_number || ''
   const { country_code, phone_only } = parsePhoneNumber(basePhone)
   userInfoData.value = {
     ...data,
+    name: data.name ?? '',
+    email: data.email ?? '',
+    avatar_url: data.avatar_url ?? '',
     // 将 phone_num 映射为 phone_number
     phone_number: basePhone,
     country_code,
     phone_only,
     authority: data.authority || '',
     // 兼容 additional_info 和 additionalInfo 字段
-    additional_info: data.additional_info || data.additionalInfo || '{}',
+    additional_info: profileInfo(data.additional_info || data.additionalInfo),
     // 确保新字段有默认值
     organization: data.organization || '',
     timezone: data.timezone || '',
@@ -430,7 +457,7 @@ onMounted(async () => {
               </div>
               <n-avatar v-else class="w-100px h-100px" round :src="headUrl" />
               <div
-                class="absolute bottom-0 right-0 w-32px h-32px bg-#6366f1 rounded-50% z-9999 flex justify-center items-center"
+                class="absolute bottom-0 right-0 w-32px h-32px bg-primary rounded-50% z-9999 flex justify-center items-center"
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="white">
                   <path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"></path>
@@ -439,7 +466,7 @@ onMounted(async () => {
             </div>
           </n-upload>
         </div>
-        <div class="text-24px text-#1a1a1a font-600 mb-8px dark:text-#E0E0E0">{{ userInfoData.name }}</div>
+        <div class="text-24px tp-title font-600 mb-8px">{{ userInfoData.name }}</div>
         <div>
           <!--        扩展说明：去国际化文件src/locales/langs/en-us/generate.ts  src/locales/langs/zh-cn/generate.ts 增加对应角色的key即可-->
           {{ userInfoData.authority && $t(`generate.${userInfoData.authority}`) }}
@@ -472,51 +499,51 @@ onMounted(async () => {
             <!-- 显示模式 -->
             <div v-if="!editType" class="mb-32px">
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.last-name') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.last-name') }}</div>
 
                 <div>{{ userInfoData.name }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.account-type') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.account-type') }}</div>
                 <div>
                   {{ $t(`generate.${userInfoData.authority}`) }}
                 </div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.email-address') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.email-address') }}</div>
 
                 <div>{{ userInfoData.email }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('generate.phoneNumber') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('generate.phoneNumber') }}</div>
 
                 <div>{{ displayPhoneNumber }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">
+                <div class="w-120px text-14px tp-secondary shrink-0">
                   {{ $t('page.manage.user.organization') }}
                 </div>
                 <div>{{ userInfoData.organization || $t('common.notSet') }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('page.manage.user.timezone') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('page.manage.user.timezone') }}</div>
                 <div>{{ userInfoData.timezone || $t('common.notSet') }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">
+                <div class="w-120px text-14px tp-secondary shrink-0">
                   {{ $t('page.manage.user.defaultLanguage') }}
                 </div>
                 <div>{{ userInfoData.default_language || $t('common.notSet') }}</div>
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">{{ $t('page.manage.user.address') }}</div>
+                <div class="w-120px text-14px tp-secondary shrink-0">{{ $t('page.manage.user.address') }}</div>
                 <div>
                   {{
                     [userInfoData.address.province, userInfoData.address.city, userInfoData.address.district]
@@ -527,7 +554,7 @@ onMounted(async () => {
               </div>
               <n-divider style="margin: 12px 0" />
               <div class="flex justify-start">
-                <div class="w-120px text-14px text-#666 dark:text-gray-600">
+                <div class="w-120px text-14px tp-secondary shrink-0">
                   {{ $t('page.manage.user.detailedAddress') }}
                 </div>
                 <div>{{ userInfoData.address.detailed_address || $t('common.notSet') }}</div>
@@ -538,7 +565,7 @@ onMounted(async () => {
             <!-- 编辑模式 -->
             <div v-if="editType" class="mb-32px">
               <NForm
-                class="bg-#f8fafc p-18px pb-0 dark:bg-[#1E293B]"
+                class="profile-form p-18px pb-0"
                 label-placement="left"
                 label-align="left"
                 label-width="120px"
@@ -562,7 +589,7 @@ onMounted(async () => {
                 </NFormItem>
 
                 <NFormItem path="email" :label="$t('generate.email-address')">
-                  <NInput v-model:value="userInfoData.email" placeholder="请输入邮箱地址" />
+                  <NInput :value="userInfoData.email" readonly />
                 </NFormItem>
 
                 <NFormItem path="organization" :label="$t('page.manage.user.organization')">
@@ -635,7 +662,7 @@ onMounted(async () => {
             </div>
           </div>
 
-          <div class="bg-#f8fafc p-20px dark:bg-[#1E293B]">
+          <div class="profile-form p-20px">
             <NForm ref="formRef" label-placement="top" :model="formData" :rules="passRules">
               <NFormItem :label="$t('generate.old-password')" path="old_password">
                 <NInput
@@ -682,11 +709,16 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.profile-form {
+  background: var(--tp-subtle);
+  border-radius: var(--tp-panel-radius);
+}
+
 .avatar {
   width: 100px;
   height: 100px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--tp-accent);
   display: flex;
   align-items: center;
   justify-content: center;

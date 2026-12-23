@@ -540,7 +540,7 @@ const buttonExample: ButtonExample[] = [
 
 <template>
   <div>
-    <NCard :title="$t('page.manage.menu.button')" :bordered="false" class="h-full rounded-8px shadow-sm">
+    <NCard :title="$t('page.manage.menu.button')" :bordered="false" class="h-full tp-panel">
       <NGrid cols="s:1 m:2" responsive="screen" :x-gap="16" :y-gap="16">
         <NGridItem v-for="item in buttonExample" :key="item.id">
           <NCard :title="item.label" class="min-h-180px">

@@ -2,7 +2,6 @@
 import { computed, h, onBeforeMount, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import axios from 'axios'
 import type { DrawerPlacement, StepsProps } from 'naive-ui'
 import { NAlert, NIcon, NTag, NButton, NEllipsis, useMessage } from 'naive-ui'
 import _ from 'lodash'
@@ -15,7 +14,7 @@ import {
   deviceDictProtocolServiceSecondLevel,
   putDeviceActive
 } from '@/service/api/device'
-import { deviceNative } from '@/service/api/device-native'
+import { deviceNative, DeviceNativeError } from '@/service/api/device-native'
 import { deviceListRow, connectivityLabel, alarmLabel, absentTelemetryLabel } from '@/service/api/device-list-rows'
 import { formatDateTime } from '@/utils/common/datetime'
 import { deviceGroupNative } from '@/service/api/device-group-native'
@@ -135,11 +134,21 @@ const onNativeDeviceRegistered = (device: Device, credentialKind: FirstCredentia
 const returnToNativeDeviceList = () => {
   active.value = false
 }
+const registeredConnector = computed(() =>
+  Boolean(
+    registeredDevice.value?.templateId &&
+      configOptions.value.some(
+        item => item.id === registeredDevice.value?.templateId && item.accessMode === 'protocol_connector'
+      )
+  )
+)
 const openNativeDeviceDetails = () => {
   if (!registeredDevice.value) return
   const device = registeredDevice.value
   active.value = false
-  routerPushByKey('device_details', { query: { d_id: device.id, tab: 'join' } })
+  routerPushByKey('device_details', {
+    query: { d_id: device.id, tab: registeredConnector.value ? 'telemetry' : 'join' }
+  })
 }
 const getDeviceGroupOptions = async () => {
   // 将原始数据转换为树形结构
@@ -179,6 +188,7 @@ const getDeviceConfigOptions = async () => {
     deviceKind: string
     accessMode: string
     protocol: string
+    modbusDirect: boolean
     imageAssetId?: string | null
   }> = []
   let page = 1
@@ -192,6 +202,7 @@ const getDeviceConfigOptions = async () => {
         imageAssetId: template.imageAssetId,
         deviceKind: template.configuration?.deviceKind ?? '',
         accessMode: template.configuration?.access?.mode ?? '',
+        modbusDirect: Array.isArray(template.configuration?.access?.parameters?.CommandRawList),
         protocol: template.configuration?.access?.protocol ?? ''
       }))
     )
@@ -487,16 +498,21 @@ const loadGroupOptions = async () => {
 
 const loadDeviceGroupCounts = async () => {
   try {
-    const statistics = await deviceNative.statistics({})
+    const statistics = await deviceNative.statistics({}).catch(async error => {
+      if (!(error instanceof DeviceNativeError) || error.status !== 404) throw error
+
+      // Older backends expose totals through the paginated list only.
+      const [all, ungrouped] = await Promise.all([
+        deviceNative.list({ page: 1, pageSize: 1 }),
+        deviceNative.list({ page: 1, pageSize: 1, groupScope: 'ungrouped' })
+      ])
+      return { total: all.total, ungrouped: ungrouped.total }
+    })
     allDeviceCount.value = statistics.total
     ungroupedDeviceCount.value = statistics.ungrouped
     groupStatsError.value = ''
   } catch (error) {
-    // The statistics endpoint was added after the community backend API. Keep the
-    // counters optional so older deployments can still use device management.
-    if (!axios.isAxiosError(error) || error.response?.status !== 404) {
-      console.error('加载设备分组统计失败:', error)
-    }
+    console.error('加载设备分组统计失败:', error)
     allDeviceCount.value = null
     ungroupedDeviceCount.value = null
     groupStatsError.value = error instanceof Error ? error.message : '设备统计读取失败'
@@ -824,8 +840,8 @@ const fetchData = async (params: Record<string, any>) => {
   } catch (error) {
     if (generation !== deviceListRequestGeneration) return { error, data: { list: [], total: 0 } }
     deviceListRefreshing.value = false
-    deviceListError.value = error instanceof Error ? error.message : '原生设备列表读取失败'
-    message.error(error instanceof Error ? error.message : '原生设备列表读取失败')
+    deviceListError.value = error instanceof Error ? error.message : '设备列表读取失败，请刷新重试。'
+    message.error(error instanceof Error ? error.message : '设备列表读取失败，请刷新重试。')
     return { error, data: { list: [], total: 0 } }
   }
   if (generation !== deviceListRequestGeneration) {
@@ -1014,11 +1030,17 @@ const toggleGroupPanel = () => {
         </data-table-page>
       </main>
     </div>
-    <n-drawer v-model:show="active" :height="720" :placement="placement" @after-leave="completeHandAdd">
+    <n-drawer
+      v-model:show="active"
+      :height="720"
+      :placement="placement"
+      :theme-overrides="{ borderRadius: '12px', color: 'var(--tp-subtle)', titleFontWeight: '600' }"
+      @after-leave="completeHandAdd"
+    >
       <n-drawer-content
         v-if="addKey === 'hands'"
         :title="$t('generate.manually-add-device')"
-        class="flex-center pt-24px"
+        class="device-create-drawer flex-center pt-24px"
       >
         <n-steps v-if="current === 1" :current="1" :status="currentStatus">
           <n-step :title="$t('custom.devicePage.step1Title')" :description="$t('custom.devicePage.step1Desc')" />
@@ -1040,6 +1062,11 @@ const toggleGroupPanel = () => {
             <NativeDeviceRegistrationResult
               :device="registeredDevice"
               :credential-kind="firstCredentialKind"
+              :connector="registeredConnector"
+              :modbus-direct="
+                registeredDevice.deviceKind === 'standalone' &&
+                configOptions.some(o => o.id === registeredDevice?.templateId && o.modbusDirect)
+              "
               :on-back="returnToNativeDeviceList"
               :on-details="openNativeDeviceDetails"
             />
@@ -1106,6 +1133,22 @@ const toggleGroupPanel = () => {
 </template>
 
 <style scoped lang="scss">
+.device-create-drawer {
+  :deep(.n-form-item-label),
+  :deep(.n-drawer-header__main) {
+    font-weight: 600;
+    color: var(--tp-title);
+  }
+
+  :deep(.n-step-description) {
+    color: var(--tp-secondary);
+  }
+
+  :deep(.n-card.mt-6) {
+    box-shadow: var(--tp-shadow);
+  }
+}
+
 .device-manage-page {
   height: 100%;
   min-height: 0;

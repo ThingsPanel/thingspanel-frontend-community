@@ -15,14 +15,14 @@
 </template>
 
 <script setup lang="ts">
+import { loadPickerGroups } from '@/service/api/device-picker'
+import { editorDeviceGroupFilter } from '@/utils/thingsvis/group-filter'
 import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { clearThingsVisToken, getThingsVisToken } from '@/utils/thingsvis'
 import {
-  deviceGroupTree,
   deviceList,
-  deviceListByGroup,
   deviceDictProtocolServiceFirstLevel,
   deviceConfigInfo,
   telemetryDataCurrent,
@@ -1598,8 +1598,7 @@ async function buildPlatformDeviceGroups(): Promise<PlatformDeviceGroupEntry[]> 
 
   const promise = (async () => {
     try {
-      const res = await deviceGroupTree({})
-      const groups = flattenDeviceGroupTree(Array.isArray(res?.data) ? res.data : [])
+      const groups = flattenDeviceGroupTree(await loadPickerGroups())
       groups.unshift({
         groupId: '__all__',
         groupName: '不限设备分组',
@@ -1855,22 +1854,6 @@ async function mapPlatformDevicesForGroup(
   return mappedDevices
 }
 
-async function buildFallbackPlatformDevicesForDefaultGroup(
-  normalizedGroupId: string,
-  groupName: string,
-  groups: PlatformDeviceGroupEntry[]
-): Promise<PlatformDeviceEntry[]> {
-  const rootGroups = groups.filter(group => !group.parentId || String(group.parentId) === '0')
-  if (rootGroups.length !== 1 || rootGroups[0]?.groupId !== normalizedGroupId) {
-    return []
-  }
-
-  const deviceRes = await deviceList({ page: 1, page_size: EDITOR_GROUP_DEVICE_PAGE_SIZE })
-  const rawDevices = unwrapList(deviceRes?.data)
-
-  return mapPlatformDevicesForGroup(rawDevices, normalizedGroupId, groupName, groups)
-}
-
 async function buildPlatformDeviceById(deviceId: string): Promise<PlatformDeviceEntry | null> {
   const requestScope = ensurePlatformCacheScope()
   const normalizedDeviceId = firstString(deviceId)
@@ -1933,7 +1916,11 @@ async function buildPlatformDevicesByGroup(groupId: string): Promise<PlatformDev
   const promise = (async () => {
     try {
       const [deviceRes, groups] = await Promise.all([
-        deviceListByGroup({ group_id: normalizedGroupId, page: 1, page_size: EDITOR_GROUP_DEVICE_PAGE_SIZE }),
+        deviceList({
+          ...editorDeviceGroupFilter(normalizedGroupId),
+          page: 1,
+          page_size: EDITOR_GROUP_DEVICE_PAGE_SIZE
+        }),
         buildPlatformDeviceGroups()
       ])
 
@@ -1941,11 +1928,8 @@ async function buildPlatformDevicesByGroup(groupId: string): Promise<PlatformDev
         groups.find(group => group.groupId === normalizedGroupId)?.groupName ||
         normalizeEditorGroupName(undefined, normalizedGroupId)
 
-      const relationDevices = unwrapList(deviceRes?.data)
-      const devices =
-        relationDevices.length > 0
-          ? await mapPlatformDevicesForGroup(relationDevices, normalizedGroupId, groupName, groups)
-          : await buildFallbackPlatformDevicesForDefaultGroup(normalizedGroupId, groupName, groups)
+      if (deviceRes?.error) throw new Error('设备分组读取失败，请检查当前租户的设备访问权限')
+      const devices = await mapPlatformDevicesForGroup(unwrapList(deviceRes.data), normalizedGroupId, groupName, groups)
 
       assertPlatformCacheScope(requestScope)
       return devices
@@ -2250,9 +2234,7 @@ const handleMessage = async (event: MessageEvent) => {
       search: keyword
     }
 
-    if (groupId && groupId !== '__all__') {
-      searchParams.group_id = groupId
-    }
+    if (groupId) Object.assign(searchParams, editorDeviceGroupFilter(groupId))
     if (deviceConfigId) searchParams.device_config_id = deviceConfigId
     if (isOnline) searchParams.is_online = Number(isOnline)
     if (warnStatus) searchParams.warn_status = warnStatus

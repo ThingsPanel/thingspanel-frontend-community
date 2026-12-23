@@ -109,8 +109,8 @@ const emit = defineEmits<{
   :deep(.n-input),
   :deep(.n-base-selection) {
     min-height: 36px;
-    border-radius: 8px;
-    background: var(--card-color);
+    border-radius: var(--tp-panel-radius);
+    background: var(--tp-surface);
   }
 
   :deep(.n-input:hover),
@@ -121,7 +121,7 @@ const emit = defineEmits<{
   :deep(.n-button) {
     height: 36px;
     padding: 0 16px;
-    border-radius: 8px;
+    border-radius: var(--tp-panel-radius);
   }
 }
 

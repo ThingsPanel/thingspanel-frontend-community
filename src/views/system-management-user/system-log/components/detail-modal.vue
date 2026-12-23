@@ -82,14 +82,16 @@ defineExpose({
 
 .n-form-item .n-form-item-label {
   font-size: 14px;
-  color: #101010;
+  color: var(--tp-body);
 }
 .value {
   font-size: 14px;
-  color: #101010;
+  color: var(--tp-body);
 }
 
 .result {
+  color: var(--tp-body);
+  font-variant-numeric: tabular-nums;
   min-width: 0;
   overflow-wrap: anywhere;
 }

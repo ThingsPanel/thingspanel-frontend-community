@@ -72,7 +72,7 @@ function updateExpandedKeys() {
 function handleClickMenu(key: RouteKey) {
   emit('select', key)
   // const { query } = routeStore.getSelectedMenuMetaByKey(key) || {};
-  routerPushByKey(key)
+  if (!routeStore.handleNodeRed(key)) routerPushByKey(key)
 }
 
 const renderMenuLabel = op => {
@@ -125,7 +125,7 @@ watch(
 :deep(.collapsed-sidebar-menu .n-menu-item-content::before) {
   left: 10px;
   right: 10px;
-  border-radius: 10px;
+  border-radius: var(--tp-panel-radius);
 }
 
 :deep(.collapsed-sidebar-menu .n-menu-item-content--child-active::before) {

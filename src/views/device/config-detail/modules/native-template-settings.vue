@@ -6,7 +6,6 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import {
   NAlert,
   NButton,
-  NEmpty,
   NForm,
   NFormItem,
   NImage,
@@ -188,7 +187,7 @@ async function sendAttempt(attempt: TemplateConfigurationAttempt) {
     }
     const retained = markTemplateConfigurationUnknown(templateId, attempt.member, generation)
     pendingAttempt.value = retained || attempt
-    message.error('保存结果尚未确认。请重试同一请求；请求内容和并发标识保持不变。')
+    message.error('暂时无法确认是否保存成功。请在当前页面重试，不要修改已提交的内容。')
   } finally {
     if (currentSessionIs(generation, templateId)) saving.value = false
   }
@@ -358,20 +357,20 @@ onBeforeUnmount(() => {
     <NAlert v-if="loadError" type="error" :show-icon="false" class="mb-3">{{ loadError }}</NAlert>
 
     <NSpin :show="loading">
-      <NSpace vertical>
+      <NSpace vertical :size="20" class="settings">
         <NAlert v-if="!canWrite" type="info" :show-icon="false">当前账号没有设备模板写权限，本页仅可查看。</NAlert>
 
         <section>
           <h4 class="mb-2">封面</h4>
           <NSpace align="center">
             <NImage v-if="coverUrl" :src="coverUrl" width="96" height="96" object-fit="cover" />
-            <NEmpty v-else size="small" description="未设置封面" class="w-40" />
+            <div v-else class="cover-placeholder">暂无封面</div>
             <NSpace vertical>
               <NSpace>
                 <NButton :disabled="!canWrite || busy" :loading="uploading" @click="pickCover">上传封面</NButton>
                 <NButton v-if="hasCover" :disabled="!canWrite || busy" @click="removeCover">移除封面</NButton>
               </NSpace>
-              <span class="text-gray-500">支持图片文件，最大 5 MB；保存后列表按 FileAsset 授权读取。</span>
+              <span class="text-gray-500">请选择不超过 5 MB 的图片。</span>
             </NSpace>
           </NSpace>
           <input ref="coverInput" type="file" accept="image/*" class="hidden" @change="onCoverPicked" />
@@ -381,7 +380,7 @@ onBeforeUnmount(() => {
         <section>
           <h4 class="mb-2">{{ builtinMqtt ? '在线策略' : '注册与在线策略' }}</h4>
           <NAlert v-if="policyError" type="error" :show-icon="false" class="mb-2">{{ policyError }}</NAlert>
-          <NForm label-placement="left" label-width="140px">
+          <NForm label-placement="left" label-width="116px" style="max-width: 520px">
             <NFormItem v-if="!builtinMqtt" label="自动注册">
               <NSpace vertical>
                 <NSwitch v-model:value="policy.autoRegister" :disabled="!canWrite || busy" />
@@ -399,6 +398,7 @@ onBeforeUnmount(() => {
             <NFormItem v-if="!builtinMqtt || policy.onlineMode !== 'transport'" label="判定超时（秒）">
               <NInputNumber
                 v-model:value="policy.onlineTimeoutSeconds"
+                class="w-full"
                 :min="1"
                 :max="86400"
                 :disabled="!canWrite || busy"
@@ -410,7 +410,7 @@ onBeforeUnmount(() => {
                 {{ t('native-mqtt-policy.resetTransport') }}
               </NButton>
             </NAlert>
-            <NSpace>
+            <NSpace style="margin-left: 116px">
               <NButton type="primary" :loading="saving" :disabled="!canWrite || busy || !template" @click="savePolicy">
                 {{ builtinMqtt ? '保存在线策略' : '保存注册与在线策略' }}
               </NButton>
@@ -434,3 +434,25 @@ onBeforeUnmount(() => {
     </NSpin>
   </div>
 </template>
+
+<style scoped>
+.settings section {
+  max-width: 720px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #8883;
+}
+.settings h4 {
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 16px;
+}
+.cover-placeholder {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border: 1px dashed #8886;
+  border-radius: 8px;
+  color: #888;
+}
+</style>

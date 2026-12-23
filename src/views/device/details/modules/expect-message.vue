@@ -1,4 +1,5 @@
 <script setup lang="tsx">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { h, reactive, ref } from 'vue'
 import type { Ref } from 'vue'
 import type { PaginationProps } from 'naive-ui'
@@ -14,23 +15,6 @@ const props = defineProps<{
 }>()
 
 const tableData = ref<any[]>([])
-
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const expectedMessageRowKey = (row: any) => row.id
 // “期望消息”= 设备上线后才发送的命令队列；原生接口只承载命令，不再有遥测/属性期望。

@@ -1,3 +1,4 @@
+import { notificationRoutes } from '@/router/notification-center'
 import { adapterOfFetchRouterList, adapterOfFetchUserRouterList } from '@/service/api/management.adapter'
 import { createLogger } from '@/utils/logger'
 import { request } from '../request'
@@ -7,7 +8,7 @@ const logger = createLogger('Routes')
 export async function fetchGetUserRoutes() {
   const data = await request<Api.Route.UserRoute>({ url: '/ui_elements/menu' })
   // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-  data && data.data && (data.data.list = adapterOfFetchUserRouterList(data.data.list))
+  data && data.data && (data.data.list = notificationRoutes(adapterOfFetchUserRouterList(data.data.list), data.data.notificationCenter))
   return data
 }
 

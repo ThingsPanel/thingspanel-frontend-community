@@ -9,7 +9,7 @@ const title = () => (locale.value.toLowerCase().startsWith('zh') ? '插件安装
 </script>
 
 <template>
-  <NCard :title="title()" :bordered="false" class="h-full rounded-8px shadow-sm">
+  <NCard :title="title()" :bordered="false" class="h-full tp-panel">
     <InstallPlugins />
   </NCard>
 </template>

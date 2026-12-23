@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { actionKey, updateAction } from '@/views/notification-live/rule-notification'
 /**
  * The THEN part, including one level of if/else.
  *
@@ -13,6 +14,7 @@ import { computed } from 'vue'
 import { NButton, NCard, NInput, NSelect, NSwitch, NTag } from 'naive-ui'
 import type { FormStep } from '@/utils/automation/form'
 import { MAX_BRANCH_DEPTH, emptyStep } from '@/utils/automation/form'
+import NotificationActionFields from './notification-action-fields.vue'
 import ConditionEditor from './condition-editor.vue'
 
 const steps = defineModel<FormStep[]>({ required: true })
@@ -21,7 +23,7 @@ const props = defineProps<{
   pathPrefix: string
   depth?: number
   allowScene?: boolean
-  alarmPolicyOptions?: { label: string; value: string }[]
+  alarmPolicyOptions?: (current?: string) => { name: string; id: string; disabled?: boolean }[]
 }>()
 
 const depth = computed(() => props.depth ?? 0)
@@ -39,7 +41,6 @@ const kindOptions = computed(() => {
 })
 
 const actionOptions = [
-  { label: '写遥测', value: 'telemetry' },
   { label: '写属性', value: 'attribute' },
   { label: '下发命令', value: 'command' }
 ]
@@ -50,7 +51,7 @@ const deviceRefOptions = [
 ]
 
 function update(index: number, patch: Partial<FormStep>) {
-  steps.value = steps.value.map((step, position) => (position === index ? { ...step, ...patch } : step))
+  steps.value = steps.value.map((step, position) => (position === index ? updateAction(step, patch) : step))
 }
 
 function changeKind(index: number, kind: string) {
@@ -75,7 +76,14 @@ function errorAt(index: number, field: string) {
 
 <template>
   <div class="steps">
-    <NCard v-for="(step, index) in steps" :key="index" size="small" :bordered="false" embedded class="steps__card">
+    <NCard
+      v-for="(step, index) in steps"
+      :key="actionKey(step)"
+      size="small"
+      :bordered="false"
+      embedded
+      class="steps__card"
+    >
       <div class="steps__head">
         <NTag size="small" :bordered="false">{{ index + 1 }}</NTag>
         <NSelect
@@ -96,14 +104,15 @@ function errorAt(index: number, field: string) {
             @update:value="(value: string) => update(index, { device_ref: value })"
           />
           <NSelect
-            :value="step.action"
+            :value="step.action === 'telemetry' ? null : step.action"
+            placeholder="请重新选择动作"
             :options="actionOptions"
             class="w-130px"
             @update:value="(value: string) => update(index, { action: value as FormStep['action'] })"
           />
           <NInput
             :value="step.identifier"
-            placeholder="指标 / 命令名"
+            :placeholder="step.action === 'command' ? '命令标识符' : '属性标识符'"
             class="w-160px"
             @update:value="(value: string) => update(index, { identifier: value })"
           />
@@ -113,6 +122,9 @@ function errorAt(index: number, field: string) {
             class="w-140px"
             @update:value="(value: string) => update(index, { value })"
           />
+        </div>
+        <div v-if="step.action === 'telemetry'" class="field-error">
+          遥测只读，请改选写属性或下发命令，并核对标识符和值。
         </div>
         <div v-if="errorAt(index, 'identifier')" class="field-error">{{ errorAt(index, 'identifier') }}</div>
       </template>
@@ -133,10 +145,12 @@ function errorAt(index: number, field: string) {
       <template v-else-if="step.kind === 'alarm'">
         <div class="steps__row">
           <NSelect
-            v-if="alarmPolicyOptions?.length"
+            v-if="alarmPolicyOptions"
             :value="step.alarm_policy_id"
-            :options="alarmPolicyOptions"
-            placeholder="选择告警策略"
+            :options="alarmPolicyOptions(step.alarm_policy_id)"
+            label-field="name"
+            value-field="id"
+            placeholder="选择联动可触发的告警"
             filterable
             class="w-260px"
             @update:value="(value: string) => update(index, { alarm_policy_id: value })"
@@ -153,11 +167,12 @@ function errorAt(index: number, field: string) {
 
       <template v-else-if="step.kind === 'notify'">
         <div class="steps__row">
-          <NInput
-            :value="step.notification_policy_id"
-            placeholder="通知策略 ID"
-            class="w-260px"
-            @update:value="(value: string) => update(index, { notification_policy_id: value })"
+          <NotificationActionFields
+            :path="`${pathPrefix}[${index}].notification_policy_id`"
+            :policy="step.notification_policy_id"
+            :content="step.value"
+            @update:policy="value => update(index, { notification_policy_id: value || '' })"
+            @update:content="value => update(index, { value: value || '' })"
           />
         </div>
       </template>

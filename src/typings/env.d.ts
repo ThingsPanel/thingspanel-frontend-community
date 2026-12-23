@@ -35,10 +35,12 @@ declare namespace Env {
      * Only valid in the development environment
      */
     readonly VITE_HTTP_PROXY?: CommonType.YesOrNo
+    readonly VITE_REVIEW_RELEASE_TAG?: string
     /** Optional development business API URL, including its /api/v1 prefix. */
     readonly VITE_METADATA_CONNECTOR_URL?: string
     /** Explicit origin, or "business" to use the configured business gateway origin. */
     readonly VITE_NOTIFICATION_DEV_PROXY_TARGET?: string
+    readonly VITE_NORTHBOUND_DEV_PROXY_TARGET?: string
     /** Optional origin for the development-only automation owner proxy. */
     readonly VITE_AUTOMATION_NATIVE_URL?: string
     /** Explicit development origin for the single native authentication owner. */

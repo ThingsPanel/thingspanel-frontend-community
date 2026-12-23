@@ -32,7 +32,7 @@ const statisticData: StatisticData[] = [
 </script>
 
 <template>
-  <NCard :bordered="false" class="rounded-8px shadow-sm">
+  <NCard :bordered="false" class="tp-panel">
     <div class="flex-y-center justify-between">
       <div class="flex-y-center">
         <IconLocalAvatar class="text-70px" />

@@ -1,3 +1,5 @@
+import { cacheNotificationCatalog, type NotificationCatalogEntry } from './notification-kit'
+import { aliyunVoice, aliyunSms, dingTalk, weCom } from './notification-kit'
 import axios, { type AxiosInstance, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { useAuthStore } from '@/store/modules/auth'
 import type * as NotificationV2 from './notification-v2.types'
@@ -476,7 +478,11 @@ async function send<T>(
     const response = await createTransport().request({
       ...config,
       signal: controller.signal,
-      headers: { Authorization: `Bearer ${session.token}`, ...(config.headers || {}) }
+      headers: {
+        Authorization: `Bearer ${session.token}`,
+        ...(config.url?.startsWith('/api/v2/notification-groups') ? { 'X-Notification-Binding-Version': '2' } : {}),
+        ...(config.headers || {})
+      }
     })
     return validateEnvelope<T>(response, session, expected, mutating)
   } catch (error) {
@@ -496,6 +502,28 @@ async function send<T>(
     signal?.removeEventListener('abort', abortRequest)
     if (controller) inflight.delete(controller)
   }
+}
+
+// Catalog pages use the same authenticated transport and session invalidation as Core groups.
+export async function notificationRequest<T>(
+  path: string,
+  options: { method?: string; body?: unknown; idempotencyKey?: string; signal?: AbortSignal } = {}
+): Promise<T> {
+  if (!path.startsWith('/api/v2/notification-')) throw new Error('Invalid notification route')
+  const method = (options.method || 'GET').toUpperCase()
+  const writing = method !== 'GET'
+  const response = await send<T>(
+    {
+      method,
+      url: path,
+      data: options.body,
+      headers: writing ? { 'Idempotency-Key': options.idempotencyKey || key() } : {}
+    },
+    path === '/api/v2/notification-groups/test' ? [202] : writing ? [200, 201] : [200],
+    writing,
+    options.signal
+  )
+  return response.data
 }
 
 function key() {
@@ -536,8 +564,126 @@ export const notificationV2 = {
       true
     )
   },
+  installationProgress() {
+    return send<import('./notification-kit').NotificationInstallationProgress>(
+      { method: 'GET', url: '/api/v2/notification-plugin-catalog?progress=1' },
+      [200]
+    )
+  },
+  async listCatalog() {
+    const response = await send<{ items: NotificationCatalogEntry[] }>(
+      { method: 'GET', url: '/api/v2/notification-plugin-catalog' },
+      [200]
+    )
+    cacheNotificationCatalog(response.data.items)
+    return response
+  },
+  installPlugin(pluginId: string, pluginVersion: string, uninstall = false, idempotencyKey = key()) {
+    return send<{ status: string }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations' + (uninstall ? '/uninstall' : ''),
+        timeout: 100000,
+        data: { pluginId, pluginVersion },
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
   listPlugins() {
     return send<{ items: NotificationPlugin[] }>({ method: 'GET', url: '/api/v2/notification-plugins' }, [200])
+  },
+  installDingTalk(idempotencyKey = key()) {
+    return send<typeof dingTalk & { status: 'registered' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: dingTalk,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  uninstallDingTalk(idempotencyKey = key()) {
+    return send<typeof dingTalk & { status: 'uninstalled' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations/uninstall',
+        timeout: 100000,
+        data: dingTalk,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  installWeCom(idempotencyKey = key()) {
+    return send<typeof weCom & { status: 'registered' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: weCom,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  uninstallWeCom(idempotencyKey = key()) {
+    return send<typeof weCom & { status: 'uninstalled' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations/uninstall',
+        timeout: 100000,
+        data: weCom,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  installAliyunVoice(idempotencyKey = key()) {
+    return send<typeof aliyunVoice & { status: 'registered' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: aliyunVoice,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  installAliyunSms(idempotencyKey = key()) {
+    return send<typeof aliyunSms & { status: 'registered' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations',
+        timeout: 100000,
+        data: aliyunSms,
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
+  },
+  uninstallAliyun(pluginVersion: string, voice: boolean, idempotencyKey = key()) {
+    return send<{ pluginId: string; pluginVersion: string; status: 'uninstalled' }>(
+      {
+        method: 'POST',
+        url: '/api/v2/notification-plugin-installations/uninstall',
+        timeout: 100000,
+        data: { ...(voice ? aliyunVoice : aliyunSms), pluginVersion },
+        headers: { 'Idempotency-Key': idempotencyKey }
+      },
+      [200],
+      true
+    )
   },
   registerPlugin(body: NotificationV2.PluginRegistration, idempotencyKey = key()) {
     return send<NotificationPlugin>(
@@ -719,6 +865,13 @@ export const notificationV2 = {
     return send<NotificationV2.ValidationResult>(
       { method: 'POST', url: `${instanceCollectionPath(targetTenantId)}/validate`, data: body },
       [200]
+    )
+  },
+  archiveInstance(id: string, expectedVersion: number) {
+    return send<{ archived: boolean }>(
+      { method: 'DELETE', url: instanceCollectionPath() + '/' + encodeURIComponent(id), params: { expectedVersion } },
+      [200],
+      true
     )
   },
   testInstance(id: string, body: NotificationV2.TestSendRequest, idempotencyKey: string) {

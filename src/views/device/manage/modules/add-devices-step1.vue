@@ -28,7 +28,7 @@ const props = defineProps<{
 const formRef = ref<FormInst | null>(null)
 const message = useMessage()
 const dialog = useDialog()
-const { isLoggedIn, getToken, clearToken } = useMarketAuth()
+const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
 const marketLoginRef = ref<InstanceType<typeof MarketLoginModal>>()
 const marketOptions = ref<any[]>([])
 const installedLocalOptions = ref<any[]>([])
@@ -50,7 +50,7 @@ const rules = {
   name: {
     required: true,
     message: $t('custom.devicePage.enterDeviceName'),
-    trigger: 'blur'
+    trigger: 'input'
   }
 }
 
@@ -64,6 +64,57 @@ const localOptions = computed(() => {
   return Array.from(optionMap.values())
 })
 
+const isModbus = (mode?: string, protocol?: string) =>
+  mode === 'protocol_connector' && /^modbus[_-]tcp$/i.test(protocol ?? '')
+const modbusKind = computed(() => {
+  const option = localOptions.value.find(o => o.id === formValue.value.device_config_id)
+  if (option?.deviceKind === 'standalone' && !option.modbusDirect) return ''
+  return isModbus(option?.accessMode, option?.protocol) ? option?.deviceKind : ''
+})
+const host = ref('')
+const port = ref<number | null>(502)
+const registration = ref('')
+const gateway = ref<string | null>(null)
+const address = ref<number | null>(1)
+const gateways = ref<{ label: string; value: string }[]>([])
+const fetchingGateways = ref(false)
+watch(
+  modbusKind,
+  async (kind, _, onCleanup) => {
+    host.value = ''
+    port.value = 502
+    registration.value = ''
+    gateway.value = null
+    address.value = 1
+    gateways.value = []
+    if (kind !== 'subdevice') return
+    let active = true
+    onCleanup(() => {
+      active = false
+    })
+    fetchingGateways.value = true
+    try {
+      const templates = new Set(
+        localOptions.value.filter(o => o.deviceKind === 'gateway' && isModbus(o.accessMode, o.protocol)).map(o => o.id)
+      )
+      for (let page = 1; active; page++) {
+        const data = await deviceNative.list({ page, pageSize: 100, deviceKind: 'gateway' })
+        if (!active) return
+        gateways.value.push(
+          ...data.items
+            .filter(d => d.administrativeState === 'enabled' && templates.has(d.templateId))
+            .map(d => ({ value: d.id, label: d.name }))
+        )
+        if (!data.items.length || page * 100 >= data.total) break
+      }
+    } catch {
+      if (active) message.error('读取网关失败，请重新选择模板。')
+    } finally {
+      if (active) fetchingGateways.value = false
+    }
+  },
+  { immediate: true }
+)
 const templateOptions = computed(() => {
   const options: any[] = [
     {
@@ -124,10 +175,18 @@ const fetchMarketTemplateOptions = async () => {
   }
 }
 
+// Keep explicit names intact when the operator switches templates.
+let suggestedName = ''
 const applyLocalSelection = (value: string) => {
   pendingMarketOption.value = null
   selectedTemplateValue.value = value
   formValue.value.device_config_id = value.startsWith('local:') ? value.slice('local:'.length) : ''
+  if (!formValue.value.name.trim() || formValue.value.name === suggestedName) {
+    const option = localOptions.value.find(o => o.id === formValue.value.device_config_id)
+    suggestedName = modbusKind.value === 'standalone' && option?.name ? option.name.slice(0, 64) : ''
+    formValue.value.name = suggestedName
+    formRef.value?.restoreValidation()
+  }
 }
 
 function applyInitialConfigSelection() {
@@ -160,8 +219,12 @@ const showMissingPlugins = (plugins: any[]) => {
 
 const doInstallPendingTemplate = async () => {
   const option = pendingMarketOption.value
-  const token = getToken()
-  if (!option || !token || installLoading.value) return
+  const token = await requireMarketToken()
+  if (!option || installLoading.value) return
+  if (!token) {
+    marketLoginRef.value?.open()
+    return
+  }
 
   installLoading.value = true
   try {
@@ -193,6 +256,7 @@ const doInstallPendingTemplate = async () => {
       name: template.name,
       deviceKind: template.configuration.deviceKind,
       accessMode: template.configuration.access.mode,
+      modbusDirect: Array.isArray(template.configuration.access.parameters?.CommandRawList),
       protocol: template.configuration.access.protocol
     })
     applyLocalSelection(`local:${template.id}`)
@@ -275,6 +339,17 @@ function handleValidateClick(e: MouseEvent) {
               name: formValue.value.name,
               tags: formValue.value.label,
               deviceKind: template?.configuration.deviceKind ?? 'standalone',
+              ...(isModbus(template?.configuration.access.mode, template?.configuration.access.protocol)
+                ? {
+                    modbus:
+                      template?.configuration.deviceKind !== 'standalone' ||
+                      Array.isArray(template.configuration.access.parameters?.CommandRawList),
+                    endpoint: { host: host.value, port: port.value, unitId: address.value },
+                    modbusRegPkg: registration.value,
+                    gatewayId: gateway.value ?? undefined,
+                    subdeviceAddress: String(address.value ?? '')
+                  }
+                : {}),
               ...(templateId ? { templateId } : {})
             },
             nanoid()
@@ -351,6 +426,69 @@ onMounted(() => {
             @update:value="handleTemplateChange"
           />
         </n-form-item>
+        <template v-if="modbusKind === 'standalone'">
+          <n-form-item label="IP 地址" required>
+            <n-input
+              v-model:value="host"
+              placeholder="如 192.168.1.100"
+              :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+            />
+          </n-form-item>
+          <div class="grid grid-cols-2 gap-3">
+            <n-form-item label="端口" required>
+              <n-input-number
+                v-model:value="port"
+                :min="1"
+                :max="65535"
+                :precision="0"
+                :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+              />
+            </n-form-item>
+            <n-form-item label="从站地址" required>
+              <n-input-number
+                v-model:value="address"
+                :min="1"
+                :max="247"
+                :precision="0"
+                :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+              />
+            </n-form-item>
+          </div>
+          <p class="mb-4 text-sm text-gray-500">
+            插件将主动连接设备。请确认设备地址和端口已获授权，且插件所在网络可访问。
+          </p>
+        </template>
+        <n-form-item v-if="modbusKind === 'gateway'" label="网关注册包" required>
+          <n-input
+            v-model:value="registration"
+            type="password"
+            autocomplete="new-password"
+            placeholder="输入网关连接时发送的注册包"
+            :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+          />
+        </n-form-item>
+        <template v-if="modbusKind === 'subdevice'">
+          <n-form-item label="所属网关" required>
+            <n-select
+              v-model:value="gateway"
+              filterable
+              :loading="fetchingGateways"
+              :options="gateways"
+              placeholder="选择 Modbus TCP 网关"
+              :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+            />
+          </n-form-item>
+          <p v-if="!fetchingGateways && !gateways.length" class="mb-4">请先创建并启用 Modbus TCP 网关。</p>
+          <n-form-item label="从站号" required>
+            <n-input-number
+              v-model:value="address"
+              :min="1"
+              :max="247"
+              :precision="0"
+              :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+            />
+          </n-form-item>
+        </template>
         <p v-if="!selectedTemplateValue" class="mb-4 text-sm text-gray-500">
           不选模板时，设备默认通过 MQTT 直连，创建后自动生成 MQTT 用户名，密码留空。
         </p>

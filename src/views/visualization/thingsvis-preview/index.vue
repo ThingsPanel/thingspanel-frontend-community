@@ -64,7 +64,7 @@ watch(
       <ThingsVisSharedFrame v-if="shareToken" :id="dashboardId" :share-token="shareToken" class="h-full w-full" />
       <ThingsVisAppFrame v-else :id="dashboardId" :schema="dashboardSchema" mode="viewer" class="h-full w-full" />
     </div>
-    <div v-else class="flex h-full items-center justify-center text-gray-400">
+    <div v-else class="flex h-full items-center justify-center tp-secondary">
       <div class="text-center">
         <p class="text-lg">无法加载仪表盘</p>
         <p class="text-sm mt-2 opacity-70">ID: {{ dashboardId }}</p>

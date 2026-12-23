@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, reactive, ref, watch } from 'vue'
 import type { DataTableColumns, DataTableRowKey, PaginationProps } from 'naive-ui'
 import { NButton, NDataTable, NEmpty, NFlex, useMessage } from 'naive-ui'
@@ -44,22 +45,6 @@ let sessionGroupId = ''
 const isCurrentSession = (captured: { groupId: string; generation: number }) =>
   isCurrentDeviceGroupMembershipSession(captured, props.active, props.groupId, sessionGeneration)
 const queryParams = reactive<{ page: number; pageSize: number; search?: string }>({ page: 1, pageSize: 5 })
-const tableThemeOverrides = {
-  borderColor: 'var(--border-color)',
-  borderRadius: '10px',
-  fontSizeMedium: '14px',
-  lineHeight: '1.5',
-  thColor: 'var(--body-color)',
-  thColorHover: 'var(--body-color)',
-  thFontWeight: '400',
-  thTextColor: 'var(--text-color)',
-  tdColor: 'var(--card-color)',
-  tdColorHover: 'var(--primary-color-suppl)',
-  tdColorSorting: 'var(--primary-color-suppl)',
-  tdTextColor: 'var(--text-color)',
-  thPaddingMedium: '12px',
-  tdPaddingMedium: '13px 12px'
-}
 
 const loadDeviceList = async (): Promise<boolean> => {
   if (!props.active || !props.groupId) return false

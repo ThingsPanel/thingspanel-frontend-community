@@ -14,11 +14,6 @@ export default class Device {
   }
 }
 
-/** 获取设备分组 */
-export const getDeviceGroup = async (params: any) => {
-  return await request.get<any>('/device/group', { params })
-}
-
 //
 /** 接入方式下拉菜单（旧） */
 export const deviceDictProtocolService = async (params: any) => {
@@ -33,40 +28,9 @@ export const deviceDictProtocolServiceSecondLevel = async (params: any) => {
   return await request.get<DeviceManagement.ServiceList | any>('/service/access/list', params)
 }
 
-/** 获取设备分组树 */
-export const deviceGroupTree = async (params: any) => {
-  return await request.get<DeviceManagement.TreeStructure | any>('/device/group/tree', params)
-}
-
-/** 获取设备分组统计 */
-export const getDeviceGroupCounts = async () => {
-  return await request.get<DeviceManagement.DeviceGroupCounts>('/device/group/counts', {
-    silentError: true
-  })
-}
-/** 新增设备分组 */
-export const deviceGroup = async (params: { id: string; parent_id: string; name: string; description: string }) => {
-  return await request.post<Api.BaseApi.Data>('/device/group', params)
-}
-
-/** 修改设备分组 */
-export const putDeviceGroup = async (params: { id: string; parent_id: string; name: string; description: string }) => {
-  return await request.put<Api.BaseApi.Data>('/device/group', params)
-}
-
 /** 激活设备 */
 export const putDeviceActive = async (params: any) => {
   return await request.put<Api.BaseApi.Data>('/device/active', params)
-}
-
-/** 删除设备分组 */
-export const deleteDeviceGroup = async (params: { id: string }) => {
-  return await request.delete<Api.BaseApi.Data>(`/device/group/${params.id}`)
-}
-
-/** 获取设备分详情 */
-export const deviceGroupDetail = async (params: any) => {
-  return await request.get<DeviceManagement.DetailData>(`/device/group/detail/${params.id}`)
 }
 
 /** 获取设备列表 */
@@ -75,30 +39,10 @@ export const deviceList = async (params: any) => {
     params
   })
 }
-/** 删除某个设备 */
-export const deviceDelete = async (params: any) => {
-  return await request.put<DeviceManagement.DeviceDatas | any>(`/device/update/config`, params)
-}
-/** 获取设备列表 */
-export const deviceListByGroup = async (params: any) => {
-  return await request.get<DeviceManagement.DeviceDatas | any>(`/device/group/relation/list`, {
-    params
-  })
-}
-
 /** 获取设备详情 */
 export const deviceDetail = async (id: any) => {
   const url = `/device/detail/${id}`
   return await request.get<DeviceManagement.DeviceDetail | any>(url)
-}
-
-/** 获取设备分组关系 */
-export const deviceGroupRelation = async (params: any) => {
-  return await request.post<Api.BaseApi.Data>(`/device/group/relation`, params)
-}
-
-export const getDeviceGroupRelation = async (params: any) => {
-  return await request.get<any>(`/device/group/relation`, { params })
 }
 
 /** 获取设备告警状态 */
@@ -145,47 +89,13 @@ export const deviceTemplateDetail = async (params: any) => {
   return await request.get<Api.BaseApi.Data | any>(`/device/template/detail/${params.id}`)
 }
 
-/** 获取设备配置列表 */
-export const deviceConfig = async (params: any) => {
-  return await request.get<Api.BaseApi.Data | any>(`/device_config`, {
-    params
-  })
-}
-
-/** 创建设备配置 */
-export const deviceConfigAdd = async (params: any) => {
-  return await request.post<Api.BaseApi.Data | any>(`/device_config`, params)
-}
-
-/** 更新设备配置 */
-export const deviceConfigEdit = async (params: any) => {
-  return await request.put<Api.BaseApi.Data | any>(`/device_config`, params)
-}
-
 /** 获取设备配置 */
 export const deviceConfigInfo = async (params: any) => {
   return await request.get<Api.BaseApi.Data | any>(`device_config/${params.id}`)
 }
-/** 删除设备配置 */
-export const deviceConfigDel = async (params: any) => {
-  return await request.delete<Api.BaseApi.Data | any>(`device_config/${params.id}`)
-}
-/** 设备配置-凭证类型下拉 */
-export const deviceConfigVoucherType = async (params: any) => {
-  return await request.get<Api.BaseApi.Data | any>(`/device_config/voucher_type`, { params })
-}
 /** 设备配置-获取设备配置表单 */
 export const protocolPluginConfigForm = async (params: any) => {
   return await request.get<any>(`/protocol_plugin/config_form`, { params })
-}
-/** 批量新设备配置关联的设备 */
-export const deviceConfigBatch = async (params: any) => {
-  return await request.put<Api.BaseApi.Data | any>(`/device_config/batch`, params)
-}
-
-/** 获取设备列表 */
-export const deleteDeviceGroupRelation = async (params: any) => {
-  return await request.delete2<Api.BaseApi.Data>(`/device/group/relation`, params)
 }
 
 /** 获取设备连接信息 */
@@ -220,10 +130,6 @@ export const devicCeonnectForm = async (params: any) => {
   return await request.get<any>(`/device/connect/form`, { params })
 }
 
-export const checkDevice = async (deviceNumber: { deviceNumber: any }) => {
-  const url = `/device/check/${deviceNumber}`
-  return await request.get<any>(url)
-}
 export const deleteDevice = async (params: any) => {
   return await request.delete<Api.BaseApi.Data | any>(`/device/${params.id}`)
 }
@@ -249,12 +155,6 @@ export const dataScriptEdit = async (params: any) => {
   return await request.put<Api.BaseApi.Data | any>(`/data_script`, params)
 }
 
-/** 调试数据处理 */
-export const dataScriptQuiz = async (params: any) => {
-  return await request.post<{ code: number | string; message?: string; data: unknown }>(`/data_script/quiz`, params, {
-    needMessage: true
-  } as any)
-}
 /** 删除数据处理 */
 export const dataScriptDel = async (params: any) => {
   return await request.delete<Api.BaseApi.Data | any>(`data_script/${params.id}`)
@@ -439,11 +339,6 @@ export const getAttributeDatasKey = async (params: any) => {
 }
 
 /** 属性下发记录查询（分页） */
-export const getEventDataSet = async (params: any) => {
-  return await request.get<any>(`/event/datas`, { params })
-}
-
-/** 属性下发记录查询（分页） */
 export const getCommandDataSetLogs = async (params: any) => {
   return await request.get<any>(`/command/datas/set/logs`, { params })
 }
@@ -452,12 +347,6 @@ export const getCommandDataSetLogs = async (params: any) => {
 export const commandDataPub = async (params: any) => {
   return await request.post<any>(`/command/datas/pub`, params)
 }
-/** 命令标识符下拉菜单 */
-export const commandDataById = async (id: any) => {
-  const url = `/command/datas/${id}`
-  return await request.get<DeviceManagement.telemetryCurrent | any>(url)
-}
-
 /** 有图表的设备list */
 export const deviceTemplateSelect = async () => {
   const url = `/device/template/chart/select`
@@ -473,10 +362,6 @@ export const telemetryHistoryData = async (params: any, requestConfig: Record<st
 
 export const deviceUpdateConfig = async (params: any) => {
   return await request.put<any>(`/device/update/config`, params)
-}
-
-export const deviceConfigMenu = async (params: any) => {
-  return await request.get<any>(`/device/template/menu`, { params })
 }
 
 // 保存设备位置
@@ -528,50 +413,6 @@ export const sendSimulationData = async (params: {
   return await request.post<any>(`/telemetry/datas/simulation/send`, params)
 }
 
-// 根据设备id查自定义命令列表
-export const deviceCustomCommandsIdList = async (paramsId: any) => {
-  return await request.get<any>(`/device/model/custom/commands/${paramsId}`)
-}
-
 export const deviceProtocalServiceList = async (params: any) => {
   return await request.get<any>(`/service/plugin/select`, { params })
-}
-
-/** 获取设备状态历史记录 */
-export const deviceStatusHistory = async (params: {
-  device_id: string
-  page: number
-  page_size: number
-  start_time?: number
-  end_time?: number
-  status?: number
-}) => {
-  return await request.get<any>(`/device/status/history`, { params })
-}
-
-export interface TopicMappingPayload {
-  device_config_id: string
-  name: string
-  direction: 'up' | 'down'
-  source_topic: string
-  target_topic: string
-  description?: string
-  priority?: number
-  enabled?: boolean
-}
-
-export const getTopicMappingList = async (params: { device_config_id: string; page?: number; page_size?: number }) => {
-  return await request.get<any>(`/device/topic-mappings`, { params })
-}
-
-export const createTopicMapping = async (data: TopicMappingPayload) => {
-  return await request.post<any>(`/device/topic-mappings`, data)
-}
-
-export const updateTopicMapping = async (id: string | number, data: Partial<TopicMappingPayload>) => {
-  return await request.put<any>(`/device/topic-mappings/${id}`, data)
-}
-
-export const deleteTopicMapping = async (id: string | number) => {
-  return await request.delete<any>(`/device/topic-mappings/${id}`)
 }

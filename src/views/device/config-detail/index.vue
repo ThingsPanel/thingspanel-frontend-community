@@ -8,7 +8,7 @@ import { useRouterPush } from '@/hooks/common/router'
 import { $t } from '@/locales'
 import { deviceNative, type Device } from '@/service/api/device-native'
 import { templateNative, type DeviceAccessTemplate } from '@/service/api/template-native'
-import AlarmInfo from './modules/alarm-info.vue'
+import AlgorithmPanel from '@/views/device/shared/algorithm-panel.vue'
 import Automate from './modules/automate.vue'
 import NativeTemplateDataProcessing from './modules/native-template-data-processing.vue'
 import NativeTemplateExtendInfo from './modules/native-template-extend-info.vue'
@@ -35,14 +35,15 @@ const tabKeys = {
   thingModel: 'thingModel',
   protocolConfig: 'protocolConfig',
   dataProces: 'dataProces',
+  algorithms: 'algorithms',
   automate: 'automate',
-  alarm: 'alarm',
   extensionInfo: 'extensionInfo',
   devicesSetting: 'devicesSetting'
 }
 function requestedTabKey() {
   const requested = String(route.query.tab ?? '')
-  return requested === tabKeys.automate || requested === tabKeys.alarm ? requested : ''
+  if (requested === 'alarm') return tabKeys.automate
+  return requested === tabKeys.algorithms || requested === tabKeys.automate ? requested : ''
 }
 const activeName = ref(requestedTabKey() || tabKeys.associatedDevices)
 
@@ -161,15 +162,12 @@ watch(
         <NButton type="primary" :disabled="!template" @click="editTemplate">{{ $t('common.edit') }}</NButton>
       </template>
 
-      <NAlert type="warning" :show-icon="false" class="mb-4">
-        关联设备、物模型、协议配置、数据处理、扩展信息、设备设置、自动化与告警已接原生链路；其中协议配置、数据处理、设备设置的运行验收仍在进行。
-      </NAlert>
       <NAlert v-if="templateError" type="error" :show-icon="false" class="mb-4">
         {{ templateError }}
       </NAlert>
       <NSpin :show="templateLoading">
         <div v-if="template" class="mb-4 flex items-center gap-6">
-          <span>{{ $t('generate.deviceAccessType') }}：{{ deviceKindLabel(template.configuration.deviceKind) }}</span>
+          <span>{{ $t('generate.device-access-type') }}：{{ deviceKindLabel(template.configuration.deviceKind) }}</span>
           <span>
             物模型：
             <template v-if="template.configuration.model">
@@ -217,11 +215,11 @@ watch(
         <n-tab-pane :name="tabKeys.dataProces" :tab="$t('common.dataProces')" display-directive="show:lazy">
           <NativeTemplateDataProcessing :id="configId" @change="getTemplate" />
         </n-tab-pane>
+        <n-tab-pane :name="tabKeys.algorithms" :tab="$t('route.resource-hub_algorithms')">
+          <AlgorithmPanel :id="configId" :key="configId" scope="template" />
+        </n-tab-pane>
         <n-tab-pane :name="tabKeys.automate" :tab="$t('custom.device_details.automate')">
           <Automate :config_id="configId" />
-        </n-tab-pane>
-        <n-tab-pane :name="tabKeys.alarm" :tab="$t('route.alarm')">
-          <AlarmInfo :config_id="configId" />
         </n-tab-pane>
         <n-tab-pane :name="tabKeys.extensionInfo" :tab="$t('generate.extension-info')" display-directive="show:lazy">
           <NativeTemplateExtendInfo :id="configId" @change="getTemplate" />

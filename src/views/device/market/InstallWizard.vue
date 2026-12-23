@@ -842,7 +842,7 @@ defineExpose({
 
   .label {
     flex-shrink: 0;
-    color: #666;
+    color: var(--tp-secondary);
     min-width: 80px;
   }
 
@@ -872,7 +872,7 @@ defineExpose({
 
 .info-label {
   font-size: 12px;
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .info-value {
@@ -887,7 +887,7 @@ defineExpose({
 
 .section-title {
   font-size: 13px;
-  color: #666;
+  color: var(--tp-secondary);
   margin-bottom: 8px;
 }
 
@@ -900,7 +900,7 @@ defineExpose({
 .dashboard-item {
   padding: 12px;
   background: #f9f9f9;
-  border-radius: 6px;
+  border-radius: var(--tp-control-radius);
 }
 
 .dashboard-name {
@@ -911,7 +911,7 @@ defineExpose({
 
 .binding-count {
   font-size: 12px;
-  color: #999;
+  color: var(--tp-secondary);
   margin-bottom: 8px;
 }
 
@@ -931,7 +931,7 @@ defineExpose({
   gap: 24px;
   padding: 16px;
   background: #f5f5f5;
-  border-radius: 8px;
+  border-radius: var(--tp-panel-radius);
   margin-bottom: 16px;
 }
 
@@ -950,7 +950,7 @@ defineExpose({
 
 .summary-label {
   font-size: 12px;
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .installing-state {
@@ -985,7 +985,7 @@ defineExpose({
 
 .installing-subtext {
   font-size: 14px;
-  color: #999;
+  color: var(--tp-secondary);
 }
 
 .result-content {
@@ -1021,7 +1021,7 @@ defineExpose({
 
 .result-subtitle {
   font-size: 14px;
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .resource-map {
@@ -1033,7 +1033,7 @@ defineExpose({
 .resource-section {
   .section-title {
     font-size: 13px;
-    color: #666;
+    color: var(--tp-secondary);
     margin-bottom: 8px;
   }
 }

@@ -12,7 +12,7 @@
 import { onMounted, onBeforeUnmount, ref, watch, computed } from 'vue'
 import { NEmpty, NCard, NSkeleton } from 'naive-ui'
 import ThingsVisWidget from '@/components/thingsvis/ThingsVisWidget.vue'
-import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
+import { fetchLatestReadings } from '@/service/api/latest-readings'
 import type { PlatformField } from '@/utils/thingsvis/types'
 import { useRealtimePush } from '@/hooks/thingsvis/useRealtimePush'
 import { useAlarmPush } from '@/hooks/thingsvis/useAlarmPush'
@@ -22,17 +22,6 @@ import type { DeviceConfigNativeBinding } from '@/service/api/native-template-bi
 
 const TEMPLATE_PLATFORM_SOURCE_ID = '__platform___template____'
 const RUNTIME_PLATFORM_FIELD_IDS = new Set(['is_online', 'online_text', 'online_status_updated_at'])
-
-/** 通过 Encore 原生读数接口取全部最新值（逐页读取，单页最多 100 条）。 */
-async function fetchLatestReadings(deviceId: string, kind: 'telemetry' | 'attribute') {
-  const rows: { key: string; value: unknown }[] = []
-  for (let page = 1; page <= 50; page += 1) {
-    const result = await deviceRuntimeNative.listReadings(deviceId, { kind, latestOnly: true, page, pageSize: 100 })
-    rows.push(...result.items.map(item => ({ key: item.identifier, value: item.value })))
-    if (rows.length >= result.total || result.items.length === 0) break
-  }
-  return rows
-}
 
 function getRuntimePlatformSourceId(deviceId: string) {
   return `__platform_${deviceId}__`
@@ -465,8 +454,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .device-chart-panel {
   overflow: hidden;
-  border-radius: 12px;
-  background: #fff;
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 }
 
 .device-chart-panel__state {

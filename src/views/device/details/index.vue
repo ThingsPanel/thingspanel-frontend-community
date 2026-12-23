@@ -5,7 +5,8 @@ import { useRoute } from 'vue-router'
 import { useLoading } from '@sa/hooks'
 import { useWebSocket } from '@vueuse/core'
 import { $t } from '@/locales'
-import { deviceNative, type Device, type UpdateDevice } from '@/service/api/device-native'
+import { toDeviceDetailView } from '@/views/device/detail-view'
+import { deviceNative, type UpdateDevice } from '@/service/api/device-native'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
 import { templateNative } from '@/service/api/template-native'
 import type { DeviceConfigNativeBinding } from '@/service/api/native-template-binding'
@@ -38,6 +39,7 @@ const Stats = defineAsyncComponent(() => import('@/views/device/details/modules/
 const EventReport = defineAsyncComponent(() => import('@/views/device/details/modules/event-report.vue'))
 const CommandDelivery = defineAsyncComponent(() => import('@/views/device/details/modules/command-delivery.vue'))
 const ExpectMessage = defineAsyncComponent(() => import('@/views/device/details/modules/expect-message.vue'))
+const Algorithms = defineAsyncComponent(() => import('@/views/device/shared/algorithm-panel.vue'))
 const Automate = defineAsyncComponent(() => import('@/views/device/details/modules/automate.vue'))
 const GiveAnAlarm = defineAsyncComponent(() => import('@/views/device/details/modules/give-an-alarm.vue'))
 const DeviceStatusHistory = defineAsyncComponent(() => import('@/views/device/details/modules/device-status.vue'))
@@ -114,6 +116,12 @@ const baseComponents: TabComponent[] = [
     refreshKey: 0
   },
   {
+    key: 'algorithms',
+    name: () => $t('route.resource-hub_algorithms'),
+    component: markRaw(Algorithms),
+    refreshKey: 0
+  },
+  {
     key: 'automate',
     name: () => $t('custom.device_details.automate'),
     component: markRaw(Automate),
@@ -151,7 +159,13 @@ let pendingDeviceUpdate: { etag: string; id: string; key: string; payloadJSON: s
 
 function requestedTabKey() {
   const requested = String(route.query.tab ?? '')
-  return requested === 'join' || requested === 'automate' || requested === 'give-an-alarm' ? requested : ''
+  return requested === 'telemetry' ||
+    requested === 'algorithms' ||
+    requested === 'join' ||
+    requested === 'automate' ||
+    requested === 'give-an-alarm'
+    ? requested
+    : ''
 }
 
 function getPreferredTabKey() {
@@ -264,38 +278,6 @@ const editConfig = () => {
   showDialog.value = true
 }
 
-function legacyKind(kind: Device['deviceKind']) {
-  if (kind === 'standalone') return '1'
-  if (kind === 'gateway') return '2'
-  return '3'
-}
-
-function toDeviceDetailView(device: Device, templateName: string, gatewayName: string) {
-  const binding = device.modelBinding
-    ? {
-        id: device.id,
-        native_thing_model_id: device.modelBinding.modelId,
-        native_thing_model_snapshot_id: device.modelBinding.snapshotId,
-        native_thing_model_revision: device.modelBinding.publishedRevision,
-        // This is the exact device resource revision observed with modelBinding;
-        // the model identity and published revision above come only from modelBinding.
-        native_binding_revision: device.resourceVersion
-      }
-    : null
-
-  return {
-    ...device,
-    device_number: device.deviceNumber,
-    device_type: legacyKind(device.deviceKind),
-    device_config_id: device.templateId ?? '',
-    device_config_name: templateName,
-    device_config: binding,
-    parent_id: device.gatewayId ?? '',
-    gateway_device_name: gatewayName,
-    is_online: null
-  }
-}
-
 const getDeviceDetail = async () => {
   const currentRequestId = ++detailRequestId
   const id = getDeviceId()
@@ -312,10 +294,9 @@ const getDeviceDetail = async () => {
     return
   }
   try {
-    const { device, etag } = await deviceNative.get(id)
+    let { device, etag } = await deviceNative.get(id)
     if (currentRequestId !== detailRequestId) return
-    deviceETag = etag
-    void refreshRuntimeState(id, currentRequestId)
+    let waitForConnector = false
 
     if (!device.templateId) {
       void deviceNative
@@ -335,10 +316,24 @@ const getDeviceDetail = async () => {
       try {
         const { template } = await templateNative.get(device.templateId)
         templateName = template.name
+        waitForConnector = template.configuration.access.mode === 'protocol_connector'
       } catch (error) {
         relatedTemplateError.value = error instanceof Error ? error.message : '设备模板名称暂不可读取。'
       }
     }
+    // Registration and the first connector poll happen asynchronously after creation.
+    if (waitForConnector && route.query.tab === 'telemetry') {
+      for (let attempt = 0; !device.runtimeRef && attempt < 8; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 500))
+        if (currentRequestId !== detailRequestId) return
+        const latest = await deviceNative.get(id)
+        device = latest.device
+        etag = latest.etag
+      }
+    }
+    if (currentRequestId !== detailRequestId) return
+    deviceETag = etag
+    void refreshRuntimeState(id, currentRequestId)
     let gatewayName = ''
     if (device.gatewayId) {
       try {
@@ -425,9 +420,7 @@ const clickGateway = () => {
     }
   })
 }
-const clickAlarmHistory = () => {
-  tabValue.value = 'give-an-alarm'
-}
+const showAlarmHistory = ref(false)
 
 onBeforeMount(() => {
   getDeviceDetail()
@@ -581,7 +574,17 @@ const isEmbeddedHost = computed(() => {
 
         <DeviceStatusHistory v-model:visible="showStatusHistoryDialog" :device-id="getDeviceId()" />
 
-        <NFlex class="device-details-meta">
+        <NModal
+          v-model:show="showAlarmHistory"
+          preset="card"
+          :title="$t('common.alarmHistory')"
+          :bordered="false"
+          style="width: min(1040px, 96vw); max-height: 92vh; overflow-y: auto"
+        >
+          <GiveAnAlarm :id="getDeviceId()" />
+        </NModal>
+
+        <NFlex class="device-details-meta" align="center">
           <div class="device-details-meta-item">
             <span class="device-details-meta-label">ID:</span>
             <span>{{ getDeviceId() || '--' }}</span>
@@ -626,9 +629,9 @@ const isEmbeddedHost = computed(() => {
             <!-- 历史记录 -->
             <SvgIcon local-icon="history" style="margin-left: 5px" class="text-18px text-primary" />
           </NButton>
-          <NButton quaternary size="small" @click="clickAlarmHistory">
+          <NButton quaternary size="small" @click="showAlarmHistory = true">
             <template #icon><SvgIcon local-icon="AlertFilled" /></template>
-            查看告警
+            {{ $t('common.alarmHistory') }}
           </NButton>
           <NTooltip v-if="runtimeStateError" trigger="hover">
             <template #trigger><span class="device-details-state-error">状态读取失败</span></template>
@@ -663,7 +666,11 @@ const isEmbeddedHost = computed(() => {
               <component
                 :is="component.component"
                 :id="getDeviceId()"
-                :key="component.key === 'telemetry' ? `${component.refreshKey}:${getDeviceId()}` : component.refreshKey"
+                :key="
+                  ['telemetry', 'algorithms'].includes(component.key)
+                    ? `${component.refreshKey}:${getDeviceId()}`
+                    : component.refreshKey
+                "
                 :online="device_is_online"
                 :device-data="deviceData"
                 :device-config-id="deviceData?.device_config_id || ''"
@@ -690,13 +697,14 @@ const isEmbeddedHost = computed(() => {
 
 .device-details-shell {
   overflow: hidden;
-  border-radius: 12px;
-  border: 1px solid #e5e7eb;
-  background: #ffffff;
+  border-radius: var(--tp-panel-radius);
+  border: 1px solid var(--tp-edge);
+  background: var(--tp-surface);
+  box-shadow: var(--tp-shadow);
 }
 
 .device-details-page--embedded .device-details-shell {
-  border-radius: 10px;
+  border-radius: var(--tp-panel-radius);
 }
 
 .device-details-header {
@@ -716,9 +724,9 @@ const isEmbeddedHost = computed(() => {
 
 .device-details-title {
   font-size: 18px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 1.2;
-  color: inherit;
+  color: var(--tp-title);
 }
 
 .device-details-meta {
@@ -735,11 +743,11 @@ const isEmbeddedHost = computed(() => {
 
 .device-details-meta-label {
   margin-right: 8px;
-  color: #666;
+  color: var(--tp-secondary);
 }
 
 .device-details-link {
-  color: blue;
+  color: var(--tp-accent);
   cursor: pointer;
 }
 
@@ -750,6 +758,9 @@ const isEmbeddedHost = computed(() => {
 }
 
 .device-details-state-error {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   color: var(--n-error-color, #d03050);
   font-size: 12px;
 }
@@ -779,7 +790,7 @@ const isEmbeddedHost = computed(() => {
 }
 
 :deep(.device-details-tabs .n-tabs-nav::before) {
-  border-bottom-color: #e5e7eb;
+  border-bottom-color: var(--tp-divider);
 }
 
 /* Web 图表 Tab：与内容区视觉连续，不显示标签栏底部分隔线 */
@@ -792,6 +803,11 @@ const isEmbeddedHost = computed(() => {
   font-weight: 500;
 }
 
+:deep(.device-details-tabs .n-tabs-tab:not(.n-tabs-tab--active):not(:hover)) {
+  color: var(--tp-secondary);
+  font-weight: 400;
+}
+
 :deep(.device-details-tabs .n-tab-pane) {
   padding-top: 0;
 }
@@ -800,15 +816,15 @@ const isEmbeddedHost = computed(() => {
 :deep(.device-detail-table) {
   overflow: hidden;
   border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 }
 
 :deep(.device-detail-table .n-data-table-th) {
   height: 44px;
   padding: 0 14px;
-  background: #f7f8fa;
-  color: #4b5563;
+  background: var(--tp-header);
+  color: var(--tp-heading);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.01em;
@@ -817,12 +833,12 @@ const isEmbeddedHost = computed(() => {
 :deep(.device-detail-table .n-data-table-td) {
   height: 48px;
   padding: 0 14px;
-  color: #374151;
+  color: var(--tp-body);
   font-variant-numeric: tabular-nums;
 }
 
 :deep(.device-detail-table .n-data-table-tr:hover .n-data-table-td) {
-  background: #f8fbff;
+  background: var(--tp-tint);
 }
 
 :deep(.device-detail-table .n-data-table-th--last-col),
@@ -845,8 +861,8 @@ const isEmbeddedHost = computed(() => {
 :deep(.detail-table) {
   overflow: hidden;
   border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  background: #fff;
+  border-radius: var(--tp-panel-radius);
+  background: var(--tp-surface);
 }
 
 :deep(.detail-table th),
@@ -854,7 +870,7 @@ const isEmbeddedHost = computed(() => {
   height: 48px;
   padding: 0 14px;
   border-bottom: 1px solid #edf0f3;
-  color: #374151;
+  color: var(--tp-body);
   font-size: 14px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
@@ -862,13 +878,13 @@ const isEmbeddedHost = computed(() => {
 
 :deep(.detail-table th) {
   height: 44px;
-  background: #f7f8fa;
-  color: #4b5563;
+  background: var(--tp-header);
+  color: var(--tp-heading);
   font-size: 13px;
   font-weight: 600;
 }
 
 :deep(.detail-table tbody tr:hover > td) {
-  background: #f8fbff;
+  background: var(--tp-tint);
 }
 </style>
