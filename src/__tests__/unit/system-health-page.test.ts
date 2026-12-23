@@ -52,7 +52,7 @@ it('shows historical failures separately from current checks and explains the 15
     await flushPromises()
     expect(page.text()).toContain('当前接入正常')
     expect(page.text()).toContain('需关注 · 3 条')
-    expect(page.text()).toContain('历史接入失败')
+    expect(page.text()).toContain('请核对上报内容和解析脚本')
     expect(page.text()).toContain('已超过 15 分钟，不计入总体状态')
     expect(page.text()).toContain('总体状态：正常')
   } finally {
