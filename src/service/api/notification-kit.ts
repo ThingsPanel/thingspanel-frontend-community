@@ -86,7 +86,7 @@ export function fixedGroup(plugin?: {
 export function webhookOrigins(input: string) {
   const origins = input.split(',').map(item => item.trim())
   for (const value of origins) {
-    if (!/^https:\/\/[^/?#@\\\s]+\/?$/.test(value)) return
+    if (!/^https?:\/\/[^/?#@\\\s]+\/?$/.test(value)) return
     try {
       if (!new URL(value).hostname) return
     } catch {

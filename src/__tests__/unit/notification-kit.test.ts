@@ -17,12 +17,14 @@ it.each([dingTalk, weCom])('uses the fixed group only for a matching group robot
   expect(fixedGroup(plugin)).toBeUndefined()
 })
 
-it('validates HTTPS origins without the old global count limit', () => {
+it('validates HTTP and HTTPS origins without the old global count limit', () => {
   expect(webhookOrigins('https://a.test, https://b.test:8443')).toBe('https://a.test,https://b.test:8443')
+  expect(webhookOrigins('http://a.test,https://a.test')).toBe('http://a.test,https://a.test')
   const many = Array.from({ length: 33 }, (_, i) => `https://host${i}.example.com`).join(',')
   expect(webhookOrigins(many)).toBe(many)
   for (const item of [
-    'http://a.test',
+    'ftp://a.test',
+    'http://a.test/private',
     'https://a.test/path',
     'https://a.test?k=v',
     'https://user@a.test',
