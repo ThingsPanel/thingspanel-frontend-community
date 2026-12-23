@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { $t } from '@/locales'
+import VerificationMailbox from './components/verification-mailbox.vue'
 import DataClearSetting from './components/data-clear-setting.vue'
 import AuthenticationSetting from './components/authentication-setting.vue'
 import { useAuthStore } from '@/store/modules/auth'
@@ -10,9 +11,11 @@ const auth = useAuthStore()
 const { locale } = useI18n()
 const route = useRoute()
 const activeTab = ref(
-  route.query.authTest || ['authentication', 'function'].includes(String(route.query.tab))
-    ? 'authentication'
-    : 'data-clear'
+  route.query.tab === 'verification-email' && auth.userInfo.authority === 'SYS_ADMIN'
+    ? 'verification-email'
+    : route.query.authTest || ['authentication', 'function'].includes(String(route.query.tab))
+      ? 'authentication'
+      : 'data-clear'
 )
 </script>
 
@@ -30,6 +33,13 @@ const activeTab = ref(
             :tab="locale.toLowerCase().startsWith('zh') ? '登录与认证' : 'Sign-in and authentication'"
           >
             <AuthenticationSetting />
+          </NTabPane>
+          <NTabPane
+            v-if="auth.userInfo.authority === 'SYS_ADMIN'"
+            name="verification-email"
+            :tab="locale.toLowerCase().startsWith('zh') ? '验证码邮箱' : 'Verification email'"
+          >
+            <VerificationMailbox />
           </NTabPane>
         </NTabs>
       </div>

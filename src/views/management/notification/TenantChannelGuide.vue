@@ -7,6 +7,7 @@ import type { NotificationPlugin } from '@/service/api/notification-v2'
 const props = defineProps<{
   channel?: Channel
   plugins: NotificationPlugin[]
+  editable?: boolean
   total: number
   loading: boolean
 }>()
@@ -24,16 +25,17 @@ const guide = computed(() => {
   const matching = props.plugins.filter(p => !props.channel || p.manifest.channels.includes(props.channel))
   if (!matching.length)
     return tx(
-      '暂无已授权插件，请联系平台管理员检查安装和租户授权。',
-      'No authorized plugins. Ask a platform administrator to check installation and tenant access.'
+      '暂无可用插件，请联系平台管理员检查插件状态。',
+      'No available plugins. Contact your platform administrator.'
     )
   if (!matching.some(p => p.enabled))
     return tx('插件已停用，请联系平台管理员启用。', 'Plugins disabled. Ask a platform administrator to enable them.')
-  if (!props.total)
+  if (!props.total && props.editable)
     return tx(
-      '已授权，暂无账号。请联系平台管理员添加代管账号。',
-      'Authorized, no accounts yet. Ask a platform administrator to add a managed account.'
+      '暂无渠道，点击「新增渠道」配置发送账号。',
+      'No channels yet. Select Create instance to set up a channel.'
     )
+  if (!props.total) return tx('暂无可用渠道，请联系租户管理员添加。', 'Ask a tenant administrator to add a channel.')
   return ''
 })
 </script>

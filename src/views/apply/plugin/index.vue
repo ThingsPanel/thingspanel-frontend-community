@@ -34,9 +34,6 @@ const forwarding = computed(() => canForward && filters.value.category === 'nort
 const available = computed(() => filters.value.available)
 const notification = computed(() => capabilities.value.canRead && filters.value.category === 'notification')
 const capabilities = computed(() => getNotificationUiCapabilities())
-function configureTenant(tenant: string) {
-  return router.push({ path: '/management/notification', query: { tenant } })
-}
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 const serviceModalRef = ref<any>(null)
@@ -309,7 +306,6 @@ watch(
           :hub-mode="available ? 'available' : 'local'"
           :grid="filters.grid"
           @configure="configure"
-          @configure-tenant="configureTenant"
         />
         <NotificationAvailablePlugins v-else :keyword="keyword" :grid="filters.grid" />
       </template>

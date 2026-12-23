@@ -11,7 +11,7 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
-import { NButton, NSpace } from 'naive-ui'
+import { NButton, NSpace, NPopconfirm, NTag } from 'naive-ui'
 import TenantChannelGuide from './TenantChannelGuide.vue'
 import { useAuthStore } from '@/store/modules/auth'
 import {
@@ -61,7 +61,7 @@ const accountTarget = computed(() => (capabilities.value.canManageAccounts ? pro
 const hasTenantContext = computed(() =>
   Boolean(capabilities.value.canManageAccounts ? accountTarget.value : String(auth.userInfo.tenant_id || '').trim())
 )
-const canEditAccounts = computed(() => capabilities.value.canManageAccounts && Boolean(accountTarget.value))
+const canEditAccounts = computed(() => hasTenantContext.value && capabilities.value.canManage)
 const plugins = ref<NotificationPlugin[]>([])
 const instances = ref<NotificationInstance[]>([])
 const loading = ref(false)
@@ -324,6 +324,7 @@ function setSchemaDefaults(config: Record<string, unknown>) {
 }
 
 function pluginLabel(plugin: NotificationPlugin) {
+  if (plugin.pluginId === 'thingspanel.legacywebhook') return 'Webhook'
   if (plugin.pluginId === 'thingspanel.smtp') return tx('邮箱通知', 'Email notifications')
   if (plugin.pluginId === 'thingspanel.unipush') return tx('App 推送', 'App push')
   if (plugin.pluginId === dingTalk.pluginId) return tx('钉钉群机器人', 'DingTalk group bot')
@@ -352,6 +353,10 @@ function weComField(name: string) {
     )
 }
 function fieldLabel(name: string, schema: SchemaField) {
+  if (selectedPlugin.value?.pluginId === 'thingspanel.legacywebhook') {
+    if (name === 'payload_url') return tx('Webhook 地址', 'Webhook URL')
+    if (name === 'secret') return tx('签名密钥', 'Signing secret')
+  }
   const translatedLabel = notificationMetadata(selectedPlugin.value)?.configFields?.[name]?.label
   if (translatedLabel)
     return tx(translatedLabel.zh || translatedLabel.en || name, translatedLabel.en || translatedLabel.zh || name)
@@ -534,9 +539,22 @@ function secretOperation(): NotificationV2.SecretPatch | undefined {
   return clear.length ? { clear } : undefined
 }
 
+const needsProviderIdentity = computed(
+  () =>
+    selectedPlugin.value &&
+    ![
+      'thingspanel.smtp',
+      'thingspanel.unipush',
+      'thingspanel.legacywebhook',
+      'thingspanel.aliyunsms',
+      'thingspanel.aliyunvoice',
+      dingTalk.pluginId,
+      weCom.pluginId
+    ].includes(selectedPlugin.value.pluginId)
+)
+
 function parseProviderIdentity() {
-  if (selectedPlugin.value?.pluginId === dingTalk.pluginId || selectedPlugin.value?.pluginId === weCom.pluginId)
-    return {}
+  if (!needsProviderIdentity.value) return {}
   try {
     const value = JSON.parse(providerIdentityText.value)
     if (
@@ -566,7 +584,7 @@ function localValidation() {
       }
     })
   )
-  if (!selectedPlugin.value) errors.pluginRegistrationId = tx('请选择已授权的插件。', 'Choose an authorized plugin.')
+  if (!selectedPlugin.value) errors.pluginRegistrationId = tx('请选择可用的通知方式。', 'Choose an authorized plugin.')
   if (unsupportedSchemaFields.value.length && !legacyIdentityConfigFrozen.value)
     errors.schema = tx(
       `插件清单包含暂不支持的配置字段：${unsupportedSchemaFields.value.join(', ')}`,
@@ -694,7 +712,10 @@ async function saveInstance() {
     pendingInstanceSave.value = null
     clearSecretsAndEditor()
     modal.value = false
-    successText.value = tx('渠道已保存。', 'Channel saved.')
+    successText.value =
+      pending.kind === 'create'
+        ? tx('渠道已创建，请点击「启用」后发送测试。', 'Channel created. Enable it to send a test.')
+        : tx('渠道已保存。', 'Channel saved.')
     saving.value = false
     await loadInstances()
   } catch (error) {
@@ -909,13 +930,18 @@ async function refreshTestStatus() {
 }
 
 const disabling = ref(false)
+function pluginDisplay(row: NotificationInstance) {
+  const plugin = plugins.value.find(item => item.id === row.pluginRegistrationId)
+  return plugin ? pluginLabel(plugin) : tx('插件不可用', 'Plugin unavailable')
+}
 function unavailable(row: NotificationInstance) {
   return !plugins.value.some(item => item.id === row.pluginRegistrationId && item.enabled)
 }
-async function disableUnavailable(row: NotificationInstance) {
+async function toggleAccount(row: NotificationInstance) {
   const tenant = accountTarget.value
-  if (!tenant || !canEditAccounts.value || !row.enabled || !unavailable(row) || disabling.value) return
+  if (!canEditAccounts.value || (unavailable(row) && !row.enabled) || disabling.value) return
   if (
+    row.enabled &&
     !window.confirm(
       tx(
         '停用渠道账号“' + row.name + '”？停用后将无法发送通知。',
@@ -930,33 +956,53 @@ async function disableUnavailable(row: NotificationInstance) {
   try {
     await notificationV2.updateInstance(
       row.id,
-      { expectedVersion: row.version, enabled: false },
+      { expectedVersion: row.version, enabled: !row.enabled },
       notificationV2.createIdempotencyKey(),
       tenant
     )
     if (generation !== viewGeneration.value) return
-    successText.value = tx('渠道账号已停用。', 'Channel account disabled.')
+    successText.value = row.enabled
+      ? tx('渠道账号已停用。', 'Channel account disabled.')
+      : tx('渠道已启用。', 'Channel enabled.')
     await loadInstances()
   } catch (error) {
     if (generation === viewGeneration.value && !(error instanceof NotificationSessionChangedError))
-      errorText.value = tx(
-        '未能确认停用结果，请刷新后检查渠道状态。',
-        'Refresh the list to check whether the account was disabled.'
-      )
+      errorText.value = tx('未能确认操作结果，请刷新后检查渠道状态。', 'Refresh the list to check the channel status.')
   } finally {
     disabling.value = false
   }
 }
+async function archiveAccount(row: NotificationInstance) {
+  if (!canEditAccounts.value || capabilities.value.canManageAccounts || row.enabled || disabling.value) return
+  const generation = viewGeneration.value
+  disabling.value = true
+  errorText.value = successText.value = ''
+  try {
+    await notificationV2.archiveInstance(row.id, row.version)
+    if (generation !== viewGeneration.value) return
+    successText.value = tx('渠道已删除，历史记录已保留。', 'Channel removed. Delivery history was retained.')
+    await loadInstances()
+  } catch (error) {
+    if (generation === viewGeneration.value)
+      errorText.value =
+        error instanceof NotificationClientError && error.httpStatus === 409
+          ? tx(
+              '渠道仍被引用、有待处理的投递或状态已变化。请刷新并检查关联方案。',
+              'Check policy references, pending deliveries and channel status.'
+            )
+          : tx('删除失败，请刷新后重试。', 'Could not remove channel. Refresh and retry.')
+  } finally {
+    if (generation === viewGeneration.value) disabling.value = false
+  }
+}
 const columns: DataTableColumns<NotificationInstance> = [
-  { title: tx('实例名称', 'Instance'), key: 'name', minWidth: 150 },
+  { title: tx('渠道名称', 'Instance'), key: 'name', minWidth: 150 },
   {
     title: tx('插件', 'Plugin'),
     key: 'plugin',
     minWidth: 180,
-    render: row =>
-      plugins.value.find(item => item.id === row.pluginRegistrationId)?.manifest.name || row.pluginRegistrationId
+    render: row => pluginDisplay(row)
   },
-  { title: tx('渠道', 'Channel'), key: 'channel', width: 100 },
   {
     title: tx('渠道状态', 'Channel status'),
     key: 'enabled',
@@ -964,11 +1010,11 @@ const columns: DataTableColumns<NotificationInstance> = [
     render: row => {
       const plugin = plugins.value.find(item => item.id === row.pluginRegistrationId)
       if (!plugin || !plugin.enabled) return tx('插件不可用', 'Plugin unavailable')
-      if (!canEditAccounts.value)
-        return row.enabled
-          ? tx('可用', 'Available')
-          : tx('账号停用，请联系平台管理员启用', 'Account disabled. Ask a platform administrator to enable it.')
-      return row.enabled ? tx('已启用', 'Enabled') : tx('已停用', 'Disabled')
+      return (
+        <NTag size="small" bordered={false} type={row.enabled ? 'success' : 'default'}>
+          {row.enabled ? tx('已启用', 'Enabled') : tx('已停用', 'Disabled')}
+        </NTag>
+      )
     }
   },
   {
@@ -980,16 +1026,15 @@ const columns: DataTableColumns<NotificationInstance> = [
         ? tx('支持', 'Supported')
         : tx('不支持', 'Unsupported')
   },
-  { title: tx('配置版本', 'Config version'), key: 'configVersion', width: 110 },
   {
     title: tx('操作', 'Actions'),
     key: 'actions',
     minWidth: 240,
     render: row => (
       <NSpace>
-        {canEditAccounts.value && row.enabled && unavailable(row) && (
-          <NButton size="small" disabled={disabling.value} onClick={() => disableUnavailable(row)}>
-            {tx('停用账号', 'Disable account')}
+        {canEditAccounts.value && (row.enabled || !unavailable(row)) && (
+          <NButton size="small" disabled={disabling.value} onClick={() => toggleAccount(row)}>
+            {row.enabled ? tx('停用账号', 'Disable account') : tx('启用', 'Enable')}
           </NButton>
         )}
         {canEditAccounts.value && !unavailable(row) && (
@@ -997,7 +1042,7 @@ const columns: DataTableColumns<NotificationInstance> = [
             {tx('配置', 'Configure')}
           </NButton>
         )}
-        {!capabilities.value.canManageAccounts && (
+        {!capabilities.value.canManageAccounts && capabilities.value.canSendTest && (
           <NButton
             size="small"
             disabled={
@@ -1010,6 +1055,18 @@ const columns: DataTableColumns<NotificationInstance> = [
           >
             {tx('发送测试', 'Send test')}
           </NButton>
+        )}
+        {canEditAccounts.value && !capabilities.value.canManageAccounts && !row.enabled && (
+          <NPopconfirm onPositiveClick={() => archiveAccount(row)}>
+            {{
+              trigger: () => (
+                <NButton size="small" type="error" text disabled={disabling.value}>
+                  {tx('删除', 'Remove')}
+                </NButton>
+              ),
+              default: () => tx('删除此渠道？历史发送记录将保留。', 'Remove this channel and retain delivery history?')
+            }}
+          </NPopconfirm>
         )}
       </NSpace>
     )
@@ -1042,7 +1099,7 @@ onMounted(loadInstances)
           }}
         </div>
         <NSpace>
-          <template v-if="canEditAccounts && !loading">
+          <template v-if="capabilities.canManageAccounts && canEditAccounts && !loading">
             <NButton
               v-for="plugin in plugins.filter(p => p.enabled && !instances.some(i => i.pluginRegistrationId === p.id))"
               :key="plugin.id"
@@ -1065,16 +1122,26 @@ onMounted(loadInstances)
       <NAlert v-if="errorText" type="error" class="mb-12px">{{ errorText }}</NAlert>
       <NAlert v-if="successText" type="success" class="mb-12px">{{ successText }}</NAlert>
       <NAlert
-        v-if="canEditAccounts && !loading && !errorText && !plugins.some(plugin => plugin.enabled)"
+        v-if="
+          capabilities.canManageAccounts &&
+          canEditAccounts &&
+          !loading &&
+          !errorText &&
+          !plugins.some(plugin => plugin.enabled)
+        "
         type="warning"
         class="mb-12px"
       >
         {{
-          tx('暂无可用插件，请联系平台管理员授权。', 'No plugins available. Ask a platform administrator for access.')
+          tx(
+            '暂无可用的通知方式，请联系平台管理员检查插件状态。',
+            'No channels available. Ask the platform administrator to check the plugins.'
+          )
         }}
       </NAlert>
       <TenantChannelGuide
-        v-if="!canEditAccounts && !listFailed"
+        v-if="!capabilities.canManageAccounts && !listFailed"
+        :editable="canEditAccounts"
         :channel="channelFilter"
         :plugins="plugins"
         :total="total"
@@ -1110,7 +1177,8 @@ onMounted(loadInstances)
   <NModal
     v-model:show="modal"
     preset="card"
-    class="w-760px max-w-95vw"
+    style="width: min(600px, calc(100vw - 24px))"
+    :content-style="{ maxHeight: 'calc(100dvh - 125px)', overflowY: 'auto' }"
     :mask-closable="!pendingInstanceSave"
     :close-on-esc="!pendingInstanceSave"
     :closable="!pendingInstanceSave"
@@ -1150,14 +1218,14 @@ onMounted(loadInstances)
           {{ localFieldErrors.name || validationErrorForField('name')?.reason }}
         </div>
       </NFormItem>
-      <NFormItem v-if="editorMode === 'create'" :label="tx('通知插件', 'Notification plugin')">
+      <NFormItem v-if="editorMode === 'create'" :label="tx('通知方式', 'Notification plugin')">
         <NSelect
           v-model:value="selectedPluginId"
           :disabled="instanceSaveReadOnly"
-          :aria-label="tx('通知插件', 'Notification plugin')"
+          :aria-label="tx('通知方式', 'Notification plugin')"
           :input-props="{
             ...instanceFieldAriaProps('pluginRegistrationId'),
-            'aria-label': tx('通知插件', 'Notification plugin')
+            'aria-label': tx('通知方式', 'Notification plugin')
           }"
           :aria-invalid="
             localFieldErrors.pluginRegistrationId || validationErrorForField('pluginRegistrationId')
@@ -1175,11 +1243,11 @@ onMounted(loadInstances)
             plugins
               .filter(plugin => plugin.enabled)
               .map(plugin => ({
-                label: `${plugin.pluginId === dingTalk.pluginId ? pluginLabel(plugin) : plugin.manifest.name} · ${plugin.pluginVersion}`,
+                label: pluginLabel(plugin),
                 value: plugin.id
               }))
           "
-          :placeholder="tx('选择已授权插件', 'Choose an authorized plugin')"
+          :placeholder="tx('选择通知方式', 'Choose an authorized plugin')"
           filterable
         />
         <div
@@ -1209,7 +1277,18 @@ onMounted(loadInstances)
         />
       </NFormItem>
       <template v-if="selectedPlugin">
-        <NDivider>{{ tx('插件配置', 'Plugin configuration') }}</NDivider>
+        <NDivider style="margin: 0 0 16px" />
+        <p
+          v-if="selectedPlugin.pluginId === 'thingspanel.legacywebhook' && editorMode === 'create'"
+          class="tp-secondary mb-16px"
+        >
+          {{
+            tx(
+              '将通知发送到以下 HTTPS 地址。请与接收系统约定同一签名密钥。',
+              'Send to this HTTPS endpoint using the signing secret shared with the receiver.'
+            )
+          }}
+        </p>
         <NAlert v-if="legacyIdentityConfigFrozen" type="warning" class="mb-12px">
           {{
             tx(
@@ -1221,8 +1300,8 @@ onMounted(loadInstances)
         <NAlert v-else-if="editorMode === 'edit' && identityFields?.length" type="warning" class="mb-12px">
           {{
             tx(
-              `账号字段不可修改：${identityFields.join(', ')}。更换账号请新建渠道。`,
-              `Account fields are read-only: ${identityFields.join(', ')}. Create a new channel to use another account.`
+              '更换发送账号或目标地址请新建渠道，以免影响已有通知。',
+              'To change the account or destination, create another channel.'
             )
           }}
         </NAlert>
@@ -1253,6 +1332,8 @@ onMounted(loadInstances)
           v-for="[name, schema] in visibleSchemaFields"
           :key="name"
           :label="fieldLabel(name, schema)"
+          :required="requiredFields.includes(name) && editorMode === 'create'"
+          :content-style="{ flexDirection: 'column', alignItems: 'stretch' }"
           :path="name"
           :feedback="
             notificationMetadata(selectedPlugin)?.configFields?.[name]?.description
@@ -1274,7 +1355,11 @@ onMounted(loadInstances)
             :placeholder="
               editorMode === 'edit' && selectedInstance?.secretState[name]
                 ? tx('已配置；留空保持原值', 'Configured; leave blank to keep')
-                : tx('请输入凭据', 'Enter credential')
+                : name === 'payload_url'
+                  ? 'https://example.com/webhook'
+                  : name === 'secret'
+                    ? tx('请输入签名密钥', 'Enter signing secret')
+                    : tx('请输入凭据', 'Enter credential')
             "
             @update:value="secretMode = 'set'"
           />
@@ -1342,7 +1427,6 @@ onMounted(loadInstances)
               }
             "
           />
-          <div v-if="requiredFields.includes(name)" class="mt-4px text-xs opacity-65">{{ tx('必填', 'Required') }}</div>
           <div
             v-if="localFieldErrors[name] || validationErrorForField(name)"
             :id="
@@ -1387,13 +1471,7 @@ onMounted(loadInstances)
           </NCheckboxGroup>
         </NFormItem>
         <NFormItem
-          v-if="
-            editorMode === 'create' &&
-            selectedPlugin &&
-            !['thingspanel.smtp', 'thingspanel.unipush', dingTalk.pluginId, weCom.pluginId].includes(
-              selectedPlugin.pluginId
-            )
-          "
+          v-if="editorMode === 'create' && needsProviderIdentity"
           :label="tx('服务账号标识（JSON）', 'Provider account identity (JSON)')"
         >
           <NInput

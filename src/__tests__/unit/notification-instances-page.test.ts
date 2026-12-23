@@ -46,6 +46,16 @@ vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: testLocale }) }))
 vi.mock('naive-ui', async () => {
   const { defineComponent: define, h: createElement } = await import('vue')
   return {
+    NTag: define({
+      setup(_, { slots }) {
+        return () => createElement('span', slots.default?.())
+      }
+    }),
+    NPopconfirm: define({
+      setup(_, { slots }) {
+        return () => createElement('span', slots.trigger?.())
+      }
+    }),
     NButton: define({
       props: ['disabled', 'loading'],
       emits: ['click'],
@@ -392,6 +402,17 @@ describe('notification instance page submit boundaries', () => {
     wrapper.unmount()
   })
 
+  it('keeps ordinary users read-only', async () => {
+    authState.userInfo.authority = 'TENANT_USER'
+    authState.userInfo.roles = ['TENANT_USER']
+    authState.userInfo.tenant_id = 'fixture-tenant'
+    const wrapper = mount(NotificationInstances, { global: { stubs } })
+    await flushPromises()
+    const buttons = wrapper.findAll('button').map(b => b.text())
+    for (const action of ['Create instance', 'Configure', 'Enable', 'Disable account', 'Send test', 'Remove'])
+      expect(buttons).not.toContain(action)
+    wrapper.unmount()
+  })
   it('lets the platform disable an account after its plugin grant disappears', async () => {
     api.listPlugins.mockResolvedValue({ data: { items: [] } })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -783,7 +804,7 @@ describe('notification instance page submit boundaries', () => {
     })
     const wrapper = mount(NotificationInstances, { global: { stubs } })
     await flushPromises()
-    expect(wrapper.text()).toContain('emailAvailable')
+    expect(wrapper.text()).toContain('Enabled')
     expect(wrapper.html()).not.toContain('SECRET_FIXTURE')
     async function select(label: string) {
       await wrapper
@@ -795,22 +816,22 @@ describe('notification instance page submit boundaries', () => {
     api.listInstances.mockResolvedValue({ data: { items: [], total: 0 } })
     await select('SMS')
     expect(api.listInstances).toHaveBeenLastCalledWith(expect.objectContaining({ channel: 'sms', page: 1 }), undefined)
-    expect(wrapper.text()).toContain('No authorized plugins')
+    expect(wrapper.text()).toContain('No available plugins')
     await select('Email')
-    expect(wrapper.text()).toContain('Authorized, no accounts')
+    expect(wrapper.text()).toContain('No channels yet')
     api.listInstances.mockResolvedValueOnce({ data: { items: [{ ...instance, enabled: false }], total: 1 } })
     await select('Refresh')
-    expect(wrapper.text()).toContain('Account disabled')
+    expect(wrapper.text()).toContain('Disabled')
     expect(wrapper.findAll('button').find(button => button.text() === 'Send test')!.element.disabled).toBe(true)
     api.listInstances.mockRejectedValueOnce(new Error('offline'))
     await select('Refresh')
     expect(wrapper.text()).toContain('offline')
-    expect(wrapper.text()).not.toContain('No authorized plugins')
-    expect(wrapper.text()).not.toContain('Authorized, no accounts')
+    expect(wrapper.text()).not.toContain('No available plugins')
+    expect(wrapper.text()).not.toContain('No channels yet')
     wrapper.unmount()
   })
 
-  it('lets tenants view and test services while hiding all credential management even with a forged target prop', async () => {
+  it('allows tenant admins to manage only their own channels even with a forged target prop', async () => {
     authState.userInfo.authority = 'TENANT_ADMIN'
     authState.userInfo.roles = ['TENANT_ADMIN']
     authState.userInfo.tenant_id = 'fixture-tenant'
@@ -819,8 +840,8 @@ describe('notification instance page submit boundaries', () => {
     expect(api.listInstances).toHaveBeenCalledWith(expect.objectContaining({ page: 1 }), undefined)
     const buttons = wrapper.findAll('button').map(button => button.text())
     expect(buttons).toContain('Send test')
-    expect(buttons).not.toContain('Create instance')
-    expect(buttons).not.toContain('Configure')
+    expect(buttons).toContain('Create instance')
+    expect(buttons).toContain('Configure')
     expect(api.getInstance).not.toHaveBeenCalled()
     expect(api.createInstance).not.toHaveBeenCalled()
     expect(api.updateInstance).not.toHaveBeenCalled()

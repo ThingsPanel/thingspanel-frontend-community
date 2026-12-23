@@ -20,6 +20,15 @@ const menu = (...names: string[]) => [
 ]
 
 describe('notification center', () => {
+  it('hides the old platform page and redirects bookmarks to the notification plugins', async () => {
+    const menuRoutes = notificationRoutes(menu('management_notification'), 'platform')
+    expect(menuRoutes[0].children?.[0].meta?.hideInMenu).toBe(true)
+    const routes = transformElegantRoutesToVueRoutes(menuRoutes, { base: {} }, { management_notification: {} })
+    routes.push({ path: '/plugin-management', component: {} })
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/management/notification')
+    expect(router.currentRoute.value.fullPath).toBe('/plugin-management?category=notification')
+  })
   it('places tenant management after the notification center', () => {
     const management = { name: 'management', path: '/management', meta: { title: 'management', order: 900 } }
     const routes = notificationRoutes([...menu(group), management], 'tenant')

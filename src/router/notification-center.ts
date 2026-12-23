@@ -6,7 +6,10 @@ export function notificationRoutes(routes: ElegantConstRoute[], scope?: 'platfor
   const pages = routes.flatMap(r => r.children || [])
   if (scope === 'platform') {
     for (const page of pages) {
-      if (page.name === 'management_notification' && page.meta) page.meta.i18nKey = 'route.notification-service'
+      if (page.name === 'management_notification') {
+        page.meta = { ...page.meta, title: page.name, hideInMenu: true }
+        page.redirect = () => ({ path: '/plugin-management', query: { category: 'notification' } })
+      }
     }
     return routes
   }

@@ -313,7 +313,7 @@ describe('notification plugin registration page', () => {
   })
 
   it.runIf(process.env.KIT_HTTP_ORIGIN)(
-    'installs and grants against the isolated notification core',
+    'installs without per-tenant setup against the isolated notification core',
     async () => {
       const origin = process.env.KIT_HTTP_ORIGIN!
       if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Loopback fixture required')
@@ -374,10 +374,8 @@ describe('notification plugin registration page', () => {
         configId: wecom ? 'thingspanel.wecom' : voice ? 'thingspanel.aliyunvoice' : 'thingspanel.dingtalk'
       })
       await vi.waitFor(() => expect(wrapper.find('option[value="tenant-target"]').exists()).toBe(true))
-      await wrapper.get('select').setValue('tenant-target')
-      await click('Grant access')
-      await click('Configure channels')
-      expect(wrapper.emitted('configureTenant')).toEqual([['tenant-target']])
+      expect(wrapper.text()).not.toContain('Configure channels')
+      expect(wrapper.emitted('configureTenant')).toBeUndefined()
       wrapper.unmount()
     },
     100000
@@ -425,7 +423,7 @@ describe('notification plugin registration page', () => {
     const grant = {
       pluginRegistrationId: 'ding-registration',
       tenantId: 'tenant-a',
-      enabled: true,
+      enabled: false,
       version: 1,
       createdAt: '2026-11-06T00:00:00Z',
       updatedAt: '2026-11-06T01:00:00Z'
@@ -453,22 +451,20 @@ describe('notification plugin registration page', () => {
     expect(wrapper.emitted('configure')).toEqual([['thingspanel.dingtalk']])
     await wrapper.setProps({ configId: 'thingspanel.dingtalk' })
     await flushPromises()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
     await wrapper.get('select').setValue('tenant-a')
     await wrapper
       .findAll('button')
-      .find(b => b.text() === 'Grant access')!
+      .find(b => b.text() === 'Restrict access')!
       .trigger('click')
     await flushPromises()
     expect(requestMock.mock.calls.find(([config]) => config.method === 'PUT')?.[0].data).toMatchObject({
       pluginRegistrationId: 'ding-registration',
       tenantId: 'tenant-a',
-      enabled: true
+      enabled: false
     })
-    await wrapper
-      .findAll('button')
-      .find(b => b.text() === 'Configure channels')!
-      .trigger('click')
-    expect(wrapper.emitted('configureTenant')).toEqual([['tenant-a']])
+    expect(wrapper.text()).not.toContain('Configure channels')
+    expect(wrapper.emitted('configureTenant')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -666,7 +662,7 @@ describe('notification plugin registration page', () => {
         manifestDigest: expectedDigest
       })
     })
-    expect(wrapper.text()).toContain('Plugin added. Grant tenant access to use it.')
+    expect(wrapper.text()).toContain('Plugin added. Tenant administrators can add channels in Notification Center.')
     wrapper.unmount()
   })
 
@@ -689,7 +685,7 @@ describe('notification plugin registration page', () => {
     expect(wrapper.text()).toContain(label)
     wrapper.unmount()
   })
-  it('selects tenants by account, resolves a revoked grant beyond the current page, and opens the same tenant channels', async () => {
+  it('respects already restricted tenants beyond the current page', async () => {
     const plugin = {
       id: 'registration-1',
       pluginId: 'fixture.smtp',
@@ -728,25 +724,17 @@ describe('notification plugin registration page', () => {
       .find(b => b.text() === 'Tenant grants')!
       .trigger('click')
     await flushPromises()
-    const grantButton = () => wrapper.findAll('button').find(b => b.text() === 'Grant access')!
+    const grantButton = () => wrapper.findAll('button').find(b => b.text() === 'Restrict access')!
     expect(grantButton().attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('Tenant B (b@example.test)')
     await wrapper.get('select').setValue('tenant-b')
     await grantButton().trigger('click')
     await flushPromises()
-    const mutation = requestMock.mock.calls.map(([c]) => c).find(c => c.method === 'PUT')
-    expect(mutation.data).toEqual({
-      pluginRegistrationId: plugin.id,
-      tenantId: 'tenant-b',
-      enabled: true,
-      expectedVersion: 4
-    })
+    expect(requestMock.mock.calls.some(([c]) => c.method === 'PUT')).toBe(false)
+    expect(wrapper.text()).toContain('Access is already restricted.')
     expect(authState.userInfo.tenant_id).toBe('platform-tenant')
-    await wrapper
-      .findAll('button')
-      .find(b => b.text() === 'Configure channels')!
-      .trigger('click')
-    expect(wrapper.emitted('configureTenant')).toEqual([['tenant-b']])
+    expect(wrapper.text()).not.toContain('Configure channels')
+    expect(wrapper.emitted('configureTenant')).toBeUndefined()
     expect(wrapper.text()).not.toContain('2026-11-06T01:00:00Z')
     wrapper.unmount()
   })

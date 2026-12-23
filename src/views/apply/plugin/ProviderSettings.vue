@@ -11,6 +11,7 @@ const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
 const webhook = computed(() => props.plugin === 'thingspanel.legacywebhook')
 const smtp = computed(() => props.plugin === 'thingspanel.smtp')
+const restricted = ref(false)
 const address = ref('')
 const savedAddress = ref('')
 const secret = ref('')
@@ -28,7 +29,8 @@ async function read() {
   secret.value = ''
   try {
     const { data } = await notificationV2.providerSettings(props.plugin)
-    address.value = savedAddress.value = data.address
+    restricted.value = !!data.address && data.address !== 'public'
+    address.value = savedAddress.value = data.address === 'public' ? '' : data.address
     hasSecret.value = data.hasSecret
     version.value = data.version
   } catch {
@@ -42,11 +44,16 @@ async function read() {
 }
 async function save() {
   if (version.value === null || busy.value) return
-  const target = webhook.value ? webhookOrigins(address.value) : address.value.trim()
+  const target =
+    (webhook.value || smtp.value) && !restricted.value
+      ? 'public'
+      : webhook.value
+        ? webhookOrigins(address.value)
+        : address.value.trim()
   if (!target) {
     error.value = tx(
-      '请填写最多 32 个 HTTPS 来源，不能包含路径、凭据、查询参数或片段。',
-      'Enter up to 32 HTTPS origins without paths, credentials, queries or fragments.'
+      '请填写HTTPS 来源，不能包含路径、凭据、查询参数或片段。',
+      'Enter HTTPS origins without paths, credentials, queries or fragments.'
     )
     return
   }
@@ -93,10 +100,28 @@ onMounted(read)
     @update:show="emit('close')"
   >
     <NForm label-placement="top" :disabled="busy || version === null" @submit.prevent="save">
+      <template v-if="webhook || smtp">
+        <NFormItem :label="tx('限制目标服务器', 'Restrict destinations')">
+          <NSwitch v-model:value="restricted" />
+        </NFormItem>
+        <p class="mb-18px tp-secondary">
+          {{
+            restricted
+              ? tx(
+                  '只允许下列服务器。修改会影响所有租户和现有发送渠道。',
+                  'Only listed destinations are permitted. Changes affect all tenants and existing channels.'
+                )
+              : smtp
+                ? tx('允许连接公网 SMTP 服务器的 465 和 587 端口。', 'Allow public SMTP servers on ports 465 and 587.')
+                : tx('允许向公网 HTTPS 地址的 443 端口发送通知。', 'Allow public HTTPS addresses on port 443.')
+          }}
+        </p>
+      </template>
       <NFormItem
+        v-if="restricted || (!webhook && !smtp)"
         :label="
           webhook
-            ? tx('允许的 HTTPS 来源（最多 32 个，用英文逗号分隔）', 'Allowed HTTPS origins (up to 32, comma-separated)')
+            ? tx('允许的 HTTPS 来源（用英文逗号分隔）', 'Allowed HTTPS origins (comma-separated)')
             : smtp
               ? tx('允许的 SMTP 服务器和端口', 'Allowed SMTP hosts and ports')
               : tx('UniPush 云函数地址', 'UniPush function URL')
@@ -130,7 +155,9 @@ onMounted(read)
         <NButton
           type="primary"
           :loading="busy"
-          :disabled="version === null || !address.trim() || (needsSecret && !secret)"
+          :disabled="
+            version === null || ((restricted || (!webhook && !smtp)) && !address.trim()) || (needsSecret && !secret)
+          "
           @click="save"
         >
           {{ tx('保存', 'Save') }}

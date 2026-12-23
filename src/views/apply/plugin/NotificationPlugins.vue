@@ -49,7 +49,7 @@ const props = defineProps<{
 }>()
 const route = useRoute()
 const setupPlugin = ref('')
-const emit = defineEmits<{ configure: [id: string]; configureTenant: [tenantId: string] }>()
+const emit = defineEmits<{ configure: [id: string] }>()
 const tenantDirectory = useNotificationTenants()
 const { tenants: tenantOptions, byId: tenantsById, loading: tenantsLoading, failed: tenantsFailed } = tenantDirectory
 const auth = useAuthStore()
@@ -228,8 +228,8 @@ async function installWeCom() {
     await notificationV2.installWeCom()
     if (generation !== viewGeneration.value) return
     pageSuccessText.value = tx(
-      '企业微信已登记。请授权租户，再新建模拟账号验证群通知。',
-      'WeCom registered. Grant tenant access, then create a simulation account to verify group notifications.'
+      '企业微信已登记。租户管理员可在通知中心添加渠道。',
+      'WeCom registered. Tenant administrators can add channels in Notification Center.'
     )
     await load()
   } catch (error) {
@@ -248,8 +248,8 @@ async function installDingTalk() {
     await notificationV2.installDingTalk()
     if (generation !== viewGeneration.value) return
     pageSuccessText.value = tx(
-      '钉钉已登记。请在本地插件中授权租户，再为租户配置群机器人账号。',
-      'DingTalk registered. Grant tenant access in local plugins, then configure the bot account.'
+      '钉钉已登记。租户管理员可在通知中心添加渠道。',
+      'DingTalk registered. Tenant administrators can add channels in Notification Center.'
     )
     await load()
   } catch (error) {
@@ -268,8 +268,8 @@ async function installAliyunSms() {
     await notificationV2.installAliyunSms()
     if (generation !== viewGeneration.value) return
     pageSuccessText.value = tx(
-      '阿里云短信已登记。请授权租户，再配置短信渠道和已审核模板。',
-      'Alibaba Cloud SMS registered. Grant tenant access, then configure an SMS channel and approved templates.'
+      '阿里云短信已登记。租户管理员可在通知中心添加渠道。',
+      'Alibaba Cloud SMS registered. Tenant administrators can add channels in Notification Center.'
     )
     await load()
   } catch (error) {
@@ -288,8 +288,8 @@ async function installAliyunVoice() {
     await notificationV2.installAliyunVoice()
     if (generation !== viewGeneration.value) return
     pageSuccessText.value = tx(
-      '阿里云语音已登记。请授权租户，再配置语音渠道和已审核模板。',
-      'Alibaba Cloud Voice registered. Grant tenant access, then configure a voice channel and approved templates.'
+      '阿里云语音已登记。租户管理员可在通知中心添加渠道。',
+      'Alibaba Cloud Voice registered. Tenant administrators can add channels in Notification Center.'
     )
     await load()
   } catch (error) {
@@ -731,7 +731,7 @@ async function saveGrant(body?: NotificationV2.PluginGrantUpdate) {
   }
 }
 
-async function authorizeTenant() {
+async function restrictTenant() {
   if (!grantPlugin.value || pendingGrant.value || grantLookupLoading.value || grantSaving.value) return
   const tenantId = targetTenantId.value
   if (!tenantId || !tenantsById.value.has(tenantId) || tenantsById.value.get(tenantId)?.disabled) return
@@ -751,25 +751,24 @@ async function authorizeTenant() {
       if (existing || page * data.pageSize >= data.total) break
       if (!data.items.length) throw new Error('Incomplete grant list')
     }
-    if (existing?.enabled) {
-      grantSuccess.value = tx(
-        '此租户已获授权，可以继续配置渠道。',
-        'This tenant already has access. Continue with channel setup.'
-      )
+    if (existing?.enabled === false) {
+      grantSuccess.value = tx('该租户已被限制。', 'Access is already restricted.')
       return
     }
-    await saveGrant(buildGrantUpdate(tenantId, true, existing?.version ?? 0))
+    if (
+      window.confirm(
+        tx(
+          '限制后，该租户使用此插件的通知将停止发送。确认限制？',
+          'Block this tenant? Notifications using this plugin will stop.'
+        )
+      )
+    )
+      await saveGrant(buildGrantUpdate(tenantId, false, existing?.version ?? 0))
   } catch (error) {
     if (generation === grantGeneration.value) grantError.value = grantErrorMessage(error, 'load')
   } finally {
     if (lookupVersion === grantLookupVersion) grantLookupLoading.value = false
   }
-}
-
-function configureTenant(tenantId: string) {
-  if (pendingGrant.value || grantSaving.value) return
-  grantDrawer.value = false
-  emit('configureTenant', tenantId)
 }
 
 function changeGrantPage(page: number) {
@@ -788,7 +787,7 @@ const grantColumns: DataTableColumns<NotificationV2.PluginGrantView> = [
     title: tx('使用权限', 'Access'),
     key: 'enabled',
     width: 90,
-    render: row => (row.enabled ? tx('已开通', 'Granted') : tx('已撤销', 'Revoked'))
+    render: row => (row.enabled ? tx('可使用', 'Allowed') : tx('已限制', 'Restricted'))
   },
   {
     title: tx('更新时间', 'Updated'),
@@ -802,28 +801,28 @@ const grantColumns: DataTableColumns<NotificationV2.PluginGrantView> = [
     width: 200,
     render: row => (
       <NSpace>
-        {row.enabled && (
-          <NButton
-            size="small"
-            disabled={Boolean(pendingGrant.value) || grantSaving.value}
-            onClick={() => configureTenant(row.tenantId)}
-          >
-            {tx('配置渠道', 'Configure channels')}
-          </NButton>
-        )}
         <NButton
           size="small"
           disabled={Boolean(pendingGrant.value) || grantSaving.value || !capabilities.value.canManagePlugins}
           onClick={() => {
             try {
-              void saveGrant(buildGrantUpdate(row.tenantId, !row.enabled, row.version))
+              if (
+                !row.enabled ||
+                window.confirm(
+                  tx(
+                    '限制后，该租户使用此插件的通知将停止发送。确认限制？',
+                    'Block this tenant? Notifications using this plugin will stop.'
+                  )
+                )
+              )
+                void saveGrant(buildGrantUpdate(row.tenantId, !row.enabled, row.version))
             } catch (error) {
               grantError.value =
                 error instanceof Error ? error.message : tx('授权请求无效。', 'The grant request is invalid.')
             }
           }}
         >
-          {row.enabled ? tx('撤销授权', 'Revoke') : tx('重新授权', 'Re-enable')}
+          {row.enabled ? tx('限制使用', 'Restrict') : tx('恢复使用', 'Restore')}
         </NButton>
       </NSpace>
     )
@@ -963,7 +962,10 @@ async function register() {
   try {
     await notificationV2.registerPlugin(pendingBody, registrationKey.value)
     clearDraft()
-    pageSuccessText.value = tx('插件已添加，请为租户授权。', 'Plugin added. Grant tenant access to use it.')
+    pageSuccessText.value = tx(
+      '插件已添加，租户管理员可在通知中心添加渠道。',
+      'Plugin added. Tenant administrators can add channels in Notification Center.'
+    )
     await load()
   } catch (error) {
     if (error instanceof NotificationClientError && error.outcomeUncertain) {
@@ -1163,7 +1165,12 @@ onMounted(load)
   <NAlert v-if="catalogError" type="warning">{{ catalogError }}</NAlert>
   <DefineGrant>
     <p class="mb-20px text-secondary">
-      {{ tx('为租户开通插件后，继续配置通知渠道。', 'Grant plugin access, then configure the tenant’s channels.') }}
+      {{
+        tx(
+          '启用后，租户管理员可自行添加渠道。下方仅列出已有使用记录或限制的租户。',
+          'Tenant admins can add channels by default. Only existing access records and restrictions are listed.'
+        )
+      }}
     </p>
     <NAlert v-if="tenantsFailed" type="error" class="mb-12px">
       {{ tx('租户列表加载失败。', 'Could not load tenants.') }}
@@ -1197,9 +1204,9 @@ onMounted(load)
           !capabilities.canManagePlugins
         "
         :loading="grantSaving || grantLookupLoading"
-        @click="authorizeTenant"
+        @click="restrictTenant"
       >
-        {{ tx('授权使用', 'Grant access') }}
+        {{ tx('限制使用', 'Restrict access') }}
       </NButton>
     </div>
     <NDataTable
@@ -1340,11 +1347,15 @@ onMounted(load)
         v-if="hasProvider"
         name="provider"
         display-directive="show:lazy"
-        :tab="tx('服务配置', 'Service settings')"
+        :tab="
+          selected.pluginId === 'thingspanel.unipush'
+            ? tx('服务配置', 'Service settings')
+            : tx('网络访问策略', 'Network access')
+        "
       >
         <ProviderSettings :key="selected.pluginId" inline :plugin="selected.pluginId" @saved="load" />
       </NTabPane>
-      <NTabPane name="grants" :tab="tx('租户授权与通知渠道', 'Tenant access and channels')">
+      <NTabPane name="grants" :tab="tx('租户访问限制', 'Tenant access restrictions')">
         <GrantContent />
       </NTabPane>
     </NTabs>

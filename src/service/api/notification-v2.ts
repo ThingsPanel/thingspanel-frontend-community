@@ -867,6 +867,13 @@ export const notificationV2 = {
       [200]
     )
   },
+  archiveInstance(id: string, expectedVersion: number) {
+    return send<{ archived: boolean }>(
+      { method: 'DELETE', url: instanceCollectionPath() + '/' + encodeURIComponent(id), params: { expectedVersion } },
+      [200],
+      true
+    )
+  },
   testInstance(id: string, body: NotificationV2.TestSendRequest, idempotencyKey: string) {
     return send<NotificationV2.AcceptedData>(
       {

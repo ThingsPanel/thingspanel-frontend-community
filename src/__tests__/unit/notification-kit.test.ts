@@ -17,15 +17,16 @@ it.each([dingTalk, weCom])('uses the fixed group only for a matching group robot
   expect(fixedGroup(plugin)).toBeUndefined()
 })
 
-it('restricts webhook settings to at most 32 comma-separated HTTPS origins', () => {
+it('validates HTTPS origins without the old global count limit', () => {
   expect(webhookOrigins('https://a.test, https://b.test:8443')).toBe('https://a.test,https://b.test:8443')
+  const many = Array.from({ length: 33 }, (_, i) => `https://host${i}.example.com`).join(',')
+  expect(webhookOrigins(many)).toBe(many)
   for (const item of [
     'http://a.test',
     'https://a.test/path',
     'https://a.test?k=v',
     'https://user@a.test',
-    'https://a.test#x',
-    Array(33).fill('https://a.test').join(',')
+    'https://a.test#x'
   ])
     expect(webhookOrigins(item)).toBeUndefined()
 })
