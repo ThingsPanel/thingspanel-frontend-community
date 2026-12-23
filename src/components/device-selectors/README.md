@@ -194,7 +194,7 @@ interface DeviceDispatchValue {
 
 1. **设备选项格式**: 设备选项必须包含 `id` 和 `name` 字段
 2. **指标数据格式**: 指标数据必须包含 `key`、`label`、`data_type` 等字段
-3. **API依赖**: 组件依赖 `deviceListForPanel` 和 `deviceMetricsList` API
+3. **API依赖**: 组件依赖 `loadPickerDevices` 和 `deviceMetricsList` API
 4. **国际化**: 组件使用 `$t` 进行国际化，确保相关翻译文件存在
 5. **自动加载**: 如果没有提供 `deviceOptions`，组件会自动加载设备列表
 6. **数据结构**: API返回的指标数据结构为 `[{ data_source_type, options: [{ key, label, data_type }] }]`

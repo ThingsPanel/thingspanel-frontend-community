@@ -436,6 +436,7 @@ onMounted(() => {
         @update:value="updateCategory"
       />
       <NSelect :value="searchParams.sort_by" :options="sortOptions" @update:value="updateSort" />
+      <slot name="records" />
     </template>
   </ResourceHubNav>
   <div :class="props.embedded ? 'h-full' : 'h-full p-4'">

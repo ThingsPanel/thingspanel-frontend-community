@@ -4,7 +4,8 @@ import type { SelectOption } from 'naive-ui'
 import { usePanelStore } from '@/store/modules/panel'
 import ConfigCtx from '@/components/panel/ui/config-ctx.vue'
 import type { ICardData, ICardDefine } from '@/components/panel/card'
-import { deviceListForPanel, deviceMetricsList } from '@/service/api'
+import { loadPickerDevices, pickerFailure } from '@/service/api/device-picker'
+import { deviceMetricsList } from '@/service/api'
 import { $t } from '@/locales'
 
 const copy = (obj: object) => JSON.parse(JSON.stringify(obj))
@@ -135,8 +136,7 @@ watch(
 const deviceOption = ref<SelectOption[]>([])
 const deviceCount = ref()
 const getDeviceList = async () => {
-  const res = await deviceListForPanel({})
-  deviceOption.value = res.data || []
+  deviceOption.value = await loadPickerDevices().catch(pickerFailure)
 }
 
 defineExpose({

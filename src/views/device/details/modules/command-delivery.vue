@@ -193,7 +193,6 @@ const columns = [
       :submit-api="hasModel ? submitNativeCommand : commandDataPub"
       :expect="hasModel"
       :expect-api="submitNativeExpected"
-      :native-only="true"
       :manual-command="!hasModel"
       live-only
     />

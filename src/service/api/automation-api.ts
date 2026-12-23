@@ -6,7 +6,6 @@ export {
   configMetricsConditionMenu,
   deviceConfigAll,
   deviceConfigMetricsMenu,
-  deviceListAll,
   deviceMetricsConditionMenu,
   deviceMetricsMenu
 } from './automation'

@@ -1,17 +1,16 @@
 <script setup lang="ts">
+import { loadPickerDevices, loadPickerGroupOptions, pickerFailure } from '@/service/api/device-picker'
 import { actionKey, useRuleNotifications } from '@/views/notification-live/rule-notification'
 import NotificationActionFields from '@/views/automation/modules/notification-action-fields.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { NButton, NCard, NFlex, useDialog, useMessage } from 'naive-ui'
 import type { FormInst } from 'naive-ui'
-import { deviceGroupTree } from '@/service/api'
 import { useAlarmOptions } from '@/views/automation/modules/use-alarm-options'
 import PopUp from '@/views/alarm/warning-message/components/pop-up.vue'
 import {
   deviceConfigAll,
   deviceConfigMetricsMenu,
-  deviceListAll,
   deviceMetricsMenu,
   sceneAdd,
   sceneEdit,
@@ -166,13 +165,7 @@ const deviceGroupOptions = ref([] as any)
 // 获取设备分组
 const getGroup = async () => {
   deviceGroupOptions.value = []
-  const res = await deviceGroupTree({})
-  // 新装环境没有分组时接口返回 data:null，这里不兜住会整页抛异常，
-  // 「添加执行动作」就再也点不开了。
-  // eslint-disable-next-line array-callback-return
-  ;(res.data || []).map((item: any) => {
-    deviceGroupOptions.value.push(item.group)
-  })
+  deviceGroupOptions.value = await loadPickerGroupOptions().catch(pickerFailure)
 }
 
 // 设备列表
@@ -187,8 +180,8 @@ const queryDevice = ref({
 const getDevice = async (groupId: any, name: any) => {
   queryDevice.value.group_id = groupId || null
   queryDevice.value.device_name = name || null
-  const res = await deviceListAll(queryDevice.value)
-  deviceOptions.value = res.data || []
+  const devices = await loadPickerDevices(groupId, name).catch(pickerFailure)
+  deviceOptions.value = devices
 }
 
 const queryDeviceName = ref([] as any)

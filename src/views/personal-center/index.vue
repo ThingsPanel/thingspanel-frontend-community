@@ -12,10 +12,12 @@ import { computed, onMounted, ref, toRefs, watch } from 'vue'
 import { NButton } from 'naive-ui'
 import type { FormItemRule, FormRules } from 'naive-ui'
 import { $t } from '@/locales'
+import { useAuthStore } from '@/store/modules/auth'
 import { localStg } from '@/utils/storage'
 import { getConfirmPwdRule } from '@/utils/form/rule'
 import { useNaiveForm } from '@/hooks/common/form'
-import { changeInformation, fetchUserInfo, passwordModification } from '@/service/api/personal-center'
+import { fetchGetUserInfo } from '@/service/api/auth'
+import { changeInformation, passwordModification } from '@/service/api/personal-center'
 import {
   encryptDataByRsa,
   generateRandomHexString,
@@ -30,6 +32,7 @@ import ProvinceCityDistrictSelector from '@/components/common/ProvinceCityDistri
 const isHttpProxy = import.meta.env.VITE_HTTP_PROXY === 'Y'
 const uploadUrl = isHttpProxy ? createProxyPattern() : getDemoServerUrl()
 const url = ref(uploadUrl)
+const authStore = useAuthStore()
 const { formRef, validate } = useNaiveForm()
 const editType = ref(false)
 const header = ref(false)
@@ -157,7 +160,10 @@ const parsePhoneNumber = (phoneNumber: string) => {
   }
 }
 
-const fullPhoneNumber = computed(() => `${userInfoData.value.country_code}${userInfoData.value.phone_only}`)
+const fullPhoneNumber = computed(() => {
+  const phone = userInfoData.value.phone_only.trim()
+  return phone ? `${userInfoData.value.country_code} ${phone}`.trim() : ''
+})
 const displayPhoneNumber = computed(() => {
   const code = userInfoData.value.country_code?.trim()
   const phone = userInfoData.value.phone_only?.trim()
@@ -175,11 +181,22 @@ watch(
   { immediate: true }
 )
 
+function profileInfo(value: unknown): string {
+  if (!value) return '{}'
+  return typeof value === 'string' ? value : JSON.stringify(value)
+}
+
 const getSubmitUserInfoData = () => {
-  const { country_code, phone_only, ...rest } = userInfoData.value
+  const { name, additional_info, organization, timezone, default_language, avatar_url, address } = userInfoData.value
   return {
-    ...rest,
-    phone_number: fullPhoneNumber.value
+    name,
+    phone_number: fullPhoneNumber.value,
+    additional_info,
+    organization,
+    timezone,
+    default_language,
+    avatar_url,
+    address
   }
 }
 /** 初始from数据 */
@@ -309,6 +326,8 @@ const submitPass = async () => {
   const res = await passwordModification(param)
   if (!res.error) {
     window.$message?.success($t('custom.grouping_details.operationSuccess'))
+    await resetPass()
+    await authStore.resetStore()
   }
 }
 
@@ -331,18 +350,22 @@ async function handleFinish({ event }: { event?: ProgressEvent }) {
     // header.value = true
 
     // 重新获取最新的用户信息，确保本地数据与服务器数据保持同步
-    const { data } = await fetchUserInfo()
+    const { data } = await fetchGetUserInfo()
+    if (!data) return
     const basePhone = data.phone_num || data.phone_number || ''
     const { country_code, phone_only } = parsePhoneNumber(basePhone)
     userInfoData.value = {
       ...data,
+      name: data.name ?? '',
+      email: data.email ?? '',
+      avatar_url: data.avatar_url ?? '',
       // 处理电话号码字段的兼容性映射
       phone_number: basePhone,
       country_code,
       phone_only,
       authority: data.authority || '',
       // 处理附加信息字段的兼容性映射
-      additional_info: data.additional_info || data.additionalInfo || '{}',
+      additional_info: profileInfo(data.additional_info || data.additionalInfo),
       // 确保新增字段有默认值
       organization: data.organization || '',
       timezone: data.timezone || '',
@@ -363,18 +386,22 @@ function handleUploadFinish(payload: { event?: ProgressEvent }) {
   void handleFinish(payload)
 }
 onMounted(async () => {
-  const { data } = await fetchUserInfo()
+  const { data } = await fetchGetUserInfo()
+  if (!data) return
   const basePhone = data.phone_num || data.phone_number || ''
   const { country_code, phone_only } = parsePhoneNumber(basePhone)
   userInfoData.value = {
     ...data,
+    name: data.name ?? '',
+    email: data.email ?? '',
+    avatar_url: data.avatar_url ?? '',
     // 将 phone_num 映射为 phone_number
     phone_number: basePhone,
     country_code,
     phone_only,
     authority: data.authority || '',
     // 兼容 additional_info 和 additionalInfo 字段
-    additional_info: data.additional_info || data.additionalInfo || '{}',
+    additional_info: profileInfo(data.additional_info || data.additionalInfo),
     // 确保新字段有默认值
     organization: data.organization || '',
     timezone: data.timezone || '',
@@ -562,7 +589,7 @@ onMounted(async () => {
                 </NFormItem>
 
                 <NFormItem path="email" :label="$t('generate.email-address')">
-                  <NInput v-model:value="userInfoData.email" placeholder="请输入邮箱地址" />
+                  <NInput :value="userInfoData.email" readonly />
                 </NFormItem>
 
                 <NFormItem path="organization" :label="$t('page.manage.user.organization')">

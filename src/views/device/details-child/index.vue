@@ -20,7 +20,7 @@ import { useRouterPush } from '@/hooks/common/router'
 import { message } from '@/utils/common/discrete'
 
 const { query } = useRoute()
-const { d_id } = query
+const d_id = typeof query.d_id === 'string' ? query.d_id.trim() : ''
 const { loading, startLoading, endLoading } = useLoading()
 const deviceDataStore = useDeviceDataStore()
 let components = [
@@ -140,13 +140,15 @@ const clickConfig = () => {
   })
 }
 onMounted(() => {
+  if (!d_id) return
   getDeviceDetail()
   deviceDataStore.fetchData(d_id as string)
 })
 </script>
 
 <template>
-  <div>
+  <n-alert v-if="!d_id" type="error">缺少设备 ID。</n-alert>
+  <div v-else>
     <n-card>
       <div>
         <div style="display: flex; margin-top: -5px">

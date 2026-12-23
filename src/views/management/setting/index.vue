@@ -7,6 +7,7 @@ import { useAuthStore } from '@/store/modules/auth'
 import { ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import SystemHealth from './components/system-health.vue'
 const auth = useAuthStore()
 const { locale } = useI18n()
 const route = useRoute()
@@ -40,6 +41,13 @@ const activeTab = ref(
             :tab="locale.toLowerCase().startsWith('zh') ? '验证码邮箱' : 'Verification email'"
           >
             <VerificationMailbox />
+          </NTabPane>
+          <NTabPane
+            v-if="auth.userInfo.authority === 'SYS_ADMIN'"
+            name="health"
+            :tab="locale.toLowerCase().startsWith('zh') ? '系统健康' : 'System health'"
+          >
+            <SystemHealth />
           </NTabPane>
         </NTabs>
       </div>

@@ -3,7 +3,10 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ThingsVisWidget from '@/components/thingsvis/ThingsVisWidget.vue'
 import { $t } from '@/locales'
-import { deviceDetail, telemetryDataCurrent, getAttributeDataSet } from '@/service/api/device'
+import { deviceNative } from '@/service/api/device-native'
+import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
+import { fetchLatestReadings } from '@/service/api/latest-readings'
+import { toDeviceDetailView } from '@/views/device/detail-view'
 import { formatDateTime } from '@/utils/common/datetime'
 import type { PlatformField } from '@/utils/thingsvis/types'
 import TelemetryDataCards from './telemetryDataCards.vue'
@@ -70,14 +73,11 @@ const fetchDeviceData = async () => {
   try {
     const hasAttributes = platformFields.value.some(f => f.dataType === 'attribute')
 
-    const [telemetryRes, attributeRes] = await Promise.all([
-      telemetryDataCurrent(deviceId),
-      hasAttributes ? getAttributeDataSet({ device_id: deviceId }) : Promise.resolve({ data: [] })
+    const [telemetryList, attributeList] = await Promise.all([
+      fetchLatestReadings(deviceId, 'telemetry'),
+      hasAttributes ? fetchLatestReadings(deviceId, 'attribute') : Promise.resolve([])
     ])
     if (requestId !== appDataFetchRequestId || deviceId !== d_id.value) return
-
-    const telemetryList = telemetryRes?.data || []
-    const attributeList = attributeRes?.data || []
 
     const kvMap: Record<string, any> = {}
     const processItem = (item: any) => {
@@ -123,23 +123,41 @@ const getDeviceDetail = async () => {
   nativeBindingError.value = ''
   initialConfig.value = null
   currentData.value = {}
-  const { data, error } = await deviceDetail(deviceId)
-  if (requestId !== deviceDetailRequestId || deviceId !== d_id.value) return
-  if (error) return
-
-  deviceData.value = data
-  device_number.value = data.device_number
-  icon_type.value = data.is_online !== 0 ? 'rgb(2,153,52)' : '#ccc'
-  currentData.value = {
-    ...currentData.value,
-    is_online: data.is_online,
-    online_text: data.is_online === 1 ? '在线' : '离线',
-    online_status_updated_at: typeof data.ts === 'number' ? data.ts : Date.now()
+  deviceData.value = {}
+  device_number.value = ''
+  icon_type.value = '#ccc'
+  if (!deviceId) {
+    nativeBindingError.value = '缺少设备 ID。'
+    return
   }
-  showDefaultCards.value = false
-  showAppChart.value = false
-  nativeBindingError.value = ''
-  initialConfig.value = null
+
+  try {
+    const { device } = await deviceNative.get(deviceId)
+    if (requestId !== deviceDetailRequestId || deviceId !== d_id.value) return
+    deviceData.value = toDeviceDetailView(device, '', '')
+    device_number.value = device.deviceNumber
+  } catch (error) {
+    if (requestId === deviceDetailRequestId) {
+      nativeBindingError.value = error instanceof Error ? error.message : '设备详情读取失败'
+    }
+    return
+  }
+  const data = deviceData.value
+  try {
+    const state = await deviceRuntimeNative.readRuntimeState(deviceId)
+    if (requestId !== deviceDetailRequestId || deviceId !== d_id.value) return
+    data.is_online = state.connectivity === 'online' ? 1 : state.connectivity === 'offline' ? 0 : null
+    data.ts = state.observedAt ? Date.parse(state.observedAt) : null
+    icon_type.value = data.is_online === 1 ? 'rgb(2,153,52)' : '#ccc'
+    currentData.value = {
+      is_online: data.is_online,
+      online_text: data.is_online == null ? '--' : data.is_online === 1 ? '在线' : '离线',
+      online_status_updated_at: data.ts
+    }
+  } catch (error) {
+    if (requestId !== deviceDetailRequestId || deviceId !== d_id.value) return
+    console.warn('设备状态读取失败', error)
+  }
 
   let resolved: Awaited<ReturnType<typeof resolveDeviceNativeModel>>
   try {
@@ -241,7 +259,13 @@ onBeforeUnmount(() => {
           :stroke="icon_type"
         />
         <span class="text-sm text-blue-500 font-medium">
-          {{ deviceData?.is_online === 1 ? $t('custom.device_details.online') : $t('custom.device_details.offline') }}
+          {{
+            deviceData?.is_online == null
+              ? '--'
+              : deviceData.is_online === 1
+                ? $t('custom.device_details.online')
+                : $t('custom.device_details.offline')
+          }}
         </span>
         <template v-if="deviceData?.alarmStatus === true">
           <SvgIcon
