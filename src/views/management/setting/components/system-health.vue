@@ -33,6 +33,23 @@ const titles: Record<string, string> = {
   worker: '消息消费',
   monitor: '健康采样'
 }
+const descriptions: Record<string, string> = {
+  database: '保存设备和业务数据。连接检查在 2 秒内收到响应即为正常。',
+  redis: '缓存常用数据，加快读取。能在 2 秒内响应检查即为正常。',
+  schema: '核对数据库的表结构版本。与当前平台要求的版本一致即为正常。',
+  mqtt: '平台通过 MQTT 接收设备消息。连接在线且未发现订阅失败即为正常。',
+  encore: '负责运行自动化规则。服务和数据库都可用才算正常。',
+  worker: '后台取出并处理设备消息。近 30 秒内检查过队列就正常，即使没有新消息。',
+  ingress: '设备上报后在这里排队等处理。短暂排队正常，等待满 30 秒或积压达 1000 条会提醒。',
+  effects: '把设备消息送给自动化服务。及时送达就算正常，是否触发规则取决于条件。',
+  disk: '存放平台数据和日志的磁盘。使用率低于 85% 正常，达到 95% 报异常。',
+  canary: '用专用设备发送测试数据。能在规定时间内查到本次上报值即为正常。',
+  monitor: '后台每 30 秒检查一次系统。超过 60 秒未取得新结果时，状态显示为未知。'
+}
+const historyDescriptions: Record<string, string> = {
+  ingress: '这些设备消息曾处理失败，请核对上报内容和解析脚本。',
+  effects: '这些消息曾投递失败或结果不明，请先核对自动化执行记录。'
+}
 const statusText: Record<HealthStatus, string> = { ok: '正常', warning: '需关注', critical: '异常', unknown: '未知' }
 const tone = { ok: 'success', warning: 'warning', critical: 'error', unknown: 'info' } as const
 const checkedAtText = (value: string) =>
@@ -76,9 +93,9 @@ function valueText(check: HealthCheck) {
       <div>
         <h2 class="text-lg font-semibold">系统健康</h2>
         <p class="text-sm text-gray-500">
-          每 30 秒自动刷新。
+          每 30 秒刷新一次，帮助你判断设备消息能否接收、处理并送达自动化服务。
           <span v-if="snapshot && !snapshot.checks.some(check => ['canary', 'monitor'].includes(check.key))">
-            未启用专用设备探测，尚未验证设备上报至入库的完整过程。
+            未启用专用设备探测，尚未验证数据能否实际入库。
           </span>
         </p>
       </div>
@@ -90,7 +107,10 @@ function valueText(check: HealthCheck) {
       <NAlert :type="tone[snapshot.status]" class="mb-4">
         总体状态：{{ statusText[snapshot.status] }} · 检查时间：{{ checkedAtText(snapshot.checked_at) }}
       </NAlert>
-      <h3 class="mb-2 font-semibold">当前检查</h3>
+      <h3 class="font-semibold">当前检查</h3>
+      <p class="mb-3 text-sm text-gray-500">
+        接入和投递分别统计近 15 分钟的失败或结果不明记录。1～2 条需关注，达到 3 条或消息等待满 2 分钟为异常。
+      </p>
       <NGrid cols="1 m:2" responsive="screen" :x-gap="12" :y-gap="12">
         <NGi v-for="check in snapshot.checks" :key="check.key">
           <NCard size="small">
@@ -98,8 +118,11 @@ function valueText(check: HealthCheck) {
               <strong>{{ titles[check.key] ?? check.key }}</strong>
               <NTag :type="tone[check.status]">{{ statusText[check.status] }}</NTag>
             </div>
-            <p>{{ check.reason || '未提供原因' }}</p>
-            <p v-if="valueText(check)" class="mt-1 text-sm text-gray-500">{{ valueText(check) }}</p>
+            <p v-if="descriptions[check.key]" class="mb-2 text-sm text-gray-500">{{ descriptions[check.key] }}</p>
+            <p>
+              {{ check.reason || '未提供原因' }}
+              <span v-if="valueText(check)">· {{ valueText(check) }}</span>
+            </p>
           </NCard>
         </NGi>
       </NGrid>
@@ -115,7 +138,7 @@ function valueText(check: HealthCheck) {
                 <strong>{{ titles[check.key] ?? check.key }}</strong>
                 <NTag type="warning">需关注 · {{ valueText(check) }}</NTag>
               </div>
-              <p>{{ check.reason || '未提供原因' }}</p>
+              <p>{{ historyDescriptions[check.key] || check.reason || '未提供原因' }}</p>
             </NCard>
           </NGi>
         </NGrid>
