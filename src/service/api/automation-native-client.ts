@@ -2,7 +2,7 @@ import { localStg } from '@/utils/storage'
 import { createAutomationNativeClient } from './automation-native-transport'
 import { automationApiBase } from './automation-base-url'
 
-/** Same-origin automation owner client. Requests are raw JSON and single-attempt. */
+/** Same-origin raw JSON client. Writes are always single-attempt. */
 export const automationNative = createAutomationNativeClient({
   fetch: (input, init) =>
     globalThis.fetch(`${automationApiBase(import.meta.env.VITE_AUTOMATION_API_BASE_URL)}${input}`, init),

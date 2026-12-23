@@ -14,6 +14,7 @@ interface HealthSnapshot {
   status: HealthStatus
   checked_at: string
   checks: HealthCheck[]
+  history?: HealthCheck[]
 }
 
 const loading = ref(false)
@@ -89,6 +90,7 @@ function valueText(check: HealthCheck) {
       <NAlert :type="tone[snapshot.status]" class="mb-4">
         总体状态：{{ statusText[snapshot.status] }} · 检查时间：{{ checkedAtText(snapshot.checked_at) }}
       </NAlert>
+      <h3 class="mb-2 font-semibold">当前检查</h3>
       <NGrid cols="1 m:2" responsive="screen" :x-gap="12" :y-gap="12">
         <NGi v-for="check in snapshot.checks" :key="check.key">
           <NCard size="small">
@@ -101,6 +103,23 @@ function valueText(check: HealthCheck) {
           </NCard>
         </NGi>
       </NGrid>
+      <section v-if="snapshot.history?.length" class="mt-5" aria-label="历史失败">
+        <div class="mb-2">
+          <h3 class="font-semibold">历史失败</h3>
+          <p class="text-sm text-gray-500">以下记录已超过 15 分钟，不计入总体状态。请核对处理结果，避免重复投递。</p>
+        </div>
+        <NGrid cols="1 m:2" responsive="screen" :x-gap="12" :y-gap="12">
+          <NGi v-for="check in snapshot.history" :key="check.key">
+            <NCard size="small">
+              <div class="mb-2 flex justify-between">
+                <strong>{{ titles[check.key] ?? check.key }}</strong>
+                <NTag type="warning">需关注 · {{ valueText(check) }}</NTag>
+              </div>
+              <p>{{ check.reason || '未提供原因' }}</p>
+            </NCard>
+          </NGi>
+        </NGrid>
+      </section>
     </template>
   </div>
 </template>

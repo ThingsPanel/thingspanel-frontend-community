@@ -52,8 +52,8 @@ async function save() {
         : address.value.trim()
   if (!target) {
     error.value = tx(
-      '请填写HTTPS 来源，不能包含路径、凭据、查询参数或片段。',
-      'Enter HTTPS origins without paths, credentials, queries or fragments.'
+      '请填写 HTTP 或 HTTPS 来源，不能包含路径、凭据、查询参数或片段。',
+      'Enter HTTP or HTTPS origins without paths, credentials, queries or fragments.'
     )
     return
   }
@@ -113,7 +113,10 @@ onMounted(read)
                 )
               : smtp
                 ? tx('允许连接公网 SMTP 服务器的 465 和 587 端口。', 'Allow public SMTP servers on ports 465 and 587.')
-                : tx('允许向公网 HTTPS 地址的 443 端口发送通知。', 'Allow public HTTPS addresses on port 443.')
+                : tx(
+                    '允许公网 HTTPS（443）和 HTTP（80）。建议使用 HTTPS。',
+                    'Allow public HTTPS (443) and HTTP (80). Prefer HTTPS.'
+                  )
           }}
         </p>
       </template>
@@ -121,7 +124,7 @@ onMounted(read)
         v-if="restricted || (!webhook && !smtp)"
         :label="
           webhook
-            ? tx('允许的 HTTPS 来源（用英文逗号分隔）', 'Allowed HTTPS origins (comma-separated)')
+            ? tx('允许的 HTTP 或 HTTPS 来源（用英文逗号分隔）', 'Allowed HTTP or HTTPS origins (comma-separated)')
             : smtp
               ? tx('允许的 SMTP 服务器和端口', 'Allowed SMTP hosts and ports')
               : tx('UniPush 云函数地址', 'UniPush function URL')

@@ -32,6 +32,41 @@ function makeClient(fetcher: AutomationNativeOptions['fetch']) {
   return { client, seen }
 }
 
+test('session verifier outages retry rule reads once without replaying writes or rejected sessions', async () => {
+  const outage = () =>
+    new Response(JSON.stringify({ code: 'unavailable', message: 'session verification unavailable' }), { status: 503 })
+  const replies = [outage(), new Response(JSON.stringify({ device_id: 'd', rules: [] }))]
+  const recovered = makeClient(async () => replies.shift()!)
+  assert.equal((await recovered.client.deviceAutomation('d')).device_id, 'd')
+  assert.equal(recovered.seen.length, 2)
+  const persistent = makeClient(async () => outage())
+  await assert.rejects(persistent.client.rules({ kind: 'alarm_policy' }), { status: 503 })
+  assert.equal(persistent.seen.length, 2)
+  await assert.rejects(persistent.client.detach('binding', 'request-123'), { status: 503 })
+  assert.equal(persistent.seen.length, 3)
+  const rejected = makeClient(async () => new Response(null, { status: 401 }))
+  await assert.rejects(rejected.client.deviceAutomation('d'), { status: 401 })
+  assert.equal(rejected.seen.length, 1)
+})
+
+test('a changed session cancels the pending device rule retry', async () => {
+  let token = 'first'
+  let calls = 0
+  const client = createAutomationNativeClient({
+    getToken: () => token,
+    getLanguage: () => 'zh-CN',
+    fetch: async () => {
+      calls++
+      token = 'second'
+      return new Response(JSON.stringify({ code: 'unavailable', message: 'session verification unavailable' }), {
+        status: 503
+      })
+    }
+  })
+  await assert.rejects(client.deviceAutomation('d'), { status: 503 })
+  assert.equal(calls, 1)
+})
+
 test('reads use raw JSON, encoded resource IDs, exact query names, and Community auth context', async () => {
   const responses = [
     new Response(JSON.stringify({ device_id: 'device/1', rules: [], issues: [] })),

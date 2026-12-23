@@ -794,8 +794,9 @@ const isSimulation = computed(() => {
 const testSmsCodes = computed(() => {
   return notificationTemplateCodes(testPlugin.value, selectedInstance.value?.config)
 })
+const isWebhookTest = computed(() => testPlugin.value?.pluginId === 'thingspanel.legacywebhook')
 const fixedTestTarget = computed(() =>
-  fixedGroup(plugins.value.find(item => item.id === selectedInstance.value?.pluginRegistrationId))
+  isWebhookTest.value ? ({ kind: 'webhook', address: 'default' } as const) : fixedGroup(testPlugin.value)
 )
 function openTest(row: NotificationInstance) {
   if (!hasTenantContext.value || capabilities.value.canManageAccounts || !capabilities.value.canSendTest) return
@@ -811,7 +812,7 @@ function openTest(row: NotificationInstance) {
   testRecipient.value = fixedTestTarget.value?.address ?? ''
   testContentMode.value = testSmsCodes.value ? 'template' : 'text'
   testTitle.value = ''
-  testText.value = ''
+  testText.value = isWebhookTest.value ? JSON.stringify({ message: tx('测试通知', 'Test notification') }) : ''
   testTemplateId.value = testSmsCodes.value?.length === 1 ? testSmsCodes.value[0] : ''
   testLocale.value = ''
   testParamsText.value = '{}'
@@ -830,6 +831,17 @@ function makeTestBody(): NotificationV2.TestSendRequest {
   let content: NotificationV2.Content
   if (testContentMode.value === 'text') {
     if (!testText.value.trim()) throw new Error(tx('请填写测试文本。', 'Enter the test text.'))
+    if (isWebhookTest.value) {
+      const data = (() => {
+        try {
+          return JSON.parse(testText.value)
+        } catch {
+          return null
+        }
+      })()
+      if (!data || typeof data !== 'object' || Array.isArray(data))
+        throw new Error(tx('请填写有效的 JSON 对象。', 'Enter a valid JSON object.'))
+    }
     content = { kind: 'text', title: testTitle.value || undefined, text: testText.value }
   } else {
     if (!testTemplateId.value.trim()) throw new Error(tx('请填写模板 ID。', 'Enter a template ID.'))
@@ -1284,11 +1296,26 @@ onMounted(loadInstances)
         >
           {{
             tx(
-              '将通知发送到以下 HTTPS 地址。请与接收系统约定同一签名密钥。',
-              'Send to this HTTPS endpoint using the signing secret shared with the receiver.'
+              '建议使用 HTTPS。请与接收系统约定同一签名密钥。',
+              'Prefer HTTPS and use the signing secret shared with the receiver.'
             )
           }}
         </p>
+        <NAlert
+          v-if="
+            selectedPlugin.pluginId === 'thingspanel.legacywebhook' &&
+            secretDraft.payload_url?.trim().toLowerCase().startsWith('http://')
+          "
+          type="warning"
+          class="mb-12px"
+        >
+          {{
+            tx(
+              'HTTP 会明文传输地址和消息，请勿发送敏感信息。',
+              'HTTP sends the URL and message in plain text. Avoid sensitive data.'
+            )
+          }}
+        </NAlert>
         <NAlert v-if="legacyIdentityConfigFrozen" type="warning" class="mb-12px">
           {{
             tx(
@@ -1547,10 +1574,11 @@ onMounted(loadInstances)
     <div v-if="selectedInstance" class="mb-12px">{{ selectedInstance.name }}</div>
     <NForm label-placement="top">
       <NFormItem :label="tx('接收目标', 'Recipient')">
-        <span v-if="fixedTestTarget">{{ tx('所选账号绑定的群', 'Account-bound group') }}</span>
+        <span v-if="isWebhookTest">{{ tx('渠道中配置的 Webhook 地址', 'Configured Webhook URL') }}</span>
+        <span v-else-if="fixedTestTarget">{{ tx('所选账号绑定的群', 'Account-bound group') }}</span>
         <NInput v-else v-model:value="testRecipient" :input-props="{ 'aria-label': tx('接收目标', 'Recipient') }" />
       </NFormItem>
-      <NFormItem v-if="!testSmsCodes" :label="tx('内容模式', 'Content mode')">
+      <NFormItem v-if="!testSmsCodes && !isWebhookTest" :label="tx('内容模式', 'Content mode')">
         <NSelect
           v-model:value="testContentMode"
           :options="(testPlugin?.manifest.contentModes || ['text']).map(mode => ({ label: mode, value: mode }))"
@@ -1558,10 +1586,13 @@ onMounted(loadInstances)
           filterable
         />
       </NFormItem>
-      <NFormItem v-if="!testSmsCodes" :label="tx('标题（可选）', 'Title (optional)')">
+      <NFormItem v-if="!testSmsCodes && !isWebhookTest" :label="tx('标题（可选）', 'Title (optional)')">
         <NInput v-model:value="testTitle" :input-props="{ 'aria-label': tx('标题（可选）', 'Title (optional)') }" />
       </NFormItem>
-      <NFormItem v-if="testContentMode === 'text'" :label="tx('测试文本', 'Test text')">
+      <NFormItem
+        v-if="testContentMode === 'text'"
+        :label="isWebhookTest ? tx('测试消息（JSON）', 'Test message (JSON)') : tx('测试文本', 'Test text')"
+      >
         <NInput v-model:value="testText" type="textarea" :input-props="{ 'aria-label': tx('测试文本', 'Test text') }" />
       </NFormItem>
       <template v-else>
@@ -1574,7 +1605,7 @@ onMounted(loadInstances)
           />
           <NInput v-else v-model:value="testTemplateId" :input-props="{ 'aria-label': tx('模板 ID', 'Template ID') }" />
         </NFormItem>
-        <NFormItem v-if="!testSmsCodes" :label="tx('语言', 'Locale')">
+        <NFormItem v-if="!testSmsCodes && !isWebhookTest" :label="tx('语言', 'Locale')">
           <NInput v-model:value="testLocale" :input-props="{ 'aria-label': tx('语言', 'Locale') }" />
         </NFormItem>
         <NFormItem :label="tx('模板参数 JSON', 'Template params JSON')">
