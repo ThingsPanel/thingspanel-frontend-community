@@ -109,6 +109,7 @@ function openRule(id?: string) {
 }
 
 function visibleError(error: unknown): string {
+  if (error instanceof AutomationNativeError && error.sessionUnavailable) return '会话校验暂时不可用，请稍后重新加载。'
   if (error instanceof AutomationNativeError) return `${error.code ? `[${error.code}] ` : ''}${error.message}`
   return error instanceof Error ? error.message : '自动化服务请求失败。'
 }
@@ -336,6 +337,9 @@ watch(
       </NDrawerContent>
     </NDrawer>
     <NAlert v-if="readError" class="mb-4" type="error" :show-icon="false">{{ readError }}</NAlert>
+    <NButton v-if="readError || optionsError" class="mb-4" size="small" :disabled="loading || writing" @click="reload">
+      重新加载规则
+    </NButton>
     <NAlert v-if="optionsError" class="mb-4" type="warning" :show-icon="false">{{ optionsError }}</NAlert>
     <NAlert
       v-for="issue in errorIssues"

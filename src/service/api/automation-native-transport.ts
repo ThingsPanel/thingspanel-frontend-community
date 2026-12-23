@@ -169,6 +169,10 @@ export class AutomationNativeError extends Error {
     return this.body?.details?.code || this.body?.code
   }
 
+  get sessionUnavailable(): boolean {
+    return this.status === 503 && this.code === 'unavailable' && this.message === 'session verification unavailable'
+  }
+
   get fieldIssues(): AutomationIssue[] {
     const issues = this.body?.details?.fields ?? this.body?.field_issues ?? this.body?.fields
     return Array.isArray(issues)
@@ -400,9 +404,20 @@ export function createAutomationNativeRequester(options: AutomationNativeOptions
 
 export function createAutomationNativeClient(options: AutomationNativeOptions): AutomationNativeClient {
   const { request } = createAutomationNativeRequester(options)
+  async function readRules<T>(path: string, validate: (value: unknown) => value is T): Promise<T> {
+    const token = options.getToken()
+    try {
+      return await request(path, validate, { method: 'GET' })
+    } catch (error) {
+      if (!token || !(error instanceof AutomationNativeError) || !error.sessionUnavailable) throw error
+      await new Promise(resolve => setTimeout(resolve, 350))
+      if (options.getToken() !== token) throw error
+      return request(path, validate, { method: 'GET' })
+    }
+  }
   return {
     deviceAutomation(id) {
-      return request(`/v1/device-automation/${encodeURIComponent(id)}`, isDeviceAutomation, { method: 'GET' })
+      return readRules(`/v1/device-automation/${encodeURIComponent(id)}`, isDeviceAutomation)
     },
     templateBindings(id) {
       return request(`/v1/device-configs/${encodeURIComponent(id)}/bindings`, isTemplateBindings, {
@@ -414,7 +429,7 @@ export function createAutomationNativeClient(options: AutomationNativeOptions): 
     },
     rules(query) {
       const suffix = queryString(query)
-      return request(`/v1/rules${suffix ? `?${suffix}` : ''}`, isRules, { method: 'GET' })
+      return readRules(`/v1/rules${suffix ? `?${suffix}` : ''}`, isRules)
     },
     alarms(subjectId, state, limit = 50, offset = 0) {
       const suffix = queryString({ subject_id: subjectId, state, limit, offset })
