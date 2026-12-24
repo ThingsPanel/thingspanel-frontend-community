@@ -1,5 +1,5 @@
 import { localStg } from '@/utils/storage'
-import { createProxyPattern } from '~/env.config'
+import { createMetadataNativeRequester } from './metadata-native-http'
 import type { DiagnosticCounter } from './device-diagnostics-native-transport'
 
 export interface CumulativeDeviceStatistics {
@@ -26,20 +26,19 @@ function cumulativeCounter(value: unknown): DiagnosticCounter {
 }
 
 export async function readCumulativeDeviceStatistics(deviceId: string): Promise<CumulativeDeviceStatistics | null> {
-  const token = localStg.get('token')
-  if (!token) return null
-  const base = import.meta.env.VITE_HTTP_PROXY === 'Y' ? createProxyPattern() : '/api/v1'
+  const request = createMetadataNativeRequester({
+    fetch: (input, init) => globalThis.fetch(input, init),
+    getToken: () => localStg.get('token') as string | undefined,
+    getLanguage: () => localStg.get('lang') as string | undefined
+  })
   try {
-    const response = await fetch(base + '/devices/' + encodeURIComponent(deviceId) + '/diagnostics', {
-      headers: { 'x-token': String(token) },
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(3000)
-    })
-    if (!response.ok) return null
-    const body = await response.json()
-    const data = body?.data
-    if (body?.code !== 200 || data?.device_id !== deviceId || !data.stats) return null
+    const { data } = await request<{ deviceId: string; stats: Record<string, unknown> }, Error>(
+      `/api/v2/devices/${encodeURIComponent(deviceId)}/cumulative-statistics`,
+      200,
+      status => new Error(`读取累计统计失败 (${status})`),
+      { method: 'GET', cache: 'no-store', signal: AbortSignal.timeout(3000) }
+    )
+    if (data?.deviceId !== deviceId || !data.stats) return null
     return {
       uplink: cumulativeCounter(data.stats.uplink),
       downlink: cumulativeCounter(data.stats.downlink),
