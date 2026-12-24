@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createI18n } from 'vue-i18n'
 import DeviceDiagnosis from '@/views/device/details/modules/device-diagnosis.vue'
 
+vi.mock('@/utils/storage', () => ({ localStg: { get: () => null } }))
+
 const deviceId = '7c1bdb51-842a-4baa-8f58-4cb27f7132fd'
 const { diagnostics, debug, cumulative } = vi.hoisted(() => ({
   diagnostics: { get: vi.fn() },
   cumulative: vi.fn(),
-  debug: { listLogs: vi.fn(), createSession: vi.fn(), stopSession: vi.fn() }
+  debug: { currentSession: vi.fn(), listLogs: vi.fn(), createSession: vi.fn(), stopSession: vi.fn() }
 }))
 
 vi.mock('@/service/api/device-diagnostics-native', async importOriginal => {
@@ -55,7 +57,13 @@ async function mountPage(locale = 'zh-CN') {
   const wrapper = mount(DeviceDiagnosis, {
     props: { id: deviceId },
     attachTo: document.body,
-    global: { plugins: [createI18n({ legacy: false, locale, messages: {} })] }
+    global: {
+      plugins: [createI18n({ legacy: false, locale, messages: {} })],
+      stubs: {
+        NButton: { template: '<button><slot /></button>' },
+        NSwitch: { template: '<button role="switch" />' }
+      }
+    }
   })
   await flushPromises()
   return wrapper
@@ -65,6 +73,7 @@ describe('device diagnosis page (native diagnostics)', () => {
   beforeEach(() => {
     diagnostics.get.mockReset()
     cumulative.mockReset().mockResolvedValue(null)
+    debug.currentSession.mockReset().mockResolvedValue(null)
     debug.listLogs.mockReset().mockResolvedValue({ items: [], page: 1, pageSize: 100, total: 0 })
   })
 
@@ -152,5 +161,56 @@ describe('device diagnosis page (native diagnostics)', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('does not read logs or infer a disabled session on 404, then recovers on refresh', async () => {
+    diagnostics.get.mockResolvedValue(diagnostic())
+    debug.currentSession.mockRejectedValueOnce({ status: 404 })
+    const wrapper = await mountPage()
+    try {
+      expect(wrapper.text()).toContain('请核对设备注册状态和访问权限')
+      expect(wrapper.text()).not.toContain('custom.device_details.debugLogEmpty')
+      expect(wrapper.find('[role=switch]').exists()).toBe(false)
+      expect(debug.listLogs).not.toHaveBeenCalled()
+      await wrapper.get('button').trigger('click')
+      await flushPromises()
+      expect(debug.currentSession).toHaveBeenCalledTimes(2)
+      expect(debug.listLogs).toHaveBeenCalledTimes(1)
+      expect(wrapper.get('[role=switch]').attributes('value')).toBe('false')
+      expect(wrapper.text()).toContain('custom.device_details.debugLogEmpty')
+      expect(wrapper.text()).not.toContain('请核对设备注册状态和访问权限')
+      expect(debug.createSession).not.toHaveBeenCalled()
+      expect(debug.stopSession).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('stops polling when an active device becomes unavailable', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    diagnostics.get.mockResolvedValue(diagnostic())
+    debug.currentSession.mockResolvedValueOnce({ id: 'active' }).mockRejectedValueOnce({ status: 404 })
+    const wrapper = await mountPage()
+    try {
+      expect(wrapper.text()).toContain('custom.device_details.debugLogWaiting')
+      await vi.advanceTimersByTimeAsync(3000)
+      await flushPromises()
+      expect(wrapper.text()).toContain('请核对设备注册状态和访问权限')
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(debug.currentSession).toHaveBeenCalledTimes(2)
+      expect(debug.listLogs).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows unknown instead of disabled when the server cannot confirm a session', async () => {
+    diagnostics.get.mockResolvedValue(diagnostic())
+    debug.currentSession.mockRejectedValue(new Error('unavailable'))
+    const wrapper = await mountPage()
+    expect(debug.currentSession).toHaveBeenCalledWith(deviceId)
+    expect(wrapper.text()).toContain('调试状态未知')
+    wrapper.unmount()
   })
 })

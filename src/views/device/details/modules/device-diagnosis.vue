@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { tableThemeOverrides } from '@/utils/table-theme'
-import { h, onMounted, onUnmounted, nextTick, ref } from 'vue'
+import { h, watch, onMounted, onUnmounted, nextTick, ref } from 'vue'
 import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
 
@@ -10,7 +10,7 @@ import { NDataTable, NEmpty, NTag } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { deviceDiagnosticsNative } from '@/service/api/device-diagnostics-native'
 import type { DiagnosticCheck, DiagnosticCounter } from '@/service/api/device-diagnostics-native'
-import { deviceDebugNative, parseStoredDebugSession } from '@/service/api/device-debug-native'
+import { deviceDebugNative } from '@/service/api/device-debug-native'
 import { newIdempotencyKey } from '@/service/api/device-write-attempt'
 import { readCumulativeDeviceStatistics } from '@/service/api/device-runtime-cumulative-statistics'
 import type { CumulativeDeviceStatistics } from '@/service/api/device-runtime-cumulative-statistics'
@@ -151,8 +151,7 @@ const fetchDiagnostics = async () => {
 // 刷新数据
 const refresh = () => {
   fetchDiagnostics()
-  getLogStatus()
-  void fetchLogs()
+  void getLogStatus()
 }
 
 // 日志相关
@@ -164,38 +163,65 @@ const debugModeChanging = ref(false)
 let logTimer: NodeJS.Timeout | null = null
 const logContainerRef = ref<HTMLElement | null>(null)
 
-// 调试会话：契约没有“读取当前会话”，开关状态只记住本浏览器开启的会话。
-const sessionStorageKey = () => `device-debug-session:${props.id}`
+const statusKnown = ref(false)
+const debugUnavailable = ref(false)
+let logRequest = 0
+let statusRequest = 0
+let disposed = false
 let activeSession: { id: string; expiresAt: string } | null = null
 let pendingKey: { action: 'start' | 'stop'; key: string } | null = null
 
-function readStoredSession() {
+const getLogStatus = async () => {
+  if (disposed || debugModeChanging.value) return
+  const id = props.id
+  const request = ++statusRequest
   try {
-    return parseStoredDebugSession(window.localStorage.getItem(sessionStorageKey()), Date.now())
-  } catch {
-    return null
+    const session = await deviceDebugNative.currentSession(id)
+    if (id !== props.id || request !== statusRequest) return
+    debugUnavailable.value = false
+    activeSession = session
+    statusKnown.value = true
+    logEnabled.value = session !== null
+    if (session) startLogPolling()
+    else stopLogPolling()
+    void fetchLogs()
+  } catch (error) {
+    if (id !== props.id || request !== statusRequest) return
+    statusKnown.value = false
+    debugUnavailable.value = (error as { status?: number } | null)?.status === 404
+    if (debugUnavailable.value) {
+      stopLogPolling()
+      clearDebugLogs()
+      activeSession = null
+    }
   }
 }
 
-function writeStoredSession(value: { id: string; expiresAt: string } | null) {
-  try {
-    if (value) window.localStorage.setItem(sessionStorageKey(), JSON.stringify(value))
-    else window.localStorage.removeItem(sessionStorageKey())
-  } catch {
-    /* storage is only a per-browser convenience */
-  }
+function clearDebugLogs() {
+  logRequest++
+  debugLogLoading.value = false
+  debugLogError.value = false
+  debugLogs.value = []
 }
 
-const getLogStatus = () => {
-  activeSession = readStoredSession()
-  logEnabled.value = activeSession !== null
-  if (logEnabled.value) startLogPolling()
-  else stopLogPolling()
-}
+watch(
+  () => props.id,
+  () => {
+    stopLogPolling()
+    statusKnown.value = false
+    activeSession = null
+    pendingKey = null
+    debugUnavailable.value = false
+    clearDebugLogs()
+    void getLogStatus()
+  }
+)
 
 // 切换调试会话
 const handleLogSwitch = async (value: boolean) => {
-  if (debugModeChanging.value) return
+  if (debugModeChanging.value || !statusKnown.value) return
+  const target = props.id
+  statusRequest++
   debugModeChanging.value = true
   const action = value ? 'start' : 'stop'
   // 结果未知（没有 HTTP 状态）后再次点击，沿用同一个幂等键重试，避免重复开启。
@@ -204,8 +230,8 @@ const handleLogSwitch = async (value: boolean) => {
   try {
     if (value) {
       const session = await deviceDebugNative.createSession(props.id, 1800, key)
+      if (target !== props.id) return
       activeSession = { id: session.id, expiresAt: session.expiresAt }
-      writeStoredSession(activeSession)
       logEnabled.value = true
     } else if (activeSession) {
       try {
@@ -214,28 +240,31 @@ const handleLogSwitch = async (value: boolean) => {
         // 404：会话已被替换或已不存在，本地记录作废。
         if ((e as { status?: number }).status !== 404) throw e
       }
+      if (target !== props.id) return
       activeSession = null
-      writeStoredSession(null)
       logEnabled.value = false
     }
     pendingKey = null
-    getLogStatus()
-    void fetchLogs()
   } catch (e) {
+    if (target !== props.id) return
     if (typeof (e as { status?: unknown }).status === 'number') pendingKey = null
     window.$message?.error(e instanceof Error ? e.message : '调试会话切换失败')
     logEnabled.value = !value
   } finally {
     debugModeChanging.value = false
+    void getLogStatus()
   }
 }
 
 // 获取日志
 const fetchLogs = async () => {
   if (debugLogLoading.value) return
+  const request = ++logRequest
   debugLogLoading.value = true
+  const id = props.id
   try {
     const page = await deviceDebugNative.listLogs(props.id, { page: 1, pageSize: 100 })
+    if (request !== logRequest || id !== props.id || disposed) return
     debugLogError.value = false
     if (page.items.length) {
       // 倒序排列，最新的在下面，符合控制台习惯
@@ -253,9 +282,9 @@ const fetchLogs = async () => {
       }
     })
   } catch {
-    debugLogError.value = true
+    if (request === logRequest && id === props.id && !disposed) debugLogError.value = true
   } finally {
-    debugLogLoading.value = false
+    if (request === logRequest) debugLogLoading.value = false
   }
 }
 
@@ -263,8 +292,7 @@ const fetchLogs = async () => {
 const startLogPolling = () => {
   if (logTimer) return
   logTimer = setInterval(() => {
-    getLogStatus()
-    if (logEnabled.value) void fetchLogs()
+    void getLogStatus()
   }, 3000)
 }
 
@@ -278,12 +306,13 @@ const stopLogPolling = () => {
 
 onMounted(() => {
   fetchDiagnostics()
-  getLogStatus()
-  void fetchLogs()
+  void getLogStatus()
 })
 
 onUnmounted(() => {
+  disposed = true
   diagnosticsRequest++
+  statusRequest++
   stopLogPolling()
 })
 </script>
@@ -394,11 +423,20 @@ onUnmounted(() => {
             </template>
             {{ $t('custom.device_details.debugModeHelp') }}
           </NTooltip>
-          <NSwitch :value="logEnabled" :loading="debugModeChanging" @update:value="handleLogSwitch" />
+          <span v-if="debugUnavailable">
+            {{
+              locale.toLowerCase().startsWith('zh')
+                ? '无法访问设备调试。请核对设备注册状态和访问权限，然后刷新。'
+                : 'Debugging unavailable. Check device registration and access permissions, then refresh.'
+            }}
+          </span>
+          <span v-else-if="!statusKnown">调试状态未知</span>
+          <NSwitch v-else :value="logEnabled" :loading="debugModeChanging" @update:value="handleLogSwitch" />
         </div>
       </div>
 
       <div
+        v-if="statusKnown"
         ref="logContainerRef"
         class="bg-[#1e1e1e] text-[#d4d4d4] font-mono p-4 rounded h-[400px] overflow-auto whitespace-pre-wrap break-all text-xs"
       >

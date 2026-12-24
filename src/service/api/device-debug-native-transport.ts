@@ -22,6 +22,7 @@ export class DeviceDebugNativeError extends Error {
 }
 
 export interface DeviceDebugNativeClient {
+  currentSession(deviceId: string): Promise<DebugSession | null>
   createSession(deviceId: string, durationSeconds: number, idempotencyKey: string): Promise<DebugSession>
   stopSession(deviceId: string, sessionId: string, idempotencyKey: string): Promise<DebugSession>
   listLogs(deviceId: string, query: { page?: number; pageSize?: number }): Promise<DebugLogPage>
@@ -61,6 +62,15 @@ export function createDeviceDebugNativeClient(options: DeviceDebugNativeOptions)
   const fail = (status: number, body: MetadataNativeErrorBody | undefined) => new DeviceDebugNativeError(status, body)
   const base = (id: string) => `/api/v2/devices/${encodeURIComponent(id)}`
   return {
+    async currentSession(deviceId) {
+      const { data } = await request<unknown, DeviceDebugNativeError>(`${base(deviceId)}/debug-session`, 200, fail, {
+        method: 'GET',
+        cache: 'no-store'
+      })
+      if (data === null) return null
+      if (!isSession(data) || data.deviceId !== deviceId || data.state !== 'active') throw new Error('设备调试状态无效')
+      return data
+    },
     async createSession(deviceId, durationSeconds, key) {
       const { data } = await request<unknown, DeviceDebugNativeError>(`${base(deviceId)}/debug-sessions`, 201, fail, {
         method: 'POST',
@@ -104,7 +114,7 @@ export interface StoredDebugSession {
   expiresAt: string
 }
 
-/** Per-browser memory of the session this viewer started; the contract has no read-current-session call. */
+/** Parse a previously stored session for older callers. */
 export function parseStoredDebugSession(raw: string | null, now: number): StoredDebugSession | null {
   if (!raw) return null
   try {
