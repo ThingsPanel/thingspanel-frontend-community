@@ -107,6 +107,8 @@ test('getReadingExport reads the job state, progress and failure detail', async 
 
 test('runtime errors read as plain Chinese for 503 and generic 500, and keep specific details', async () => {
   const { runtimeErrorMessage } = await import('./device-runtime-native-transport')
+  assert.match(runtimeErrorMessage(503, { code: 'runtime_configuration_unavailable' } as never), /配置不完整/)
+  assert.match(runtimeErrorMessage(503, { instance: '/api/v2/devices/d/runtime-state' } as never), /状态读取失败/)
   assert.match(runtimeErrorMessage(503, { detail: 'internal server error' } as never), /设备运行时暂时不可用/)
   assert.match(runtimeErrorMessage(500, { detail: 'internal server error' } as never), /服务暂时出错/)
   assert.equal(runtimeErrorMessage(422, { detail: 'identifier is required' } as never), 'identifier is required')

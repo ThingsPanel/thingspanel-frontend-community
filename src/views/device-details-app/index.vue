@@ -151,12 +151,20 @@ const getDeviceDetail = async () => {
     icon_type.value = data.is_online === 1 ? 'rgb(2,153,52)' : '#ccc'
     currentData.value = {
       is_online: data.is_online,
-      online_text: data.is_online == null ? '--' : data.is_online === 1 ? '在线' : '离线',
+      online_text:
+        data.is_online == null
+          ? state.reason === 'runtime_unregistered'
+            ? '尚未注册接入'
+            : '状态未知'
+          : data.is_online === 1
+            ? '在线'
+            : '离线',
       online_status_updated_at: data.ts
     }
   } catch (error) {
     if (requestId !== deviceDetailRequestId || deviceId !== d_id.value) return
-    console.warn('设备状态读取失败', error)
+    data.is_online = null
+    currentData.value = { is_online: null, online_text: error instanceof Error ? error.message : '设备状态读取失败' }
   }
 
   let resolved: Awaited<ReturnType<typeof resolveDeviceNativeModel>>
@@ -261,7 +269,7 @@ onBeforeUnmount(() => {
         <span class="text-sm text-blue-500 font-medium">
           {{
             deviceData?.is_online == null
-              ? '--'
+              ? currentData.online_text || '状态未知'
               : deviceData.is_online === 1
                 ? $t('custom.device_details.online')
                 : $t('custom.device_details.offline')

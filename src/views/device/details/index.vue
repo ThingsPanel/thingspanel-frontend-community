@@ -218,6 +218,7 @@ const name = ref('')
 const device_is_online = ref<number | null>(null)
 let wsUrl = getWebsocketServerUrl()
 const DEVICE_STATUS_INACTIVE_COLOR = 'var(--n-text-color)'
+const runtimeUnregistered = ref(false)
 const runtimeStateError = ref('')
 let onlineFrameVersion = 0
 
@@ -239,11 +240,13 @@ async function refreshRuntimeState(id: string, currentRequestId = detailRequestI
   try {
     const state = await deviceRuntimeNative.readRuntimeState(id)
     if (currentRequestId !== detailRequestId || stateFrameVersion !== onlineFrameVersion || id !== getDeviceId()) return
+    runtimeUnregistered.value = state.connectivity === 'unknown' && state.reason === 'runtime_unregistered'
     runtimeStateError.value = ''
     device_is_online.value = state.connectivity === 'online' ? 1 : state.connectivity === 'offline' ? 0 : null
   } catch (error) {
     if (currentRequestId !== detailRequestId || stateFrameVersion !== onlineFrameVersion || id !== getDeviceId()) return
     device_is_online.value = null
+    runtimeUnregistered.value = false
     runtimeStateError.value = error instanceof Error ? error.message : '设备状态读取失败'
   }
 }
@@ -285,6 +288,7 @@ const getDeviceDetail = async () => {
   relatedTemplateError.value = ''
   importedTemplateName.value = ''
   device_is_online.value = null
+  runtimeUnregistered.value = false
   runtimeStateError.value = ''
   if (!id) {
     detailError.value = '缺少设备 ID。'
@@ -622,7 +626,9 @@ const isEmbeddedHost = computed(() => {
                   ? $t('custom.device_details.online')
                   : device_is_online === 0
                     ? $t('custom.device_details.offline')
-                    : '状态未知'
+                    : runtimeUnregistered
+                      ? '尚未注册接入'
+                      : '状态未知'
               }}
             </span>
 

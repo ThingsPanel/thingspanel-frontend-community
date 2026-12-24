@@ -38,6 +38,12 @@ export interface ReadingQuery {
 
 /** Service-unavailable and generic server failures read as a plain Chinese sentence instead of the raw English detail. */
 export function runtimeErrorMessage(status: number, body?: MetadataNativeErrorBody): string {
+  if (status === 503 && body?.code === 'runtime_configuration_unavailable') {
+    return '设备状态服务配置不完整，请联系管理员检查'
+  }
+  if (status === 503 && body && 'instance' in body && body.instance?.endsWith('/runtime-state')) {
+    return '设备状态读取失败，请稍后重试'
+  }
   if (status === 503) return '设备运行时暂时不可用，请确认设备平台已连接后重试'
   const detail = body && 'detail' in body ? body.detail : body?.message
   if (status >= 500 && (!detail || /^internal server error$/i.test(detail))) return '服务暂时出错，请稍后重试'
