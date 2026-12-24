@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
-import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSpace } from 'naive-ui'
+import { NAlert, NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSelect, NSpace } from 'naive-ui'
 import {
   deviceSimulatorNative,
   DeviceSimulatorNativeError,
@@ -10,12 +10,18 @@ import {
 import { newIdempotencyKey } from '@/service/api/device-write-attempt'
 
 /**
- * 模拟上报（遥测）。流程：保存配置 → 创建会话 → 发送 → 关闭会话。
- * 运行是同步的：单次最多 20 条，且不按间隔发送；只支持遥测。
+ * 模拟上报。流程：保存配置 → 创建会话 → 发送 → 关闭会话。
+ * 运行是同步的：单次最多 20 条，且不按间隔发送。
  */
 const props = defineProps<{ id: string }>()
 
 const MAX_SYNC = 20
+const kinds = [
+  { label: '遥测', value: 'telemetry' },
+  { label: '属性', value: 'attribute' },
+  { label: '事件', value: 'event' }
+] as const
+const kind = ref<(typeof kinds)[number]['value']>('telemetry')
 const payloadText = ref('{\n  "temperature": 25\n}')
 const messageCount = ref(1)
 const loading = ref(false)
@@ -38,6 +44,7 @@ async function load() {
     if (found) {
       etag.value = found.etag
       profileVersion.value = found.profile.resourceVersion
+      kind.value = found.profile.kind
       payloadText.value = JSON.stringify(found.profile.payload, null, 2)
     } else {
       etag.value = FIRST_PROFILE_ETAG
@@ -72,7 +79,7 @@ async function send() {
   try {
     const saved = await deviceSimulatorNative.saveProfile(
       props.id,
-      { kind: 'telemetry', payload, topicPurpose: 'telemetry', intervalSeconds: 5, messageLimit: Math.max(count, 1) },
+      { kind: kind.value, payload, topicPurpose: kind.value, intervalSeconds: 5, messageLimit: Math.max(count, 1) },
       etag.value,
       newIdempotencyKey()
     )
@@ -107,15 +114,19 @@ watch(() => props.id, load)
   <NCard title="模拟上报" size="small" class="mb-4">
     <NSpace vertical>
       <NAlert type="info" :show-icon="false">
-        调试数据会进入该设备的遥测记录。单次最多连续发送 {{ MAX_SYNC }} 条。
+        调试数据可能更新设备记录或触发自动化。单次最多连续发送 {{ MAX_SYNC }} 条。
       </NAlert>
       <NAlert v-if="error" type="error" :show-icon="false">{{ error }}</NAlert>
       <NForm label-placement="left" label-width="80">
+        <NFormItem label="类型">
+          <NSelect v-model:value="kind" :options="[...kinds]" :disabled="loading || sending" />
+        </NFormItem>
         <NFormItem label="数据">
           <NInput
             v-model:value="payloadText"
             type="textarea"
             :rows="5"
+            :placeholder="kind === 'event' ? '请输入包含 method 和 params 的事件对象' : '请输入 JSON 对象'"
             :disabled="loading || sending"
             style="font-family: Consolas, 'Courier New', monospace"
           />
