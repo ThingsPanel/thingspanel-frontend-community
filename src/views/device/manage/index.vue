@@ -434,9 +434,14 @@ const dropOption = [
   }
 ]
 
+const serviceOptionsFailed = ref(false)
+let serviceOptionsReady: Promise<boolean>
+
 const fetchFirstLevelOptions = async () => {
   const { data } = await deviceDictProtocolServiceFirstLevel({
-    language_code: localStg.get('lang')
+    language_code: localStg.get('lang'),
+    'axios-retry': { retries: 0 },
+    silentError: true
   })
 
   const protocolOptions = data.protocol.map(item => ({
@@ -639,7 +644,14 @@ const setServiceParams = () => {
 
 onBeforeMount(async () => {
   if (selectedGroupScope.value === 'group') void loadGroupOptions()
-  await fetchFirstLevelOptions()
+  serviceOptionsReady = fetchFirstLevelOptions().then(
+    () => true,
+    () => {
+      serviceOptionsFailed.value = true
+      return false
+    }
+  )
+  if (!(await serviceOptionsReady)) return
   if (queryOfServiceIdentifier.value || queryOfServiceAccessId.value) setServiceParams()
 })
 
@@ -826,6 +838,18 @@ const fetchData = async (params: Record<string, any>) => {
     group_id: selectedGroupScope.value === 'group' ? selectedGroupId.value : '',
     group_scope: selectedGroupScope.value
   })
+  // A service identifier cannot be classified as a protocol until the provider list is known.
+  if (requestParams.service_identifier) {
+    const ready = await serviceOptionsReady
+    if (generation !== deviceListRequestGeneration || !ready) {
+      const error = new Error('接入方式加载失败，无法应用筛选，请刷新页面重试。')
+      if (generation === deviceListRequestGeneration) {
+        deviceListRefreshing.value = false
+        deviceListError.value = error.message
+      }
+      return { error }
+    }
+  }
   const filters = toNativeDeviceFilters(requestParams)
   const summariesFilter = Boolean(filters.connectivity || filters.alarmState)
   const nativeQuery = {
@@ -999,6 +1023,14 @@ const toggleGroupPanel = () => {
           @reset="handleFilterReset"
         >
           <template #search-toolbar-before>
+            <NAlert
+              v-if="serviceOptionsFailed && !deviceListError"
+              type="error"
+              :bordered="false"
+              class="device-list-state-alert"
+            >
+              接入方式加载失败，暂时无法按接入方式筛选，请刷新页面重试。
+            </NAlert>
             <NAlert v-if="deviceListError" type="error" :bordered="false" class="device-list-state-alert">
               列表读取失败：{{ deviceListError }}。
               <span v-if="tablePageRef?.dataList?.length">下方显示的是上次成功结果，当前不可打开。</span>
