@@ -272,6 +272,9 @@ export async function sceneDel(id: string) {
 export async function sceneActive(id: string) {
   try {
     const run = await runRule(id, {}, `scene-active-${id}-${Date.now()}`)
+    if (run.status === 'failed' || run.status === 'rejected') {
+      return failed(new Error(run.reason || '场景未执行成功，请查看执行记录'))
+    }
     return ok(run)
   } catch (error) {
     return failed<unknown>(error)
@@ -301,6 +304,7 @@ export async function sceneAutomationsGet(params: {
   name?: string
   page?: number
   page_size?: number
+  has_alarm_step?: boolean
   device_id?: string
   device_config_id?: string
 }) {
@@ -309,6 +313,7 @@ export async function sceneAutomationsGet(params: {
     const res = await listRules({
       kind: 'automation',
       name: params?.name || undefined,
+      has_alarm_step: params?.has_alarm_step || undefined,
       device_id: params?.device_id || undefined,
       device_config_id: params?.device_config_id || undefined,
       limit,

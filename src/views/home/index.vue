@@ -79,10 +79,10 @@ const thingsVisRetryCount = ref(0)
 const MAX_THINGSVIS_RETRY = 5 // 增加到 5 次重试
 
 const loadLegacyHome = async () => {
-  const { data, error } = await fetchHomeData({})
-
-  isError.value = (error || !(data && data.config)) as boolean
-  if (isError.value) {
+  const result = await fetchHomeData({}).catch(() => null)
+  const data = result?.data
+  if (result?.error || !data?.config) {
+    isError.value = true
     layoutFetched.value = true
     return
   }
@@ -325,6 +325,7 @@ function updateConfigData(configJson: ICardView[]) {
     <ThingsVisAppFrame
       :id="thingsVisHome.id"
       :schema="thingsVisHome"
+      home-viewer
       mode="viewer"
       :auto-height="useThingsVisGridAutoHeight"
       :class="useThingsVisGridAutoHeight ? 'w-full' : 'h-full w-full'"

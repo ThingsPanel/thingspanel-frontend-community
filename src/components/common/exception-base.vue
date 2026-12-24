@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import { computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { $t } from '@/locales'
 import { useRouterPush } from '@/hooks/common/router'
 import { useAuthStore } from '@/store/modules/auth'
@@ -31,6 +32,8 @@ const icon = computed(() => iconMap[props.type])
 
 const { toLogin } = useRouterPush()
 const authStore = useAuthStore()
+const router = useRouter()
+const noHome = computed(() => props.type === '403' && authStore.isLogin && !router.hasRoute('home'))
 
 function logout() {
   window.$dialog?.info({
@@ -38,9 +41,11 @@ function logout() {
     content: $t('common.logoutConfirm'),
     positiveText: $t('common.confirm'),
     negativeText: $t('common.cancel'),
-    onPositiveClick: () => {
-      authStore.resetStore()
-      toLogin()
+    onPositiveClick: async () => {
+      if (authStore.isLogin) await authStore.requestLogout()
+      else await authStore.resetStore()
+      if (props.type === '403') await router.replace({ name: 'login' })
+      else await toLogin()
     }
   })
 }
@@ -55,7 +60,8 @@ function logout() {
     <div class="flex text-400px text-primary">
       <SvgIcon :local-icon="icon" />
     </div>
-    <RouterLink to="/">
+    <p v-if="noHome" role="alert">{{ $t('route.403') }}</p>
+    <RouterLink v-else to="/">
       <NButton type="primary">{{ $t('common.backToHome') }}</NButton>
     </RouterLink>
   </div>

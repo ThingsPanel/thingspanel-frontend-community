@@ -108,8 +108,12 @@ async function handleSubmit() {
 }
 
 async function getFunctionOption() {
-  const { data } = await getFunction()
-  if (data) {
+  const result = await getFunction().catch(() => {
+    console.warn('[Login] /sys_function unavailable, registration remains hidden')
+    return null
+  })
+  const data = result?.data
+  if (Array.isArray(data)) {
     localStorage.setItem('enableZcAndYzm', JSON.stringify(data))
     showZc.value = data.find(v => v.name === 'enable_reg')?.enable_flag === 'enable'
   }

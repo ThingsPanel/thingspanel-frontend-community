@@ -1,3 +1,4 @@
+import { accountMenuLinks } from '@/router/account-menu-links'
 import { hubMenus } from '@/router/resource-hub'
 import { computed, ref } from 'vue'
 import type { RouteRecordRaw } from 'vue-router'
@@ -285,11 +286,11 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
     if (!error) {
       const routes = data?.list
 
-      handleAuthRoutes(routes)
+      handleAuthRoutes(routes, authStore.userInfo.authority)
 
-      setRouteHome('home')
-
-      handleUpdateRootRouteRedirect('home')
+      const home = router.hasRoute('home') ? 'home' : '403'
+      setRouteHome(home)
+      handleUpdateRootRouteRedirect(home)
 
       setIsInitAuthRoute(true)
 
@@ -307,12 +308,13 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
    *
    * @param routes Auth routes
    */
-  function handleAuthRoutes(routes: ElegantConstRoute[]) {
+  function handleAuthRoutes(routes: ElegantConstRoute[], authority?: string) {
     const sortRoutes = sortRoutesByOrder(routes)
 
     const vueRoutes = getAuthVueRoutes(sortRoutes)
 
     addRoutesToVueRouter(vueRoutes)
+    addRoutesToVueRouter(accountMenuLinks(vueRoutes, authority))
 
     getGlobalMenus(sortRoutes)
 

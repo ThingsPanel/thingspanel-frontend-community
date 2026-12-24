@@ -93,6 +93,7 @@ export const editUserPassWord = async (params: any) => {
 
 export const fetchHomeData = async (params: any) => {
   const data = await request.get<{ config: string } | null>('/board/home', {
+    'axios-retry': { retries: 0 },
     params
   })
   return data

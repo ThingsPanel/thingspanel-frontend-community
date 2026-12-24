@@ -1,3 +1,6 @@
+import { fetchLatestReadings } from './latest-readings'
+import { deviceNative } from './device-native'
+import { thingModelNative } from './thingmodel-native'
 import { request } from '../request'
 // Remove the incorrect import, as DeviceData is defined locally
 // import type { DeviceData } from '@/views/device/utils/types';
@@ -58,9 +61,35 @@ export const telemetryApi = async (params: any) => {
   return data
 }
 /** 获取遥测数据 */
-export const telemetryLatestApi = async (id: any) => {
-  const data = await request.get<Api.BaseApi.Data | null>(`/telemetry/datas/current/${id}`)
-  return data
+export const telemetryLatestApi = async (id: string) => {
+  try {
+    const rows = await fetchLatestReadings(id, 'telemetry')
+    if (!rows.length) return { data: rows, error: null }
+    const labels = new Map<string, { label: string; unit?: string | null }>()
+    try {
+      const { binding } = await deviceNative.readTemplateBinding(id)
+      const model = binding.modelBinding
+      if (model?.snapshotId) {
+        const version = await thingModelNative.version(model.modelId, model.publishedRevision)
+        if (
+          version.snapshotID === model.snapshotId &&
+          version.modelID === model.modelId &&
+          version.publishedRevision === model.publishedRevision
+        ) {
+          for (const field of version.model.fields) {
+            if (field.kind === 'TELEMETRY' && field.access.read) {
+              labels.set(field.identifier, { label: field.nameI18n.default, unit: field.unit })
+            }
+          }
+        }
+      }
+    } catch {
+      // Devices without a readable model still show their identifiers.
+    }
+    return { data: rows.map(row => ({ ...row, ...labels.get(row.key) })), error: null }
+  } catch (error) {
+    return { data: null, error }
+  }
 }
 
 /** 获取最新的遥测数据 - Simplified Implementation */

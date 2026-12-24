@@ -31,18 +31,27 @@ export function eventRowsFromReadings(page: ReadingPage): { list: EventRow[]; co
 
 /** Row shape of the latest attribute table: raw JSON value, never stringified or coerced. */
 export interface LatestRow {
+  label?: string
+  unit?: string
+  attributeId?: string
   id: string
   key: string
   ts: string
   value: unknown
 }
 
+export function latestRow(item: Reading): LatestRow {
+  const row: LatestRow = { id: item.sampleId, key: item.identifier, ts: item.observedAt, value: item.value }
+  if (item.label) row.label = item.label
+  if (item.unit) row.unit = item.unit
+  if (item.attributeId) row.attributeId = item.attributeId
+  return row
+}
+
 export function latestRowsFromReadings(
   page: ReadingPage,
   kind: 'attribute' | 'telemetry'
 ): { list: LatestRow[]; count: number; truncated: boolean } {
-  const list = page.items
-    .filter((item: Reading) => item.kind === kind)
-    .map(item => ({ id: item.sampleId, key: item.identifier, ts: item.observedAt, value: item.value }))
+  const list = page.items.filter((item: Reading) => item.kind === kind).map(latestRow)
   return { list, count: page.total, truncated: page.total > page.items.length }
 }

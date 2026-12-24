@@ -43,14 +43,8 @@ export function useRouterPush(inSetup = true) {
   }
 
   async function toHome() {
-    const home: LastLevelRouteKey = 'home'
-    // if (authStore.userInfo.authority === 'SYS_ADMIN') {
-    //   home = 'home';
-    // } else {
-    //   home = 'device';
-    // }
-
-    return routerPushByKey(home)
+    // A signed-in member may have no Home grant. Keep the existing sign-out page available.
+    return routerPushByKey(router.hasRoute('home') ? 'home' : '403')
   }
 
   /**

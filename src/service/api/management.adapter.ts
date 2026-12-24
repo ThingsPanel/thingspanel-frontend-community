@@ -240,8 +240,21 @@ function createHomeDefaultChild(item: Api.Route.MenuRoute): ElegantConstRoute {
 /** 递归转换后端菜单数据为前端路由 */
 function replaceKeys(data: ElegantConstRoute[]): ElegantConstRoute[] {
   return data.flatMap((item: any): ElegantConstRoute[] => {
+    // Old seeds can surface these leaves under the wrong parent. Never mount
+    // the installer or the demo user page directly from these records.
+    if (
+      (item.id === 'b7c1f0a2-3d4e-4f56-8a90-1c2d3e4f5a6b' &&
+        item.element_code === 'device_plugin-install' &&
+        item.param1 === '/device/plugin-install') ||
+      (item.id === '18892c6e-ca04-f2b5-c243-f2c7230b3f33' &&
+        item.element_code === 'manage_user' &&
+        item.param1 === '/manage/user')
+    )
+      return []
+
     const component = getRouteComponent(item)
     const children = item.children?.length ? replaceKeys(item.children) : []
+    if (item.children?.length && !children.length && component === 'layout.base' && item.element_type === 1) return []
     const rawElementCode = item.element_code.trim().replace(/\s/g, '_')
     const elementCode = LEGACY_ROUTE_KEY_MAP[rawElementCode] ?? rawElementCode
     const rawPath = normalizePath(item.param1)

@@ -2,8 +2,8 @@ import type { ImportedDeviceAccess } from './device-native-transport'
 import type { components } from './generated/device-metadata/types'
 import { createMetadataNativeRequester, type MetadataNativeErrorBody } from './metadata-native-http'
 
-export type Reading = components['schemas']['Reading']
-export type ReadingPage = components['schemas']['ReadingPage']
+export type Reading = components['schemas']['Reading'] & { label?: string; unit?: string; attributeId?: string }
+export type ReadingPage = Omit<components['schemas']['ReadingPage'], 'items'> & { items: Reading[] }
 export type RuntimeState = components['schemas']['RuntimeState']
 export type ConnectionInfo = components['schemas']['ConnectionInfo'] & { importedAccess?: ImportedDeviceAccess }
 export type DeviceStatusEventPage = components['schemas']['DeviceStatusEventPage']

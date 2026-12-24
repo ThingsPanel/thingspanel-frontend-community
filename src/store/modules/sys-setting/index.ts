@@ -17,9 +17,12 @@ export const useSysSettingStore = defineStore('sys-setting', {
   }),
   actions: {
     async initSysSetting() {
-      const { error, data } = await fetchThemeSetting()
-      // const { error, data } = await fetchUserRoutes(id)
-      if (!error && data) {
+      const result = await fetchThemeSetting().catch(() => {
+        console.warn('[Settings] /logo unavailable, keeping default branding')
+        return null
+      })
+      if (result?.data && !result.error) {
+        const { data } = result
         const list: Api.GeneralSetting.ThemeSetting[] = data.list
         if (list.length) {
           const setting: Api.GeneralSetting.ThemeSetting = list[0]
