@@ -299,19 +299,6 @@ export const telemetryDataPub = async (params: any) => {
   return await request.post<any>(`/telemetry/datas/pub`, params)
 }
 
-/** 新增期望消息 */
-export const expectMessageAdd = async (params: any) => {
-  return await request.post<any>(`/expected/data`, params)
-}
-/** 期望消息列表 */
-export const expectMessageList = async (params: any) => {
-  return await request.get<any>(`/expected/data/list`, { params })
-}
-
-/** 期望消息删除 */
-export const expectMessageDelete = async (params: any) => {
-  return await request.delete<any>(`/expected/data/${params}`)
-}
 export const getAttributeDataSet = async (params: any, requestConfig: Record<string, unknown> = {}) => {
   return await request.get<any>(`attribute/datas/${params.device_id}`, requestConfig as any)
 }
@@ -390,29 +377,6 @@ export const addChildDevice = async (params: any) => {
 export const removeChildDevice = async (params: any) => {
   return await request.put<any>(`/device/sub-remove`, params)
 }
-/** 获取设备获取遥测数据命令 */
-export const getSimulation = async (params: any) => {
-  return await request.get<any>(`/telemetry/datas/simulation`, { params })
-}
-/** 获取设备发送遥测数据命令 */
-export const sendSimulation = async (params: any) => {
-  return await request.post<any>(`/telemetry/datas/simulation`, params)
-}
-/** 获取模拟表单初始值 */
-export const getSimulationInit = async (params: { device_id: string }) => {
-  return await request.get<any>(`/telemetry/datas/simulation/init`, { params })
-}
-/** 发送模拟数据 */
-export const sendSimulationData = async (params: {
-  device_id: string
-  data: string
-  server?: string
-  port?: number
-  topic?: string
-}) => {
-  return await request.post<any>(`/telemetry/datas/simulation/send`, params)
-}
-
 export const deviceProtocalServiceList = async (params: any) => {
   return await request.get<any>(`/service/plugin/select`, { params })
 }
