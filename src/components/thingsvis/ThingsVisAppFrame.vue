@@ -16,21 +16,22 @@
 
 <script setup lang="ts">
 import { loadPickerGroups } from '@/service/api/device-picker'
-import { editorDeviceGroupFilter } from '@/utils/thingsvis/group-filter'
+import { fetchLatestReadings } from '@/service/api/latest-readings'
+import {
+  readThingsVisDeviceRow,
+  readThingsVisGroup,
+  readThingsVisPage,
+  nativeGroupFilter,
+  readThingsVisTemplates,
+  nativeAccessFilter
+} from '@/utils/thingsvis/native-device-row'
 import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { clearThingsVisToken, getThingsVisToken } from '@/utils/thingsvis'
-import {
-  deviceList,
-  deviceDictProtocolServiceFirstLevel,
-  deviceConfigInfo,
-  telemetryDataCurrent,
-  getAttributeDataSet,
-  attributeDataPub,
-  commandDataPub
-} from '@/service/api/device'
-import { getSelectServiceMenuList } from '@/service/api/plugin'
+import { deviceDictProtocolServiceFirstLevel, attributeDataPub, commandDataPub } from '@/service/api/device'
+import type { DeviceListQuery } from '@/service/api/device-native'
+import { templateNative } from '@/service/api/template-native'
 import { resolveDeviceNativeModel, hasNativeDeviceBinding } from '@/views/device/native-model-consumption'
 import { nativeChartCommandWriter } from '@/utils/thingsvis/native-command-write-client'
 import type { DeviceConfigNativeBinding } from '@/service/api/native-template-binding'
@@ -48,7 +49,6 @@ import { getCurrentUserInfo, resolveThingsVisSpaceId } from '@/utils/thingsvis/s
 import { getWebsocketServerUrl } from '@/utils/common/tool'
 import { resolveHostPreviewUrl } from '@/utils/thingsvis/share-url'
 
-const EDITOR_GROUP_DEVICE_PAGE_SIZE = 1000
 const DEFAULT_PLATFORM_BUFFER_SIZE = 100
 const GENERATED_HOST_DATA_SOURCE_ID_RE = /^(?:__platform_.+__|thingspanel_.+)$/
 const DATA_SOURCE_EXPRESSION_RE = /ds\.([^\s.}]+)\./g
@@ -139,21 +139,18 @@ const deviceWsMap = new Map<string, DeviceWsEntry>()
 const deviceStatusWsMap = new Map<string, DeviceStatusWsEntry>()
 const activePlatformDevices = new Map<string, { deviceId: string; fields: PlatformDeviceField[] }>()
 const platformDeviceByIdPromise = new Map<string, Promise<PlatformDeviceEntry | null>>()
-const currentDeviceFieldsCache = new Map<string, PlatformField[]>()
 const currentDeviceFieldsPromise = new Map<string, Promise<PlatformField[]>>()
 const requestedFieldDataPromise = new Map<string, Promise<Record<string, unknown>>>()
 let platformDeviceGroupsCache: PlatformDeviceGroupEntry[] | null = null
 let platformDeviceGroupsCachePromise: Promise<PlatformDeviceGroupEntry[]> | null = null
 // Keep only the most recent picker page and field catalog while binding multiple properties.
 let lastPickerPage: { key: string; expires: number; devices: PlatformDeviceEntry[]; total: number } | null = null
-let lastPickerFields: { key: string; expires: number; data: PlatformDeviceMetadata } | null = null
 let filterOptionsCache: {
   language: string
   expires: number
   request: ReturnType<typeof fetchDeviceFilterOptions>
 } | null = null
 const platformDevicesByGroupPromise = new Map<string, Promise<PlatformDeviceEntry[]>>()
-const SILENT_REQUEST_CONFIG = { silentError: true } as const
 let lastPlatformCacheScope: string | null | undefined
 
 function resolvePlatformCacheScope(): string | null {
@@ -176,7 +173,6 @@ function assertPlatformCacheScope(scope: string | null) {
 function clearPlatformMetadataCaches() {
   filterOptionsCache = null
   lastPickerPage = null
-  lastPickerFields = null
   activePlatformDevices.clear()
   disconnectAllDeviceWs()
   deviceWsMap.clear()
@@ -185,7 +181,6 @@ function clearPlatformMetadataCaches() {
   platformDeviceGroupsCache = null
   platformDeviceGroupsCachePromise = null
   platformDevicesByGroupPromise.clear()
-  currentDeviceFieldsCache.clear()
   currentDeviceFieldsPromise.clear()
   requestedFieldDataPromise.clear()
 }
@@ -888,12 +883,6 @@ function buildThingsVisFrameUrl(thingsVisToken: string): string {
   return `${getStudioBase()}#/editor?mode=embedded&provider=thingspanel&context=dashboard&saveTarget=${saveTarget}&token=${thingsVisToken}&thingsvisApiBaseUrl=${thingsvisApiBaseUrl}&platformApiBaseUrl=${platformApiBaseUrl}${embedSizing}${hostShare}`
 }
 
-function unwrapList(payload: any): any[] {
-  if (Array.isArray(payload?.list)) return payload.list
-  if (Array.isArray(payload)) return payload
-  return []
-}
-
 function parseTemplateChartConfig(rawConfig: unknown): Record<string, unknown> | null {
   if (typeof rawConfig === 'string') {
     if (!rawConfig.trim()) return null
@@ -994,16 +983,9 @@ type PlatformDeviceMetadata = Pick<
 
 async function loadDeviceFieldMetadata(
   deviceId: string,
-  configId?: string,
-  row?: any
+  binding: DeviceConfigNativeBinding | null
 ): Promise<PlatformDeviceMetadata> {
-  let config = asRecord(row?.device_config || row?.deviceConfig || row)
-  if (configId) {
-    config = await loadDeviceConfigBinding(configId)
-  }
-
-  const binding = { ...config, id: configId || String(config.id || '') } as DeviceConfigNativeBinding
-  if (hasNativeDeviceBinding(binding)) {
+  if (binding && hasNativeDeviceBinding(binding)) {
     let resolved: Awaited<ReturnType<typeof resolveDeviceNativeModel>>
     try {
       resolved = await resolveDeviceNativeModel(binding)
@@ -1012,7 +994,7 @@ async function loadDeviceFieldMetadata(
     }
     if (!resolved) throw new Error('设备物模型配置不完整，请联系管理员检查')
     const fields = resolved.platformFields as PlatformDeviceField[]
-    const sourceKey = `native-${configId || binding.id}-binding-${resolved.bindingRevision}`
+    const sourceKey = `native-${binding.id}-binding-${resolved.bindingRevision}`
     return {
       fields,
       presets: buildDeviceWidgetPresets(sourceKey, resolved.snapshot.resources?.webChartConfig, fields),
@@ -1023,30 +1005,7 @@ async function loadDeviceFieldMetadata(
     }
   }
 
-  const legacyTemplateId = firstString(
-    config.device_template_id,
-    config.deviceTemplateId,
-    row?.device_template_id,
-    row?.device_config?.device_template_id,
-    row?.device_config?.deviceTemplateId
-  )
-  if (legacyTemplateId) {
-    return {
-      fields: [] as PlatformDeviceField[],
-      presets: [],
-      metadataError: '设备物模型配置不完整，请联系管理员检查'
-    }
-  }
-
   return { fields: (await loadCurrentDeviceFields(deviceId)) as PlatformDeviceField[], presets: [] as any[] }
-}
-
-async function loadDeviceConfigBinding(configId: string): Promise<DeviceConfigNativeBinding> {
-  const response = await deviceConfigInfo({ id: configId })
-  if (response?.error || !response?.data || typeof response.data !== 'object' || Array.isArray(response.data)) {
-    throw new Error('设备物模型配置不完整，请联系管理员检查')
-  }
-  return { ...asRecord(response.data), id: configId } as DeviceConfigNativeBinding
 }
 
 function inferCurrentDeviceFieldType(value: unknown): PlatformField['type'] {
@@ -1067,6 +1026,7 @@ function buildCurrentDeviceFields(telemetryItems: unknown[], attributeItems: unk
     fieldsById.set(id, {
       id,
       name: label || id,
+      unit: typeof item.unit === 'string' ? item.unit : undefined,
       type: inferCurrentDeviceFieldType(item?.value),
       dataType
     })
@@ -1080,31 +1040,20 @@ function buildCurrentDeviceFields(telemetryItems: unknown[], attributeItems: unk
 async function loadCurrentDeviceFields(deviceId: string): Promise<PlatformField[]> {
   const cacheScope = resolvePlatformCacheScope()
   const cacheKey = cacheScope ? `${cacheScope}:current-fields:${deviceId}` : null
-  const cached = cacheKey ? currentDeviceFieldsCache.get(cacheKey) : undefined
-  if (cached) return cached
+  // New telemetry keys can appear at any time. Share only concurrent reads.
 
   const pending = cacheKey ? currentDeviceFieldsPromise.get(cacheKey) : undefined
   if (pending) return pending
 
   const promise = (async () => {
     const [telemetryResult, attributeResult] = await Promise.allSettled([
-      telemetryDataCurrent(deviceId, SILENT_REQUEST_CONFIG),
-      getAttributeDataSet({ device_id: deviceId }, SILENT_REQUEST_CONFIG)
+      fetchLatestReadings(deviceId, 'telemetry'),
+      fetchLatestReadings(deviceId, 'attribute')
     ])
-    if (
-      telemetryResult.status !== 'fulfilled' ||
-      telemetryResult.value?.error ||
-      attributeResult.status !== 'fulfilled' ||
-      attributeResult.value?.error
-    ) {
-      throw new Error('物模型字段读取失败')
+    if (telemetryResult.status !== 'fulfilled' || attributeResult.status !== 'fulfilled') {
+      throw new Error('设备读数读取失败')
     }
-    const fields = buildCurrentDeviceFields(
-      unwrapList(telemetryResult.value.data),
-      unwrapList(attributeResult.value.data)
-    )
-    if (cacheKey && resolvePlatformCacheScope() === cacheScope) currentDeviceFieldsCache.set(cacheKey, fields)
-    return fields
+    return buildCurrentDeviceFields(telemetryResult.value, attributeResult.value)
   })()
 
   if (cacheKey) currentDeviceFieldsPromise.set(cacheKey, promise)
@@ -1160,8 +1109,8 @@ async function buildRequestedFieldDataUncached(
   if (currentFieldIds.length === 0) return result
 
   const [telemetryResult, attributeResult] = await Promise.allSettled([
-    telemetryDataCurrent(deviceId, SILENT_REQUEST_CONFIG),
-    getAttributeDataSet({ device_id: deviceId }, SILENT_REQUEST_CONFIG)
+    fetchLatestReadings(deviceId, 'telemetry'),
+    fetchLatestReadings(deviceId, 'attribute')
   ])
 
   const telemetryRes = telemetryResult.status === 'fulfilled' ? telemetryResult.value : null
@@ -1170,11 +1119,11 @@ async function buildRequestedFieldDataUncached(
   const kvMap: Record<string, unknown> = {}
   const collect = (item: any) => {
     if (item?.key !== undefined) kvMap[item.key] = item.value
-    if (item?.label) kvMap[item.label] = item.value
+    if (item?.label && !Object.hasOwn(kvMap, item.label)) kvMap[item.label] = item.value
   }
 
-  if (Array.isArray(telemetryRes?.data)) telemetryRes.data.forEach(collect)
-  if (Array.isArray(attributeRes?.data)) attributeRes.data.forEach(collect)
+  attributeRes?.forEach(collect)
+  telemetryRes?.forEach(collect)
 
   currentFieldIds.forEach(fieldId => {
     if (kvMap[fieldId] !== undefined) result[fieldId] = kvMap[fieldId]
@@ -1509,19 +1458,6 @@ async function handleHostSave(payload: Record<string, unknown>) {
   await pendingHostSavePromise
 }
 
-function resolveDeviceConfigName(config: any, configId: string): string {
-  return (
-    firstString(
-      config?.name,
-      config?.device_config_name,
-      config?.deviceConfigName,
-      config?.config_name,
-      config?.configName,
-      configId
-    ) || configId
-  )
-}
-
 function buildDeviceFilterOptions() {
   const scope = ensurePlatformCacheScope()
   const language = localStg.get('lang') ?? 'zh-CN'
@@ -1546,23 +1482,11 @@ async function fetchDeviceFilterOptions(language: string): Promise<{
   serviceOptions: DeviceFilterOption[]
 }> {
   const [configRes, serviceRes] = await Promise.allSettled([
-    getSelectServiceMenuList({}),
+    readThingsVisTemplates(templateNative),
     deviceDictProtocolServiceFirstLevel({ language_code: language })
   ])
 
-  const deviceConfigs =
-    configRes.status === 'fulfilled'
-      ? unwrapList(configRes.value?.data)
-          .map((config: any): DeviceFilterOption | null => {
-            const configId = firstString(config?.id, config?.device_config_id, config?.deviceConfigId)
-            if (!configId) return null
-            return {
-              value: configId,
-              label: resolveDeviceConfigName(config, configId)
-            }
-          })
-          .filter((item): item is DeviceFilterOption => Boolean(item))
-      : []
+  const deviceConfigs = configRes.status === 'fulfilled' ? configRes.value : []
 
   const serviceData = serviceRes.status === 'fulfilled' ? asRecord(serviceRes.value?.data) : {}
   const protocolOptions = Array.isArray(serviceData.protocol)
@@ -1574,9 +1498,9 @@ async function fetchDeviceFilterOptions(language: string): Promise<{
     : []
   const serviceOptions = Array.isArray(serviceData.service)
     ? serviceData.service.map((item: any): DeviceFilterOption | null => {
-        const value = firstString(item?.service_identifier, item?.serviceIdentifier, item?.id)
-        const label = firstString(item?.name, item?.label, value)
-        return value && label ? { value, label: `服务：${label}` } : null
+        const id = firstString(item?.service_plugin_id)
+        const label = firstString(item?.name, item?.label, item?.service_identifier)
+        return id && label ? { value: 'service:' + id, label: `服务：${label}` } : null
       })
     : []
 
@@ -1655,18 +1579,6 @@ function resolveDeviceName(row: any, deviceId: string): string {
     row?.deviceNumber,
     deviceId
   ) as string
-}
-
-function resolveDeviceConfigId(row: any): string | undefined {
-  const device = unwrapDeviceRow(row)
-  return firstString(
-    device.device_config_id,
-    device.deviceConfigId,
-    row?.device_config_id,
-    row?.deviceConfigId,
-    device.device_config?.id,
-    row?.device_config?.id
-  )
 }
 
 function resolveDeviceConfigDisplayName(row: any): string | undefined {
@@ -1765,7 +1677,6 @@ function mapPlatformDeviceSummaries(
     .map((row: any): PlatformDeviceEntry | null => {
       const deviceId = resolveDeviceId(row)
       if (!deviceId) return null
-      const deviceConfigId = resolveDeviceConfigId(row)
       const deviceConfigName = resolveDeviceConfigDisplayName(row)
       const rowGroupId = resolveDeviceGroupId(row) || fallbackGroupId
       const rowGroupName =
@@ -1776,7 +1687,6 @@ function mapPlatformDeviceSummaries(
         deviceName: resolveDeviceName(row, deviceId),
         groupId: rowGroupId,
         groupName: rowGroupName,
-        ...(deviceConfigId ? { deviceConfigId } : {}),
         ...(deviceConfigName ? { deviceConfigName } : {}),
         ...(resolveDeviceOnlineStatus(row) !== undefined ? { isOnline: resolveDeviceOnlineStatus(row) } : {}),
         ...(resolveDeviceWarnStatus(row) ? { warnStatus: resolveDeviceWarnStatus(row) } : {}),
@@ -1795,12 +1705,11 @@ async function mapPlatformDevicesForGroup(
   rawDevices: any[],
   fallbackGroupId = '',
   fallbackGroupName = '',
-  groups: PlatformDeviceGroupEntry[] = []
+  groups: PlatformDeviceGroupEntry[] = [],
+  presetsOnly = false
 ): Promise<PlatformDeviceEntry[]> {
   const requestScope = resolvePlatformCacheScope()
   const devices = mapPlatformDeviceSummaries(rawDevices, fallbackGroupId, fallbackGroupName, groups)
-  const configBindingPromises = new Map<string, Promise<DeviceConfigNativeBinding>>()
-  const nativeMetadataPromises = new Map<string, Promise<Awaited<ReturnType<typeof loadDeviceFieldMetadata>>>>()
   const mappedDevices: PlatformDeviceEntry[] = new Array(devices.length)
   let nextIndex = 0
   const workers = Array.from({ length: Math.min(4, devices.length) }, async () => {
@@ -1809,31 +1718,12 @@ async function mapPlatformDevicesForGroup(
       const index = nextIndex++
       const device = devices[index]!
       const row = rawDevices.find(candidate => resolveDeviceId(candidate) === device.deviceId)
-      let metadata: Awaited<ReturnType<typeof loadDeviceFieldMetadata>>
-
-      if (!device.deviceConfigId) {
-        metadata = await loadDeviceFieldMetadata(device.deviceId, undefined, row)
-      } else {
-        let bindingPromise = configBindingPromises.get(device.deviceConfigId)
-        if (!bindingPromise) {
-          bindingPromise = loadDeviceConfigBinding(device.deviceConfigId)
-          configBindingPromises.set(device.deviceConfigId, bindingPromise)
-        }
-        const binding = await bindingPromise
-        assertPlatformCacheScope(requestScope)
-        if (hasNativeDeviceBinding(binding) || firstString(binding.device_template_id)) {
-          let metadataPromise = nativeMetadataPromises.get(device.deviceConfigId)
-          if (!metadataPromise) {
-            metadataPromise = loadDeviceFieldMetadata(device.deviceId, undefined, binding)
-            nativeMetadataPromises.set(device.deviceConfigId, metadataPromise)
-          }
-          metadata = await metadataPromise
-        } else {
-          // Unbound devices need their own raw readings, even when they share a config ID.
-          metadata = await loadDeviceFieldMetadata(device.deviceId, undefined, binding)
-        }
+      if (presetsOnly && !row?.nativeBinding) {
+        mappedDevices[index] = device
+        continue
       }
-
+      const metadata = await loadDeviceFieldMetadata(device.deviceId, row?.nativeBinding ?? null)
+      assertPlatformCacheScope(requestScope)
       mappedDevices[index] = {
         ...device,
         fields: metadata.fields,
@@ -1864,34 +1754,11 @@ async function buildPlatformDeviceById(deviceId: string): Promise<PlatformDevice
   if (pending) return pending
 
   const promise = (async () => {
-    const groups = await buildPlatformDeviceGroups()
+    const row = await readThingsVisDeviceRow(normalizedDeviceId)
     assertPlatformCacheScope(requestScope)
-
-    const findDevice = async (rawDevices: any[], fallbackGroupId = '', fallbackGroupName = '') => {
-      const devices = await mapPlatformDevicesForGroup(rawDevices, fallbackGroupId, fallbackGroupName, groups)
-      return devices.find(device => device.deviceId === normalizedDeviceId) || null
-    }
-
-    const searchRes = await deviceList({ page: 1, page_size: 20, search: normalizedDeviceId })
+    const devices = await mapPlatformDevicesForGroup([row])
     assertPlatformCacheScope(requestScope)
-    const searched = await findDevice(unwrapList(searchRes?.data))
-    assertPlatformCacheScope(requestScope)
-    if (searched) return searched
-
-    const listRes = await deviceList({ page: 1, page_size: EDITOR_GROUP_DEVICE_PAGE_SIZE })
-    assertPlatformCacheScope(requestScope)
-    const listed = await findDevice(unwrapList(listRes?.data))
-    assertPlatformCacheScope(requestScope)
-    if (listed) return listed
-
-    for (const group of groups) {
-      const devices = await buildPlatformDevicesByGroup(group.groupId)
-      assertPlatformCacheScope(requestScope)
-      const matched = devices.find(device => device.deviceId === normalizedDeviceId)
-      if (matched) return matched
-    }
-
-    return null
+    return devices[0] ?? null
   })()
   if (cacheKey) {
     platformDeviceByIdPromise.set(cacheKey, promise)
@@ -1916,11 +1783,7 @@ async function buildPlatformDevicesByGroup(groupId: string): Promise<PlatformDev
   const promise = (async () => {
     try {
       const [deviceRes, groups] = await Promise.all([
-        deviceList({
-          ...editorDeviceGroupFilter(normalizedGroupId),
-          page: 1,
-          page_size: EDITOR_GROUP_DEVICE_PAGE_SIZE
-        }),
+        readThingsVisGroup(normalizedGroupId, () => assertPlatformCacheScope(requestScope)),
         buildPlatformDeviceGroups()
       ])
 
@@ -1928,8 +1791,7 @@ async function buildPlatformDevicesByGroup(groupId: string): Promise<PlatformDev
         groups.find(group => group.groupId === normalizedGroupId)?.groupName ||
         normalizeEditorGroupName(undefined, normalizedGroupId)
 
-      if (deviceRes?.error) throw new Error('设备分组读取失败，请检查当前租户的设备访问权限')
-      const devices = await mapPlatformDevicesForGroup(unwrapList(deviceRes.data), normalizedGroupId, groupName, groups)
+      const devices = await mapPlatformDevicesForGroup(deviceRes, normalizedGroupId, groupName, groups)
 
       assertPlatformCacheScope(requestScope)
       return devices
@@ -2228,19 +2090,25 @@ const handleMessage = async (event: MessageEvent) => {
     const page = typeof (payload as any).page === 'number' ? (payload as any).page : 1
     const pageSize = typeof (payload as any).pageSize === 'number' ? (payload as any).pageSize : 10
     const reqId = typeof (payload as any).reqId === 'string' ? (payload as any).reqId : ''
-    const searchParams: Record<string, unknown> = {
+    const searchParams: DeviceListQuery = {
       page,
-      page_size: pageSize,
-      search: keyword
+      pageSize,
+      templateId: deviceConfigId || undefined,
+      search: keyword || undefined,
+      ...nativeAccessFilter(serviceIdentifier),
+      ...nativeGroupFilter(groupId),
+      connectivity: isOnline === '1' ? 'online' : isOnline === '0' ? 'offline' : undefined,
+      alarmState: warnStatus === 'Y' ? 'active' : warnStatus === 'N' ? 'none' : undefined,
+      deviceKind:
+        deviceType === '1'
+          ? 'standalone'
+          : deviceType === '2'
+            ? 'gateway'
+            : deviceType === '3'
+              ? 'subdevice'
+              : undefined,
+      label: label || undefined
     }
-
-    if (groupId) Object.assign(searchParams, editorDeviceGroupFilter(groupId))
-    if (deviceConfigId) searchParams.device_config_id = deviceConfigId
-    if (isOnline) searchParams.is_online = Number(isOnline)
-    if (warnStatus) searchParams.warn_status = warnStatus
-    if (deviceType) searchParams.device_type = deviceType
-    if (serviceIdentifier) searchParams.service_identifier = serviceIdentifier
-    if (label) searchParams.label = label
 
     const scope = ensurePlatformCacheScope()
     const summaryOnly = (payload as any).summaryOnly === true
@@ -2251,8 +2119,7 @@ const handleMessage = async (event: MessageEvent) => {
         postToThingsVis('tv:search-devices-paged-result', { reqId, devices, total, page, pageSize })
         return
       }
-      const res = await deviceList(searchParams)
-      if (res?.error || !res?.data) throw new Error('设备列表加载失败')
+      const { items: rows, total } = await readThingsVisPage(searchParams)
       assertPlatformCacheScope(scope)
       // Field pickers fetch one model on selection. Preset libraries still require full metadata.
       const groups = summaryOnly ? (platformDeviceGroupsCache ?? []) : await buildPlatformDeviceGroups()
@@ -2260,19 +2127,18 @@ const handleMessage = async (event: MessageEvent) => {
         groupId && groupId !== '__all__'
           ? groups.find(group => group.groupId === groupId)?.groupName || normalizeEditorGroupName(undefined, groupId)
           : ''
-      const rows = unwrapList(res.data)
       const fallbackGroupId = groupId === '__all__' ? '' : groupId
       const devices = summaryOnly
         ? mapPlatformDeviceSummaries(rows, fallbackGroupId, fallbackGroupName, groups)
-        : await mapPlatformDevicesForGroup(rows, fallbackGroupId, fallbackGroupName, groups)
+        : await mapPlatformDevicesForGroup(rows, fallbackGroupId, fallbackGroupName, groups, true)
       if (pageKey && devices.length) {
-        lastPickerPage = { key: pageKey, expires: Date.now() + 15000, devices, total: res.data.total || 0 }
+        lastPickerPage = { key: pageKey, expires: Date.now() + 15000, devices, total }
       }
       if (!summaryOnly) registerActivePlatformDevices(devices)
       postToThingsVis('tv:search-devices-paged-result', {
         reqId,
         devices,
-        total: res?.data?.total || 0,
+        total,
         page,
         pageSize
       })
@@ -2319,41 +2185,11 @@ const handleMessage = async (event: MessageEvent) => {
   if (type === 'thingsvis:requestDeviceFields') {
     const deviceId = typeof (payload as any).deviceId === 'string' ? (payload as any).deviceId : undefined
     const directTemplateId = typeof (payload as any).templateId === 'string' ? (payload as any).templateId : undefined
-    const deviceConfigId =
-      typeof (payload as any).deviceConfigId === 'string' ? (payload as any).deviceConfigId : undefined
     if (!iframeRef.value?.contentWindow || !deviceId) return
 
     const requestScope = ensurePlatformCacheScope()
     try {
-      let metadata: Awaited<ReturnType<typeof loadDeviceFieldMetadata>> | null = null
-      if (deviceConfigId) {
-        const key = JSON.stringify([deviceId, deviceConfigId])
-        if (requestScope && lastPickerFields?.key === key && lastPickerFields.expires > Date.now()) {
-          metadata = lastPickerFields.data
-        } else {
-          metadata = await loadDeviceFieldMetadata(deviceId, deviceConfigId)
-          assertPlatformCacheScope(requestScope)
-          if (requestScope && metadata.fields.length && !metadata.metadataError) {
-            lastPickerFields = { key, expires: Date.now() + 30000, data: metadata }
-          }
-        }
-      } else {
-        const platformDevice = await buildPlatformDeviceById(deviceId)
-        if (platformDevice) {
-          if (platformDevice.metadataError) {
-            throw new Error(platformDevice.metadataError)
-          }
-          metadata = {
-            fields: platformDevice.fields,
-            presets: platformDevice.presets,
-            nativeModelID: platformDevice.nativeModelID,
-            nativeSnapshotID: platformDevice.nativeSnapshotID,
-            nativeRevision: platformDevice.nativeRevision,
-            nativeBindingRevision: platformDevice.nativeBindingRevision
-          }
-        }
-      }
-
+      const metadata = await buildPlatformDeviceById(deviceId)
       if (!metadata) {
         throw new Error(directTemplateId ? '设备物模型配置不完整，请联系管理员检查' : '未找到设备物模型配置')
       }
@@ -2479,7 +2315,6 @@ onBeforeUnmount(() => {
   viewerDashboardConfigCache = null
   viewerDashboardConfigCacheId = null
   viewerDashboardConfigPromise = null
-  currentDeviceFieldsCache.clear()
   currentDeviceFieldsPromise.clear()
   requestedFieldDataPromise.clear()
   lastPlatformCacheScope = undefined
