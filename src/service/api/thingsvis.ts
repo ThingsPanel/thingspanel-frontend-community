@@ -108,6 +108,7 @@ export interface ThingsVisDashboard {
   thumbnail: string | null
   version: number
   canvasConfig: {
+    theme?: string
     mode: string
     width: number
     height: number
@@ -171,6 +172,7 @@ export interface CreateDashboardData {
 }
 
 export interface UpdateDashboardData {
+  expectedVersion?: number
   name?: string
   thumbnail?: string | null
   canvasConfig?: unknown

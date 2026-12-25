@@ -11,6 +11,7 @@ import {
   NEmpty,
   NSpin,
   NSwitch,
+  NSelect,
   NTag,
   NInputNumber,
   NDropdown,
@@ -23,6 +24,7 @@ import {
   getThingsVisDashboards,
   getThingsVisHomeDashboard,
   createThingsVisDashboard,
+  updateThingsVisDashboard,
   duplicateThingsVisDashboard,
   applySuperAdminHomeTemplate,
   deleteThingsVisDashboard,
@@ -42,6 +44,14 @@ import MarketPublishEntry from '@/views/device/config/MarketPublishEntry.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { THINGSVIS_GRID_DEFAULTS } from '@/utils/thingsvis/chart-config-normalizer'
 
+import { themes } from '@/components/thingsvis/gallery/catalog'
+import { buildGalleryDashboard } from '@/components/thingsvis/gallery/dashboard'
+
+const galleryTheme = ref('violet')
+const themeOptions = themes.map(t => ({ label: t.name, value: t.id }))
+const useGallery = ref(false)
+const creating = ref(false)
+const pending = ref<{ id: string; version: number } | null>(null)
 const route = useRoute()
 const { routerPushByKey } = useRouterPush()
 const message = useMessage()
@@ -195,8 +205,40 @@ const loadThumbnails = async (list: DashboardListItem[], request: number) => {
   await processQueue()
 }
 
+watch([useGallery, () => formData.value.canvasMode], ([enabled, mode]) => {
+  if (!formData.value.name || /^组件样式总览 · (网格|固定)布局$/.test(formData.value.name)) {
+    formData.value.name = enabled ? '组件样式总览 · ' + (mode === 'grid' ? '网格' : '固定') + '布局' : ''
+  }
+  if (enabled && mode === 'infinite') formData.value.canvasMode = 'grid'
+})
+
+async function createGallery() {
+  const { name, canvasMode } = formData.value
+  if (canvasMode === 'infinite') return
+  const { loadGalleryMedia } = await import('@/components/thingsvis/gallery/media')
+  const board = buildGalleryDashboard(canvasMode, galleryTheme.value, await loadGalleryMedia())
+  if (!pending.value) {
+    const { data, error } = await createThingsVisDashboard({ name: name.trim(), canvasConfig: board.canvasConfig })
+    if (error || !data?.id) throw Error('看板创建失败')
+    pending.value = { id: data.id, version: data.version }
+  }
+  const { id, version } = pending.value
+  const result = await updateThingsVisDashboard(id, { ...board, expectedVersion: version })
+  if (result.error) throw Error('写入失败')
+  pending.value = null
+  showModal.value = false
+  page.value = 1
+  searchKeyword.value = ''
+  message.success($t('generate.createSuccess'))
+  void fetchDashboards()
+  openEditor(id)
+}
+
 /** 打开新建弹窗 */
 const openCreateModal = () => {
+  pending.value = null
+  useGallery.value = false
+  galleryTheme.value = 'violet'
   formData.value = {
     name: '',
     canvasMode: 'grid',
@@ -213,7 +255,13 @@ const handleCreateDashboard = async () => {
     return
   }
 
+  if (creating.value) return
+  creating.value = true
   try {
+    if (useGallery.value) {
+      await createGallery()
+      return
+    }
     const { error } = await createThingsVisDashboard({
       name: formData.value.name,
       canvasConfig: {
@@ -250,8 +298,10 @@ const handleCreateDashboard = async () => {
       message.error($t('generate.createFailed'))
     }
   } catch (e) {
-    message.error($t('generate.createFailed'))
+    message.error(pending.value ? '看板已创建，组件写入失败。可重试写入同一看板。' : $t('generate.createFailed'))
     console.error(e)
+  } finally {
+    creating.value = false
   }
 }
 
@@ -637,8 +687,34 @@ function selectAction(key: string, dashboard: DashboardListItem) {
     </NCard>
 
     <!-- 新建弹窗 -->
-    <NModal v-model:show="showModal" preset="card" title="新建看板" class="w-500px">
-      <NForm :model="formData">
+    <NModal
+      v-model:show="showModal"
+      preset="card"
+      title="新建看板"
+      :closable="!creating"
+      :mask-closable="!creating"
+      :close-on-esc="!creating"
+      style="width: min(500px, calc(100vw - 24px)); max-height: 92dvh; overflow: auto"
+    >
+      <NForm :model="formData" :disabled="creating || !!pending">
+        <NFormItem label="创建方式">
+          <div class="flex flex-wrap items-center gap-2">
+            <NButton
+              :disabled="creating || !!pending"
+              :type="useGallery ? 'default' : 'primary'"
+              @click="useGallery = false"
+            >
+              空白看板
+            </NButton>
+            <NButton
+              :disabled="creating || !!pending"
+              :type="useGallery ? 'primary' : 'default'"
+              @click="useGallery = true"
+            >
+              组件样式总览
+            </NButton>
+          </div>
+        </NFormItem>
         <NFormItem label="看板名称" path="name">
           <NInput v-model:value="formData.name" placeholder="请输入看板名称" maxlength="50" show-count />
         </NFormItem>
@@ -646,18 +722,22 @@ function selectAction(key: string, dashboard: DashboardListItem) {
         <NFormItem label="画布模式">
           <div class="flex gap-2">
             <NButton
+              :disabled="creating || !!pending"
               :type="formData.canvasMode === 'grid' ? 'primary' : 'default'"
               @click="formData.canvasMode = 'grid'"
             >
               网格布局
             </NButton>
             <NButton
+              :disabled="creating || !!pending"
               :type="formData.canvasMode === 'fixed' ? 'primary' : 'default'"
               @click="formData.canvasMode = 'fixed'"
             >
-              固定尺寸
+              {{ useGallery ? '固定布局' : '固定尺寸' }}
             </NButton>
             <NButton
+              v-if="!useGallery"
+              :disabled="creating || !!pending"
               :type="formData.canvasMode === 'infinite' ? 'primary' : 'default'"
               @click="formData.canvasMode = 'infinite'"
             >
@@ -666,7 +746,15 @@ function selectAction(key: string, dashboard: DashboardListItem) {
           </div>
         </NFormItem>
 
-        <NFormItem v-if="formData.canvasMode === 'fixed'" label="画布尺寸">
+        <NFormItem v-if="useGallery" label="看板主题">
+          <NSelect v-model:value="galleryTheme" :options="themeOptions" />
+        </NFormItem>
+        <p v-if="useGallery" class="text-13px opacity-75">
+          7 组 50 个组件，使用示例数据。{{
+            formData.canvasMode === 'grid' ? '手机上按列重排。' : '按原图比例缩放，纵向滚动。'
+          }}
+        </p>
+        <NFormItem v-if="!useGallery && formData.canvasMode === 'fixed'" label="画布尺寸">
           <div class="flex items-center gap-2">
             <NInputNumber
               v-model:value="formData.canvasWidth"
@@ -689,8 +777,10 @@ function selectAction(key: string, dashboard: DashboardListItem) {
 
       <template #footer>
         <div class="flex justify-end gap-2">
-          <NButton @click="showModal = false">取消</NButton>
-          <NButton type="primary" @click="handleCreateDashboard">{{ $t('generate.create') }}</NButton>
+          <NButton :disabled="creating" @click="showModal = false">取消</NButton>
+          <NButton type="primary" :loading="creating" @click="handleCreateDashboard">
+            {{ pending ? '重试写入' : $t('generate.create') }}
+          </NButton>
         </div>
       </template>
     </NModal>
@@ -830,6 +920,11 @@ function selectAction(key: string, dashboard: DashboardListItem) {
   .visualization-filter-control--search {
     min-width: 0;
     flex: 1;
+  }
+
+  .visualization-toolbar-leading {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .visualization-filter-toolbar :deep(.n-button) {
