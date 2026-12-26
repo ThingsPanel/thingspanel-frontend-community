@@ -40,6 +40,7 @@ import {
 import { canManageDeviceGroups } from '@/service/api/device-group-editor-state'
 import { AddOrEditDevices } from '@/views/device/grouping/components'
 import useLoadingEmpty from '@/hooks/common/use-loading-empty'
+import GroupCalculations from '../calculated/GroupCalculations.vue'
 import DeviceSelectList from '@/views/device/grouping-details/modules/device-select-list.vue'
 import { $t } from '@/locales'
 const themeVars = useThemeVars()
@@ -606,6 +607,9 @@ watch(
             </NFlex>
           </NTabPane>
 
+          <NTabPane name="calculated" :tab="$t('custom.device_details.calculated')">
+            <GroupCalculations v-if="details_data" :key="currentId" :group-id="currentId" :can-save="canManageGroups" />
+          </NTabPane>
           <NTabPane name="$t('common.edit')" :tab="$t('custom.grouping_details.setting')">
             <NButton v-if="canManageGroups" type="primary" @click="showGroupModal">
               {{ $t('custom.grouping_details.edit') }}

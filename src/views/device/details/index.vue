@@ -71,6 +71,12 @@ const baseComponents: TabComponent[] = [
     refreshKey: 0
   },
   {
+    key: 'calculated',
+    name: () => $t('custom.device_details.calculated'),
+    component: markRaw(defineAsyncComponent(() => import('../calculated/DeviceCalculations.vue'))),
+    refreshKey: 0
+  },
+  {
     key: 'join',
     name: () => $t('custom.device_details.join'),
     component: markRaw(NativeDeviceCredentials),
@@ -160,6 +166,7 @@ let pendingDeviceUpdate: { etag: string; id: string; key: string; payloadJSON: s
 function requestedTabKey() {
   const requested = String(route.query.tab ?? '')
   return requested === 'telemetry' ||
+    requested === 'calculated' ||
     requested === 'algorithms' ||
     requested === 'join' ||
     requested === 'automate' ||
@@ -673,7 +680,7 @@ const isEmbeddedHost = computed(() => {
                 :is="component.component"
                 :id="getDeviceId()"
                 :key="
-                  ['telemetry', 'algorithms'].includes(component.key)
+                  ['telemetry', 'algorithms', 'calculated'].includes(component.key)
                     ? `${component.refreshKey}:${getDeviceId()}`
                     : component.refreshKey
                 "

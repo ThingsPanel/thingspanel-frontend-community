@@ -526,7 +526,13 @@ const goBack = () => router.push('/device/thingsmodel')
             </NForm>
           </NTabPane>
           <NTabPane name="model" :tab="$t('device_template.modelDefinition')">
-            <NativeModelDefinition v-if="draft" :model="draft" :saving="saving || publishing" @save="saveDraft" />
+            <NativeModelDefinition
+              v-if="draft"
+              :model-id="modelID"
+              :model="draft"
+              :saving="saving || publishing"
+              @save="saveDraft"
+            />
           </NTabPane>
           <NTabPane name="web-chart" :tab="$t('device_template.webChartConfiguration')">
             <WebChartConfig
