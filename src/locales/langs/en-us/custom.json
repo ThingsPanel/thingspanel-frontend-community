@@ -1,4 +1,5 @@
 {
+  "custom.device_details.calculated": "Calculated fields",
   "custom.connectionTopics.title": "MQTT topics",
   "custom.connectionTopics.publish": "Publish",
   "custom.connectionTopics.subscribe": "Subscribe",

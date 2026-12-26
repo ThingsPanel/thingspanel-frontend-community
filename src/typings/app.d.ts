@@ -1474,6 +1474,7 @@ declare namespace App {
           confirm: string
         }
         device_details: {
+          calculated: string
           sendTime: string
           titleOrContent: string
           notificationType: string

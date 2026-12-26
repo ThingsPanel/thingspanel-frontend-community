@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, h, ref } from 'vue'
 import { NButton, NPopconfirm } from 'naive-ui'
+import ModelCalculations from '../calculated/ModelCalculations.vue'
 import ModelModal from './components/ModelModal.vue'
 import { fromNativeField, toNativeFieldFromEditor } from './native-field-mapping'
 import type { FieldKind, ModelDraft, ModelField } from '@/service/api/thingmodel-native-transport'
@@ -9,7 +10,7 @@ import { $t } from '@/locales'
 type FormRecord = Record<string, any>
 type FieldTab = { kind: FieldKind; label: string }
 
-const props = withDefaults(defineProps<{ model: ModelDraft; saving?: boolean }>(), { saving: false })
+const props = withDefaults(defineProps<{ modelId: string; model: ModelDraft; saving?: boolean }>(), { saving: false })
 const emit = defineEmits<{ save: [model: ModelDraft, onSuccess: () => void] }>()
 
 const tabs: FieldTab[] = [
@@ -18,7 +19,7 @@ const tabs: FieldTab[] = [
   { kind: 'EVENT', label: '事件' },
   { kind: 'COMMAND', label: '命令' }
 ]
-const activeKind = ref<FieldKind>('TELEMETRY')
+const activeKind = ref<FieldKind | 'CALCULATED'>('TELEMETRY')
 const activeKindLabel = computed(() => tabs.find(tab => tab.kind === activeKind.value)?.label || '字段')
 const editing = ref(false)
 const form = ref<FormRecord>({})
@@ -131,6 +132,7 @@ function finishEdit() {
 }
 
 function saveField() {
+  if (activeKind.value === 'CALCULATED') return
   try {
     if (activeKind.value === 'TELEMETRY' && selectedKey.value !== null && form.value.read_write_flag === 'RW') {
       formError.value = '此遥测字段已有可写权限，为避免改变现有语义，请改用命令定义控制操作；本次未保存。'
@@ -222,6 +224,9 @@ function removeField(field: ModelField) {
           :row-key="fieldKey"
           :scroll-x="760"
         />
+      </n-tab-pane>
+      <n-tab-pane name="CALCULATED" :tab="$t('custom.device_details.calculated')">
+        <ModelCalculations :key="modelId" :model-id="modelId" />
       </n-tab-pane>
     </n-tabs>
 
