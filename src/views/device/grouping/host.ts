@@ -10,7 +10,7 @@ import { deviceNative } from '@/service/api/device-native'
 import { deviceGroupNative, DeviceGroupNativeError, createDeviceGroupOperationKey } from '@/service/api/device-group-native'
 import type { GroupManagementHost } from '@tp/device-foundation/group-management/context'
 export const groupManagementHost: GroupManagementHost = {
- tableThemeOverrides, useDelayedListLoading, useLoadingEmpty, useRouterPush, formatDateTime, $t,
+ tableThemeOverrides, useDelayedListLoading, useLoadingEmpty, useRouterPush, formatDateTime: value => formatDateTime(value) ?? '', $t,
  useAuthStore,
  group_columns: (view, remove) => group_columns(view, remove) as ReturnType<GroupManagementHost['group_columns']>,
  deviceNative, deviceGroupNative, DeviceGroupNativeError, createDeviceGroupOperationKey,

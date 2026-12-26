@@ -39,6 +39,12 @@
       ],
       "group-management/*": [
         "src/group-management/*.ts"
+      ],
+      "calculated/*": [
+        "src/calculated/*.ts"
+      ],
+      "calculated/*.vue": [
+        "src/calculated/*.vue"
       ]
     }
   },
