@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ModelCalculations from '../calculated/ModelCalculations.vue'
+import ModelCalculations from '@tp/device-foundation/calculated/ModelCalculations.vue'
 import DeviceActions from '../shared/DeviceActions.vue'
 import { computed, h, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useDelayedListLoading } from '@/hooks/common/delayed-list-loading'
@@ -34,12 +34,12 @@ import {
 import NativeModelProfileForm from '@/views/device/template/components/NativeModelProfile.vue'
 import { EMPTY_NATIVE_RESOURCES, normalizeNativeProfile } from '@/views/device/template/native-model-resources'
 
-const quickModel = ref<ModelSummary | null>(null)
 const router = useRouter()
 const loading = ref(false)
 const showLoading = useDelayedListLoading(loading)
 const creating = ref(false)
 const createVisible = ref(false)
+const quickModel = ref<ModelSummary | null>(null)
 const rows = ref<ModelSummary[]>([])
 const total = ref(0)
 const deleting = ref<string[]>([])
@@ -278,7 +278,7 @@ onActivated(() => {
                   <NTag size="small" :type="statusType(item)" :bordered="false" class="tag-item">
                     {{ lifecycleLabel(item) }}
                   </NTag>
-                  <NButton size="small" text type="primary" style="margin-left: auto" @click.stop="quickModel = item">
+                  <NButton size="small" text type="primary" style="margin-left:auto" @click.stop="quickModel = item">
                     + {{ $t('custom.device_details.calculated') }}
                   </NButton>
                 </div>
@@ -319,13 +319,8 @@ onActivated(() => {
         />
       </template>
     </AdvancedListLayout>
-    <ModelCalculations
-      v-if="quickModel"
-      :key="quickModel.modelID"
-      :model-id="quickModel.modelID"
-      :quick-name="quickModel.name"
-      @close="quickModel = null"
-    />
+    <ModelCalculations v-if="quickModel" :key="quickModel.modelID" :model-id="quickModel.modelID"
+      :quick-name="quickModel.name" @close="quickModel = null" />
     <ModelModal v-model:show="createVisible" title="新建物模型" class="template-create-modal" :busy="creating">
       <NForm :model="form" label-placement="top" :disabled="creating" class="template-create-form">
         <NFormItem label="名称" required>

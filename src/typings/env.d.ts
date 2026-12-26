@@ -9,6 +9,7 @@ declare namespace Env {
 
   /** Interface for import. Meta */
   interface ImportMeta extends ImportMetaEnv {
+    readonly VITE_RESOURCE_PACKAGES_ENABLED?: 'Y' | 'N'
     /** Explicit API origin for local development. */
     readonly VITE_METADATA_CONNECTOR_URL?: string
     /** The base url of the application */

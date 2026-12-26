@@ -25,8 +25,9 @@ vi.mock('@/service/api/thingmodel-native', () => ({
   createOperationKey: () => crypto.randomUUID(),
   ThingModelNativeError: class extends Error {}
 }))
+vi.mock('@/utils/storage', () => ({ localStg: { get: () => 'qa-token' } }))
 vi.mock('@/utils/common/tool', () => ({ getDemoServerUrl: () => '/api/v1' }))
-vi.mock('@/views/device/template/NativeModelDefinition.vue', () => ({ default: { render: () => null } }))
+vi.mock('@tp/device-foundation/model-editor/NativeModelDefinition.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/views/device/template/components/version-history-modal.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/views/device/template/components/step/web-chart-config.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/views/device/template/components/step/app-chart-config.vue', () => ({ default: { render: () => null } }))
@@ -92,6 +93,10 @@ vi.mock('naive-ui', async () => {
     NButton: Button,
     NInput: Input,
     NModal: Modal,
+    NDrawer: Modal,
+    NDrawerContent: Slot,
+    NList: Slot,
+    NListItem: Slot,
     NCard: Slot,
     NAlert: Slot,
     NForm: Slot,

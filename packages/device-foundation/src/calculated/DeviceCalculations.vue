@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NAlert, NButton, NEmpty, NList, NListItem, NSpace, NTag } from 'naive-ui'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { displayValue, letter, request, substitution, type Result } from './api'
 const props = defineProps<{ id: string }>()

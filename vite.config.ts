@@ -28,7 +28,18 @@ export default defineConfig(configEnv => {
         }
       }
     },
-    plugins: [...setupVitePlugins(viteEnv), svgLoader(), setupMpDeviceBuild()],
+    plugins: [{
+        name:'selected-vicons',
+        enforce:'pre',
+        transform(source:string,id:string){
+          if(id.includes('node_modules')||!source.includes('@vicons/'))return null
+          return source.replace(/import\s*\{([\w\s,]+)\}\s*from\s*'@vicons\/(fluent|carbon|tabler|material|ionicons4|ionicons5)'/g,
+           (_:string,names:string,family:string)=>names.split(',').map(n=>n.trim()).filter(Boolean).map(n=>{
+             const parts=n.split(' as ')
+             return "import "+parts[parts.length-1]+" from '@vicons/"+family+"/es/"+parts[0]+".js'"
+           }).join('\n'))
+        }
+      },...setupVitePlugins(viteEnv), svgLoader(), setupMpDeviceBuild()],
     server: {
       host: '0.0.0.0',
       port: 5002,

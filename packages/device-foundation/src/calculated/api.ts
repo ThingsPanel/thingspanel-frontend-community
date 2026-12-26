@@ -1,4 +1,10 @@
-import { localStg } from '@/utils/storage'
+type Host = { token: () => string | null | undefined; operationKey: () => string }
+let host: Host | undefined
+export function setupCalculations(adapter: Host) { host = adapter }
+export function createOperationKey() {
+  if (!host) throw new Error('计算服务未初始化')
+  return host.operationKey()
+}
 import type { Field, Mapping } from './matching'
 
 export type Definition = Mapping & {
@@ -39,7 +45,7 @@ export type Result = {
 }
 
 export async function request<T>(path: string, body?: unknown): Promise<T> {
-  const token = localStg.get('token')
+  const token = host?.token()
   if (!token) throw new Error('请重新登录')
   const response = await fetch('/api/v2/calculated-fields/' + path, {
     method: body ? 'POST' : 'GET',

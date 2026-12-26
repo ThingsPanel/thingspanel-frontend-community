@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { nanoid } from '@sa/utils'
+import RegistrationGroups from '@tp/device-foundation/RegistrationGroups.vue'
+import { initialRegistrationGroups, loadRegistrationGroups, registrationGroupMessages } from '@tp/device-foundation/groups'
+import { useAppStore } from '@/store/modules/app'
+import { deviceGroupNative } from '@/service/api/device-group-native'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { FormInst } from 'naive-ui'
 import { useDialog, useMessage } from 'naive-ui'
@@ -25,6 +29,10 @@ const props = defineProps<{
   // eslint-disable-next-line no-unused-vars
   setDeviceCallback: (device: Device, credentialKind: FirstCredentialKind | null) => void
 }>()
+const appStore = useAppStore()
+const groupText = computed(() => registrationGroupMessages(appStore.locale))
+const initialGroupIds = ref<string[]>([])
+const loadGroups = () => loadRegistrationGroups(query => deviceGroupNative.list(query))
 const formRef = ref<FormInst | null>(null)
 const message = useMessage()
 const dialog = useDialog()
@@ -354,6 +362,10 @@ function handleValidateClick(e: MouseEvent) {
             },
             nanoid()
           )
+          createAttempt.value.payload = {
+            ...createAttempt.value.payload,
+            initialGroupIds: initialRegistrationGroups(initialGroupIds.value, appStore.locale)
+          }
         }
 
         const attempt = createAttempt.value
@@ -414,6 +426,14 @@ onMounted(() => {
         </n-form-item>
         <n-form-item :label="$t('custom.devicePage.label')" path="label">
           <n-dynamic-tags v-model:value="formValue.label" :disabled="Boolean(createAttempt || confirmedDevice)" />
+        </n-form-item>
+        <n-form-item :label="groupText.label">
+          <RegistrationGroups
+            v-model:value="initialGroupIds"
+            :load="loadGroups"
+            :locale="appStore.locale"
+            :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+          />
         </n-form-item>
         <n-form-item :label="$t('device_template.equipmentConfig')" path="device_config_id">
           <n-select

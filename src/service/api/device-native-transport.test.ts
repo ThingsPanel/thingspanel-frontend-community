@@ -471,3 +471,16 @@ test('device number check posts the number to the native endpoint and returns av
     excludeDeviceId: '11111111-1111-4111-8111-111111111111'
   })
 })
+
+test('optional device lookup cancellation reaches the same authenticated tenant-scoped request', async () => {
+  const controller = new AbortController()
+  const { client, seen } = makeClient(async (_, init) => {
+    assert.equal(init?.signal, controller.signal)
+    return new Response(JSON.stringify({ data: { id: 'device/1', name: 'Probe' }, meta: { requestId: 'r1' } }), {
+      headers: { ETag: '"1"' }
+    })
+  })
+  await client.get('device/1', { signal: controller.signal })
+  assert.equal(seen[0].path, '/api/v2/devices/device%2F1')
+  assert.equal(new Headers(seen[0].init?.headers).get('Authorization'), 'Bearer native-token')
+})

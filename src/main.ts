@@ -1,3 +1,6 @@
+import { setupCalculations } from '@tp/device-foundation/calculated/api'
+import { localStg } from '@/utils/storage'
+import { createOperationKey } from '@/service/api/thingmodel-native'
 import { createApp, watch } from 'vue'
 import 'gridstack/dist/gridstack.css'
 import 'gridstack/dist/gridstack-extra.css'
@@ -36,6 +39,7 @@ function debounce<T extends unknown[]>(func: (...args: T) => void, wait: number)
 let recentRoutesCache: any[] | null = null
 
 async function setupApp() {
+  setupCalculations({ token: () => localStg.get('token'), operationKey: createOperationKey })
   const app = createApp(App)
 
   setupStore(app)

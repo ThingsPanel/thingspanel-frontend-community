@@ -53,6 +53,9 @@ importers:
       '@soybeanjs/vue-materials':
         specifier: 0.2.0
         version: 0.2.0(vue@3.5.17(typescript@5.8.3))
+      '@tp/device-foundation':
+        specifier: workspace:0.4.0
+        version: link:packages/device-foundation
       '@vexip-ui/hooks':
         specifier: ^2.4.0
         version: 2.8.0(vue@3.5.17(typescript@5.8.3))
@@ -439,6 +442,25 @@ importers:
       colord:
         specifier: 2.9.3
         version: 2.9.3
+
+  packages/device-foundation:
+    dependencies:
+      '@vicons/ionicons4':
+        specifier: 0.12.0
+        version: 0.12.0
+      lodash:
+        specifier: 4.17.21
+        version: 4.17.21
+    devDependencies:
+      naive-ui:
+        specifier: 2.42.0
+        version: 2.42.0(vue@3.5.17(typescript@5.8.3))
+      vue:
+        specifier: 3.5.17
+        version: 3.5.17(typescript@5.8.3)
+      vue-router:
+        specifier: 4.5.1
+        version: 4.5.1(vue@3.5.17(typescript@5.8.3))
 
   packages/hooks:
     dependencies:

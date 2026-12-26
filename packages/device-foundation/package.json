@@ -1,0 +1,65 @@
+{
+  "name": "@tp/device-foundation",
+  "version": "0.4.0",
+  "type": "module",
+  "files": [
+    "src"
+  ],
+  "exports": {
+    "./groups": "./src/groups.ts",
+    "./model-impact": "./src/model-impact.ts",
+    "./RegistrationGroups.vue": "./src/RegistrationGroups.vue",
+    "./ModelImpact.vue": "./src/ModelImpact.vue",
+    "./model-editor/*.vue": "./src/model-editor/*.vue",
+    "./model-editor/*": "./src/model-editor/*.ts",
+    "./group-management/*.vue": "./src/group-management/*.vue",
+    "./group-management/*": "./src/group-management/*.ts",
+    "./calculated/*.vue": "./src/calculated/*.vue",
+    "./calculated/api": "./src/calculated/api.ts"
+  },
+  "typesVersions": {
+    "*": {
+      "groups": [
+        "src/groups.ts"
+      ],
+      "model-impact": [
+        "src/model-impact.ts"
+      ],
+      "*.vue": [
+        "src/*.vue"
+      ],
+      "model-editor/*.vue": [
+        "src/model-editor/*.vue"
+      ],
+      "model-editor/*": [
+        "src/model-editor/*.ts"
+      ],
+      "group-management/*.vue": [
+        "src/group-management/*.vue"
+      ],
+      "group-management/*": [
+        "src/group-management/*.ts"
+      ],
+      "calculated/api": [
+        "src/calculated/api.ts"
+      ],
+      "calculated/*.vue": [
+        "src/calculated/*.vue"
+      ]
+    }
+  },
+  "devDependencies": {
+    "vue": "3.5.17",
+    "naive-ui": "2.42.0",
+    "vue-router": "4.5.1"
+  },
+  "peerDependencies": {
+    "naive-ui": "^2.42.0",
+    "vue": "^3.4.27",
+    "vue-router": "^4.3.2"
+  },
+  "dependencies": {
+    "@vicons/ionicons4": "0.12.0",
+    "lodash": "4.17.21"
+  }
+}
