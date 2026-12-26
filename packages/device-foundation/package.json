@@ -40,8 +40,8 @@
       "group-management/*": [
         "src/group-management/*.ts"
       ],
-      "calculated/*": [
-        "src/calculated/*.ts"
+      "calculated/api": [
+        "src/calculated/api.ts"
       ],
       "calculated/*.vue": [
         "src/calculated/*.vue"
