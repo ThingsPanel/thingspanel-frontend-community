@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { buildServiceDeviceImportItem } from '@/utils/service-device-import'
+import { parseAccessConfig, previewAccessConfig } from '@/utils/service-access-json'
 // import { useMessage } from "naive-ui";
 import {
   batchAddServiceMenuList,
@@ -16,7 +18,49 @@ const isEdit = ref<any>(false)
 const emit = defineEmits(['getList', 'isEdit'])
 const serviceModals = ref<any>(false)
 const formRef = ref<any>(null)
-const currentStep = ref(1)
+const fileInput = ref<HTMLInputElement>()
+const imported = ref<Record<string, unknown> | null>(null)
+const importedName = ref('')
+const importError = ref('')
+const reading = ref(false)
+const preview = computed(() => previewAccessConfig(imported.value || {}))
+function clearImport() {
+  imported.value = null
+  importedName.value = ''
+  importError.value = ''
+}
+function importText(text: string, name: string) {
+  clearImport()
+  try {
+    imported.value = parseAccessConfig(text)
+    importedName.value = name
+  } catch (error: any) {
+    importError.value = error.message
+  }
+}
+async function onFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  input.value = ''
+  reading.value = true
+  clearImport()
+  try {
+    if (file.size > 1048576) {
+      importError.value = '配置文件应小于 1 MB'
+      return
+    }
+    const text = await file.text()
+    if (serviceModals.value) importText(text, file.name)
+  } catch {
+    importError.value = '文件读取失败，请重新选择'
+  } finally {
+    reading.value = false
+  }
+}
+function onPaste(event: ClipboardEvent) {
+  importText(event.clipboardData?.getData('text/plain') || '', '剪贴板')
+}
 const saving = ref(false)
 
 const service_plugin_id = ref<any>('')
@@ -42,12 +86,14 @@ const rules = ref<any>({
   }
 })
 const openModal: (id: any, row?: any) => void = async (id, row) => {
+  clearImport()
   if (row) {
     // 编辑模式：设置 isEdit 为 true 并填充表单数据
     isEdit.value = true
     Object.assign(form.value, row)
     const voucherData = JSON.parse(row.voucher)
-    Object.assign(form.value.vouchers, voucherData)
+    form.value.vouchers = { ...voucherData }
+    if (voucherData.source_id) importText(row.voucher, '已保存的配置')
     // 从 voucher 解析的数据中回显 auth_type 到选择模式字段
     if (voucherData.auth_type) {
       form.value.auth_type = voucherData.auth_type
@@ -70,25 +116,28 @@ const close: () => void = () => {
   serviceModals.value = false
   form.value = { ...defaultForm }
   form.value.vouchers = {}
-  currentStep.value = 1
+  clearImport()
   // 重置编辑状态
   isEdit.value = false
 }
 
 const submitSevice: () => void = async () => {
   formRef.value?.validate(async errors => {
-    if (errors || saving.value) return
+    if (errors || saving.value || reading.value || importError.value) return
     saving.value = true
 
     try {
-      // 在 vouchers 中添加 auth_type 字段
-      form.value.vouchers.auth_type = form.value.auth_type
-      form.value.voucher = JSON.stringify(form.value.vouchers)
+      const config = imported.value || form.value.vouchers
+      form.value.voucher = JSON.stringify({ ...config, auth_type: form.value.auth_type })
       const data: any = isEdit.value ? await putServiceDrop(form.value) : await createServiceDrop(form.value)
+      if (!data || data.error) return
       const id = isEdit.value ? form.value.id : data?.data?.id
 
+      if (!id) throw new Error('未返回接入点 ID，请先检查接入点列表')
       if (form.value.auth_type === 'auto') {
-        if (!id) throw new Error('接入点保存成功，但未返回接入点 ID，无法同步设备')
+        // If discovery fails after creation, retry against this same access point.
+        form.value.id = id
+        isEdit.value = true
         const pageSize = 100
         const candidates: any[] = []
         let page = 1
@@ -100,7 +149,8 @@ const submitSevice: () => void = async () => {
             page,
             page_size: pageSize
           })
-          const result = response?.data || {}
+          if (response?.error || !response?.data) return
+          const result = response.data
           const items = Array.isArray(result.list) ? result.list : []
           total =
             result.total != null && Number.isFinite(Number(result.total))
@@ -115,20 +165,14 @@ const submitSevice: () => void = async () => {
         const chunkSize = 100
         let imported = 0
         for (let offset = 0; offset < candidates.length; offset += chunkSize) {
-          const deviceList = candidates.slice(offset, offset + chunkSize).map(item => ({
-            device_name: item.device_name || item.device_number,
-            device_number: item.device_number,
-            description: item.description,
-            protocol_config:
-              typeof item.protocol_config === 'string'
-                ? item.protocol_config
-                : JSON.stringify(item.protocol_config || {}),
-            additional_info:
-              typeof item.additional_info === 'string'
-                ? item.additional_info
-                : JSON.stringify(item.additional_info || {})
-          }))
+          const deviceList = candidates.slice(offset, offset + chunkSize).map(item =>
+            buildServiceDeviceImportItem(item.device_number, {
+              ...item,
+              device_name: item.device_name || item.device_number
+            })
+          )
           const batch: any = await batchAddServiceMenuList({ service_access_id: id, device_list: deviceList })
+          if (!batch || batch.error) return
           imported += Array.isArray(batch?.data) ? batch.data.length : 0
         }
 
@@ -184,11 +228,48 @@ defineExpose({ openModal })
         </n-radio-group>
       </n-form-item>
     </n-form>
-    <div class="box">
+    <div class="import-bar">
+      <input
+        ref="fileInput"
+        data-testid="access-json-file"
+        type="file"
+        accept=".json,application/json"
+        hidden
+        @change="onFile"
+      />
+      <NButton :disabled="reading || saving" @click="fileInput?.click()">导入 JSON 配置</NButton>
+      <input
+        class="paste"
+        aria-label="粘贴 JSON 配置"
+        placeholder="或在此粘贴 JSON 配置"
+        readonly
+        :disabled="reading || saving"
+        @paste.prevent="onPaste"
+      />
+      <NButton v-if="imported || importError" text type="primary" @click="clearImport">返回表单填写</NButton>
+    </div>
+    <NAlert v-if="importError" type="error" class="mb-12px">{{ importError }}</NAlert>
+    <div v-else-if="imported" data-testid="access-json-preview" class="preview">
+      <strong>{{ importedName }} · {{ preview.length }} 个字段</strong>
+      <div class="preview-grid">
+        <span v-for="field in preview" :key="field.name">
+          {{ field.name }}
+          <b>{{ field.display }}</b>
+        </span>
+      </div>
+      <small>仅展示常用参数，保存时使用完整配置。接入模式以上方选择为准。</small>
+    </div>
+    <div v-else class="box">
       <FormInput v-model:protocol-config="form.vouchers" :form-elements="formElements"></FormInput>
     </div>
     <div class="footer">
-      <NButton type="primary" class="btn" :loading="saving" :disabled="saving" @click="submitSevice">
+      <NButton
+        type="primary"
+        class="btn"
+        :loading="saving"
+        :disabled="saving || reading || !!importError"
+        @click="submitSevice"
+      >
         {{ $t('card.saveNext') }}
       </NButton>
       <NButton @click="close">{{ $t('common.cancel') }}</NButton>
@@ -197,6 +278,36 @@ defineExpose({ openModal })
 </template>
 
 <style lang="scss" scoped>
+.import-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.paste {
+  color: inherit;
+  background: transparent;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid #8885;
+}
+.preview {
+  padding: 16px;
+  border-radius: 6px;
+  background: #7890b00e;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+.preview-grid b {
+  margin-left: 6px;
+}
 .selectType {
   width: 100%;
 }

@@ -554,7 +554,7 @@ onBeforeUnmount(() => {
             {{
               detail.error_code === 'agent_offline' && detail.state === 'failed'
                 ? tx('主机安装代理离线，请恢复后重试。', 'The host agent is offline. Restore it and retry.')
-                : errorText(detail.error_code, tx)
+                : errorText(detail.error_code, tx, detail)
             }}
           </NAlert>
           <div v-if="detail.state === 'enabled' && canOpenTemplates" class="access-section">

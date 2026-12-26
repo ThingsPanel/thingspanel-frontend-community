@@ -77,6 +77,22 @@ describe('plugin install state view', () => {
 })
 
 describe('operation-specific progress', () => {
+  it('explains a retry during image preparation without masking offline agents elsewhere', () => {
+    const waiting = base({ op_step: 'agent_prepare', error_code: 'agent_offline' })
+    expect(errorText(waiting.error_code, tx, waiting)).toContain('首次安装需要下载镜像')
+    expect(errorText(waiting.error_code, (_, en) => en, waiting)).toContain('image download')
+    const offline = errorText('agent_offline', tx)
+    expect(offline).toContain('不在线')
+    for (const other of [
+      { ...waiting, op_step: 'agent_accept' },
+      { ...waiting, state: 'failed' as const },
+      { ...waiting, desired: 'disabled' }
+    ]) {
+      expect(errorText('agent_offline', tx, other)).toBe(offline)
+    }
+    expect(errorText('agent_rejected', tx, waiting)).toContain('拒绝')
+  })
+
   it('does not show install steps while stopping or uninstalling', () => {
     expect(stepProgress(base({ desired: 'disabled' }))).toEqual([{ step: 'disable', status: 'active' }])
     expect(stepProgress(base({ desired: 'absent', state: 'uninstalling' }))).toEqual([

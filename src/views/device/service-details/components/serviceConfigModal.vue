@@ -76,7 +76,7 @@ const getLists: () => void = async () => {
     // only written once — with options already populated. This prevents
     // NSelect from rendering with undefined options between the two awaits,
     // which caused `createValOptMap` null-pointer crashes on page change.
-    const [{ data }, { data: res }] = await Promise.all([
+    const [{ data, error }, { data: res }] = await Promise.all([
       getServiceListDrop({
         voucher: queryInfo.value.voucher,
         service_type: queryInfo.value.service_type,
@@ -103,6 +103,7 @@ const getLists: () => void = async () => {
       })()
     ])
 
+    if (error) throw error
     const list: any[] = Array.isArray(data?.list) ? data.list : []
     const options = normalizeTemplateOptions(res)
 
@@ -385,7 +386,10 @@ defineExpose({ openModal })
         </NDataTable>
       </div>
       <div class="footer">
-        <NButton type="primary" class="btn" @click="submitSevice">{{ $t('common.confirm') }}</NButton>
+        <NButton :loading="pageData.loading" @click="getLists">重新发现</NButton>
+        <NButton type="primary" class="btn" :disabled="pageData.loading" @click="submitSevice">
+          {{ $t('common.confirm') }}
+        </NButton>
         <NButton v-if="isEdit" @click="backToAccessPointConfig">上一步</NButton>
         <NButton @click="close">{{ $t('common.cancel') }}</NButton>
       </div>
