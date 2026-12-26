@@ -22,6 +22,7 @@ import AdvancedListLayout from '@/components/list-page/index.vue'
 import ItemCard from '@/components/dev-card-item/index.vue'
 import CardGrid from '@/components/card-grid/index.vue'
 import { tableThemeOverrides } from '@/utils/table-theme'
+import { gatewayLink, installations, type Installation } from '@/views/resource-hub/device/edge-install'
 
 defineProps<{ hubView?: string }>()
 const route = useRoute()
@@ -38,12 +39,43 @@ const queryData = ref({
 })
 
 // 数据
-const deviceConfigList = ref([] as DeviceAccessTemplate[])
+const deviceConfigList = ref([] as GatewayTemplateRow[])
 const dataTotal = ref(0)
 const loading = ref(false)
 const listError = ref('')
 const coverUrls = ref<Record<string, string>>({})
 let requestSequence = 0
+type GatewayTemplateRow = DeviceAccessTemplate & { gatewayInstallation?: Installation }
+
+function installedTemplateRow(record: Installation): GatewayTemplateRow {
+  return {
+    id: record.local_template_id,
+    tenantId: '',
+    createdAt: '',
+    updatedAt: '',
+    createdBy: '',
+    updatedBy: '',
+    resourceVersion: 0,
+    name: record.template_name || record.model || record.device_name || '网关设备模板',
+    description: null,
+    brand: null,
+    productName: null,
+    modelNumber: record.model || null,
+    tags: [],
+    configuration: { deviceKind: 'subdevice' } as DeviceAccessTemplate['configuration'],
+    administrativeState: 'enabled',
+    imageAssetId: null,
+    deviceCount: 1,
+    gatewayInstallation: record
+  }
+}
+
+function matchesInstalledTemplate(row: GatewayTemplateRow, keyword: string) {
+  if (!keyword) return true
+  const record = row.gatewayInstallation
+  return [row.name, row.modelNumber, record?.model, record?.device_name, record?.template_name]
+    .some(value => String(value || '').toLowerCase().includes(keyword.toLowerCase()))
+}
 
 async function loadCoverUrls(items: DeviceAccessTemplate[], sequence: number) {
   const assetIds = [...new Set(items.map(item => item.imageAssetId).filter((id): id is string => Boolean(id)))]
@@ -77,16 +109,47 @@ const getData = async () => {
   loading.value = true
   listError.value = ''
   try {
-    const result = await templateNative.list({
-      page: queryData.value.page,
-      pageSize: queryData.value.pageSize,
-      ...(queryData.value.name.trim() ? { search: queryData.value.name.trim() } : {})
-    })
+    const pageSize = queryData.value.pageSize
+    const keyword = queryData.value.name.trim()
+    const [installedRecords, firstPage] = await Promise.all([
+      installations().catch(() => []),
+      templateNative.list({
+        page: 1,
+        pageSize,
+        ...(keyword ? { search: keyword } : {})
+      })
+    ])
+    const installedRows: GatewayTemplateRow[] = [...new Map<string, GatewayTemplateRow>(
+      installedRecords.map(record => [record.local_template_id, installedTemplateRow(record)] as const)
+    ).values()]
+      .filter(row => matchesInstalledTemplate(row, keyword))
+      .filter(row => !firstPage.items.some(item => item.id === row.id))
+    const offset = (queryData.value.page - 1) * pageSize
+    const pageInstalled = installedRows.slice(offset, offset + pageSize)
+    const remainingCount = pageSize - pageInstalled.length
+    const nativeOffset = Math.max(0, offset - installedRows.length)
+    const nativeStartPage = Math.floor(nativeOffset / pageSize) + 1
+    let nativeItems: DeviceAccessTemplate[] = []
+    let nativeTotal = firstPage.total
+    let remotePage = nativeStartPage
+    let remoteOffset = nativeOffset % pageSize
+    while (nativeItems.length < remainingCount && remotePage <= Math.ceil(nativeTotal / pageSize)) {
+      const result = remotePage === 1 ? firstPage : await templateNative.list({
+        page: remotePage,
+        pageSize,
+        ...(keyword ? { search: keyword } : {})
+      })
+      nativeTotal = result.total
+      nativeItems.push(...result.items.slice(remoteOffset, remoteOffset + remainingCount - nativeItems.length))
+      if (!result.items.length) break
+      remoteOffset = 0
+      remotePage += 1
+    }
     if (sequence === requestSequence) {
-      deviceConfigList.value = result.items
-      dataTotal.value = result.total
+      deviceConfigList.value = [...pageInstalled, ...nativeItems]
+      dataTotal.value = installedRows.length + nativeTotal
       coverUrls.value = {}
-      void loadCoverUrls(result.items, sequence)
+      void loadCoverUrls(deviceConfigList.value, sequence)
     }
   } catch (error) {
     if (sequence === requestSequence) {
@@ -127,6 +190,14 @@ const openTemplateEditor = (id: string) => {
   })
 }
 
+const openTemplate = (row: GatewayTemplateRow) => {
+  if (row.gatewayInstallation) {
+    void router.push(gatewayLink('template', row.gatewayInstallation.local_template_id))
+    return
+  }
+  openTemplateEditor(row.id)
+}
+
 // 设备类型映射
 const deviceTypeMap = {
   standalone: $t('generate.direct-connected-device'),
@@ -143,13 +214,13 @@ const columns = computed(() => [
     ellipsis: {
       tooltip: true
     },
-    render: (row: any) => {
+    render: (row: GatewayTemplateRow) => {
       return h(
         NButton,
         {
           text: true,
           type: 'primary',
-          onClick: () => openTemplateEditor(row.id)
+          onClick: () => openTemplate(row)
         },
         { default: () => row.name }
       )
@@ -176,8 +247,8 @@ const columns = computed(() => [
     title: $t('common.actions'),
     key: 'actions',
     width: 240,
-    render: (row: DeviceAccessTemplate) =>
-      canWrite.value
+    render: (row: GatewayTemplateRow) =>
+      canWrite.value && !row.gatewayInstallation
         ? h(DeviceActions, {
             name: row.name,
             allowCopy: true,
@@ -391,7 +462,7 @@ const availableViews = [
                 :subtitle="deviceTypeMap[item.configuration.deviceKind]"
                 :device-config-id="item.id"
                 :isStatus="false"
-                @click-card="openTemplateEditor(item.id)"
+                @click-card="openTemplate(item)"
               >
                 <template #subtitle-icon>
                   <SvgIcon :local-icon="getDeviceIconName(item.configuration.deviceKind)" class="image-icon" />
@@ -400,7 +471,7 @@ const availableViews = [
                 <!-- 模板操作固定在右上角 -->
                 <template #top-right-icon>
                   <DeviceActions
-                    v-if="canWrite"
+                    v-if="canWrite && !item.gatewayInstallation"
                     :name="item.name"
                     allow-copy
                     @edit="handleEdit(item.id)"

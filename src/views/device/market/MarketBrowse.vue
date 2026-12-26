@@ -10,6 +10,7 @@
  */
 import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { useNativeMarketLinks } from '@/views/resource-hub/device/native-market-links'
 import { useRouter } from 'vue-router'
 import { useDebounceFn } from '@vueuse/core'
 import {
@@ -61,6 +62,7 @@ const props = withDefaults(
 
 const { locale } = useI18n()
 const router = useRouter()
+const { localDashboard } = useNativeMarketLinks()
 const dialog = useDialog()
 const message = useMessage()
 const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
@@ -290,6 +292,12 @@ async function handleViewDetail(item: MarketBundleListItem) {
  * 下载模板到本地模板库
  */
 async function handleDownload(item: MarketBundleListItem) {
+  const dashboardId = localDashboard(item.bundleKey, item.latestVersion)
+  if (dashboardId) {
+    detailDrawerVisible.value = false
+    await router.push({ path: '/visualization/thingsvis', query: { id: dashboardId } })
+    return
+  }
   if (!isLoggedIn()) {
     pendingDownloadBundle.value = item
     marketLoginRef.value?.open()
@@ -512,7 +520,7 @@ onMounted(() => {
                   :loading="downloadingBundleKey === item.bundleKey"
                   @click="handleDownload(item)"
                 >
-                  {{ $t('market.browse.downloadTemplate') }}
+                  {{ localDashboard(item.bundleKey, item.latestVersion) ? '查看看板' : $t('market.browse.downloadTemplate') }}
                 </NButton>
               </template>
             </ResourceTile>
@@ -567,7 +575,7 @@ onMounted(() => {
                       :loading="downloadingBundleKey === item.bundleKey"
                       @click="handleDownload(item)"
                     >
-                      {{ $t('market.browse.downloadTemplate') }}
+                      {{ localDashboard(item.bundleKey, item.latestVersion) ? '查看看板' : $t('market.browse.downloadTemplate') }}
                     </NButton>
                   </div>
                 </div>
@@ -610,7 +618,7 @@ onMounted(() => {
                         :loading="downloadingBundleKey === item.bundleKey"
                         @click="handleDownload(item)"
                       >
-                        {{ $t('market.browse.downloadTemplate') }}
+                        {{ localDashboard(item.bundleKey, item.latestVersion) ? '查看看板' : $t('market.browse.downloadTemplate') }}
                       </NButton>
                     </div>
                   </td>
@@ -636,6 +644,7 @@ onMounted(() => {
       v-model:visible="detailDrawerVisible"
       v-model:version="currentVersion"
       :bundle="currentDetail"
+      :local-dashboard="localDashboard(currentDetail?.bundleKey, currentVersion)"
       :bindings="currentBindings"
       :loading="loadingDetail"
       @download="handleDownload"
