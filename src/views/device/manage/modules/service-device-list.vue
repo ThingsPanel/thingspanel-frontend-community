@@ -3,8 +3,12 @@ import { h, ref, watch, onBeforeUnmount } from 'vue'
 import { NButton, NTag, type DataTableColumns } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { deviceList } from '@/service/api/device'
-import { formatDateTime } from '@/utils/common/datetime'
-import { serviceDeviceFilters, serviceDevicePage, type ServiceDeviceRow } from '@/views/device/service-devices'
+import {
+  serviceReportTime,
+  serviceDeviceFilters,
+  serviceDevicePage,
+  type ServiceDeviceRow
+} from '@/views/device/service-devices'
 
 const props = defineProps<{ accessId: string; accessName: string }>()
 const router = useRouter()
@@ -99,7 +103,7 @@ const columns: DataTableColumns<ServiceDeviceRow> = [
     minWidth: 140,
     render: row => row.device_config_name || '未绑定模板'
   },
-  { title: '最近上报', key: 'ts', minWidth: 180, render: row => (row.ts ? formatDateTime(row.ts) : '暂无数据') }
+  { title: '最近上报', key: 'ts', minWidth: 180, render: row => serviceReportTime(row.ts) }
 ]
 </script>
 

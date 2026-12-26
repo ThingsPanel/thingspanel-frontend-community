@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onBeforeUnmount, computed } from 'vue'
-import dayjs from 'dayjs'
+import { serviceReportTime } from '@/views/device/service-devices'
 import { request } from '@/service/request'
 import { telemetryDataCurrent } from '@/service/api/device'
 
@@ -129,7 +129,7 @@ defineExpose({ show })
                 {{ typeof r.value === 'object' ? JSON.stringify(r.value) : String(r.value) }}
               </n-text>
             </td>
-            <td>{{ dayjs(r.ts).format('YYYY-MM-DD HH:mm:ss') }}</td>
+            <td>{{ serviceReportTime(r.ts) }}</td>
           </tr>
         </tbody>
       </n-table>

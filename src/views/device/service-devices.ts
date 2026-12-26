@@ -1,3 +1,5 @@
+import dayjs from 'dayjs'
+
 // V1 service devices and native devices have independent identifiers. Only an explicit
 // service source may use these read-only adapters; never fall back after a native error.
 export interface ServiceDeviceRow {
@@ -59,4 +61,10 @@ export function serviceReadings(data: DeviceManagement.telemetryData[] | null, i
     throw new Error('三方设备遥测格式异常，请刷新重试')
   }
   return data.map(({ key, value, ts, label, unit }) => ({ key, value, ts, label, unit, device_id: id }))
+}
+
+export function serviceReportTime(value: unknown) {
+  if ((typeof value !== 'string' && typeof value !== 'number') || !value) return '暂无上报时间'
+  const time = dayjs(value)
+  return time.isValid() && time.valueOf() > 0 ? time.format('YYYY-MM-DD HH:mm:ss') : '暂无上报时间'
 }

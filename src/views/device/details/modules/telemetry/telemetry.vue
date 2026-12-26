@@ -5,7 +5,7 @@ import dayjs from 'dayjs'
 import { useWebSocket } from '@vueuse/core'
 import { MovingNumbers } from 'moving-numbers-vue3'
 import { telemetryDataCurrent } from '@/service/api/device'
-import { serviceReadings } from '@/views/device/service-devices'
+import { serviceReadings, serviceReportTime } from '@/views/device/service-devices'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
 import NativeDeviceSimulator from './native-device-simulator.vue'
 import { latestRowsFromReadings } from '@/service/api/device-runtime-rows'
@@ -296,7 +296,7 @@ onUnmounted(() => {
           </template>
           <template #footer>
             <div class="flex justify-end">
-              {{ i.ts ? dayjs(i.ts).format('YYYY-MM-DD HH:mm:ss') : nowTime }}
+              {{ serviceSource ? serviceReportTime(i.ts) : i.ts ? dayjs(i.ts).format('YYYY-MM-DD HH:mm:ss') : nowTime }}
             </div>
           </template>
         </n-card>

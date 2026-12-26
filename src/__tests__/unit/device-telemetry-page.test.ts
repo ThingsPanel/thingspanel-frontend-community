@@ -71,11 +71,12 @@ describe('device telemetry page (native latest readings)', () => {
   })
 
   it('renders real service values on the same cards and refreshes without native mutation or history controls', async () => {
-    current.mockResolvedValue({ data: [{ device_id: deviceId, key: 'power', value: 0, ts: '2026-12-26T10:00:00Z' }] })
+    current.mockResolvedValue({ data: [{ device_id: deviceId, key: 'power', value: 0 }] })
     const wrapper = await mountPage({ access_way: 'B' })
     expect(current).toHaveBeenCalledWith(deviceId)
     expect(runtime.listReadings).not.toHaveBeenCalled()
     expect(wrapper.find('[data-reading-key="power"]').text()).toContain('0')
+    expect(wrapper.text()).toContain('暂无上报时间')
     expect(wrapper.text()).not.toContain('模拟上报')
     expect(socket.open).not.toHaveBeenCalled()
     current.mockResolvedValue({
