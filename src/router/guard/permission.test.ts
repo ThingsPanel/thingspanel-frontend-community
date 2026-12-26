@@ -6,11 +6,14 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 
 // Run the production route definitions and guard with isolated store dependencies.
 function loadModule(path: URL, dependencies: Record<string, unknown>) {
-  const { outputText } = ts.transpileModule(readFileSync(path, 'utf8'), {
+  // CommonJS has no Vite import.meta.env. Use the default feature flags in this router fixture.
+  const source = readFileSync(path, 'utf8').replaceAll('import.meta.env.', 'viteEnv.')
+  const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS }
   })
   const module = { exports: {} as any }
-  new Function('require', 'module', 'exports', outputText)(
+  new Function('viteEnv', 'require', 'module', 'exports', outputText)(
+    {},
     (id: string) => {
       if (!(id in dependencies)) throw new Error(`Unexpected dependency ${id}`)
       return dependencies[id]
