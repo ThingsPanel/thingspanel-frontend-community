@@ -1,3 +1,5 @@
+import { alarmSubjectNames } from '@/utils/alarm-subjects'
+import { deviceNative } from './device-native'
 import { formatAlarmEvidence } from '@/utils/alarm-presentation'
 /**
  * 告警页面的数据入口。
@@ -278,6 +280,10 @@ export async function alarmHistory(query: {
       descriptions[rule.id] = rule.definition.description ?? ''
     })
 
+    const subjectNames = await alarmSubjectNames(
+      res.alarms.map(alarm => alarm.subject_id),
+      async id => (await deviceNative.get(id)).device.name
+    )
     const rows = res.alarms.map(alarm => ({
       id: alarm.id,
       create_at: alarm.opened_at,
@@ -285,13 +291,11 @@ export async function alarmHistory(query: {
       alarm_status: alarm.level ?? '',
       state: alarm.state,
       cleared_at: alarm.cleared_at ?? null,
-      // 新模型的告警只带 subject_id（触发对象）和 state，不再有旧的 content 文本。
-      // 直接把它拼成「原因」会让客户看到一串 UUID，所以优先用证据/维度，
-      // 两者都没有时明确写成「对象」，至少读得懂这是什么。
-      content: formatAlarmEvidence(alarm.last_evidence) || alarm.dimension || `对象 ${alarm.subject_id ?? ''}`.trim(),
+      content: formatAlarmEvidence(alarm.last_evidence) || alarm.dimension ||
+        subjectNames.get(alarm.subject_id ?? '') || `对象 ${alarm.subject_id ?? ''}`.trim(),
       description: descriptions[alarm.policy_id] || '',
       // 详情里的设备表要能列出来，subject_id 就是触发告警的那台设备。
-      alarm_device_list: alarm.subject_id ? [{ id: alarm.subject_id, name: '' }] : [],
+      alarm_device_list: alarm.subject_id ? [{ id: alarm.subject_id, name: subjectNames.get(alarm.subject_id) ?? '' }] : [],
       acked_at: alarm.acked_at ?? null,
       acked_by: alarm.acked_by ?? ''
     }))

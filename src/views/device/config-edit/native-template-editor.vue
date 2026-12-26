@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+import ModelImpact from '@tp/device-foundation/ModelImpact.vue'
+import { modelBindingChanged, readModelImpact } from '@tp/device-foundation/model-impact'
 import { computed, h, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
@@ -51,6 +54,7 @@ import { protocolName, protocolOptions } from './protocol-options'
 
 type TemplateConfiguration = DeviceAccessTemplate['configuration']
 type DeviceKind = TemplateConfiguration['deviceKind']
+const { locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const message = useMessage()
@@ -63,6 +67,7 @@ const pageTitle = computed(() => (isEdit.value ? '编辑设备模板' : '新建�
 
 const loading = ref(false)
 const saving = ref(false)
+const modelImpact = ref<InstanceType<typeof ModelImpact>>()
 const loadError = ref('')
 const conflict = ref(false)
 const etag = ref('')
@@ -668,6 +673,19 @@ async function save() {
       return
     }
     const fingerprint = `${id}\n${etag.value}\n${JSON.stringify(patch)}`
+    const beforeModel = original.value?.configuration.model ?? null
+    const afterModel = patch.configuration?.model ?? (patch.configuration ? null : beforeModel)
+    if (modelBindingChanged(beforeModel, afterModel)) {
+      const preview = await readModelImpact(original.value!.name, beforeModel, afterModel,
+        () => templateNative.references(id, { page: 1, pageSize: 20 }))
+      if (epoch !== routeEpoch || sequence !== writeSequence) return
+      if (!await modelImpact.value?.confirm(preview)) return
+      if (epoch !== routeEpoch || sequence !== writeSequence) return
+      if (fingerprint !== `${templateID.value}\n${etag.value}\n${JSON.stringify(changedTemplateFields())}`) {
+        message.warning('模板内容已变化，请重新保存并确认影响范围。')
+        return
+      }
+    }
     await templateNative.update(id, patch, etag.value, keyForWrite('update', fingerprint))
     if (epoch !== routeEpoch || sequence !== writeSequence) return
     pendingUpdate = null
@@ -706,6 +724,7 @@ function goBack() {
 </script>
 
 <template>
+  <ModelImpact ref="modelImpact" :locale="locale" />
   <div class="native-template-editor">
     <NCard :title="pageTitle">
       <NSpin :show="loading">

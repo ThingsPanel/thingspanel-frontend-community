@@ -58,7 +58,6 @@ export function createViteProxy(env: Env.ImportMeta) {
     'devices',
     'device-access-templates',
     'device-groups',
-    'calculated-fields',
     'device-group-tree',
     'device-statistics',
     'device-status-summaries',

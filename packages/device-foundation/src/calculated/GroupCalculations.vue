@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { NAlert, NButton, NInput, NList, NListItem, NRadioButton, NRadioGroup, NSelect, NSpace, NSwitch } from 'naive-ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { displayValue, request } from './api'
 const props = defineProps<{ groupId: string; canSave: boolean }>()
