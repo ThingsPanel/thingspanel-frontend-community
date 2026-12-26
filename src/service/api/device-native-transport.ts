@@ -47,7 +47,7 @@ export interface DeviceNativeClient {
   statistics(query?: DeviceStatisticsQuery): Promise<DeviceStatistics>
   /** Advice for forms only; the database unique index is the real guard. */
   checkNumber(deviceNumber: string, excludeDeviceId?: string): Promise<{ deviceNumber: string; available: boolean }>
-  get(id: string): Promise<{ device: Device; etag: string }>
+  get(id: string, options?: { signal?: AbortSignal }): Promise<{ device: Device; etag: string }>
   readTemplateBinding(id: string): Promise<{ binding: DeviceTemplateBinding; etag: string }>
   create(body: CreateDevice, idempotencyKey: string): Promise<{ device: Device; etag?: string; location: string }>
   update(
@@ -158,12 +158,12 @@ export function createDeviceNativeClient(options: DeviceNativeOptions): DeviceNa
       )
       return data
     },
-    async get(id) {
+    async get(id, options) {
       const { data: device, response } = await request<Device, DeviceNativeError>(
         `/api/v2/devices/${encodeURIComponent(id)}`,
         200,
         (status, body) => new DeviceNativeError(status, body),
-        { method: 'GET' }
+        { method: 'GET', signal: options?.signal }
       )
       return { device, etag: requireNativeStrongEtag(response.headers.get('ETag'), 'Device') }
     },

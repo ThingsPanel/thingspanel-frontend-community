@@ -282,7 +282,7 @@ export async function alarmHistory(query: {
 
     const subjectNames = await alarmSubjectNames(
       res.alarms.map(alarm => alarm.subject_id),
-      async id => (await deviceNative.get(id)).device.name
+      async (id, signal) => (await deviceNative.get(id, { signal })).device.name
     )
     const rows = res.alarms.map(alarm => ({
       id: alarm.id,
@@ -291,11 +291,16 @@ export async function alarmHistory(query: {
       alarm_status: alarm.level ?? '',
       state: alarm.state,
       cleared_at: alarm.cleared_at ?? null,
-      content: formatAlarmEvidence(alarm.last_evidence) || alarm.dimension ||
-        subjectNames.get(alarm.subject_id ?? '') || `对象 ${alarm.subject_id ?? ''}`.trim(),
+      content:
+        formatAlarmEvidence(alarm.last_evidence) ||
+        alarm.dimension ||
+        subjectNames.get(alarm.subject_id ?? '') ||
+        `对象 ${alarm.subject_id ?? ''}`.trim(),
       description: descriptions[alarm.policy_id] || '',
       // 详情里的设备表要能列出来，subject_id 就是触发告警的那台设备。
-      alarm_device_list: alarm.subject_id ? [{ id: alarm.subject_id, name: subjectNames.get(alarm.subject_id) ?? '' }] : [],
+      alarm_device_list: alarm.subject_id
+        ? [{ id: alarm.subject_id, name: subjectNames.get(alarm.subject_id) ?? '' }]
+        : [],
       acked_at: alarm.acked_at ?? null,
       acked_by: alarm.acked_by ?? ''
     }))
