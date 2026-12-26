@@ -61,6 +61,12 @@ onBeforeUnmount(() => {
   generation++
 })
 
+function resetSearch(resetStatus = false) {
+  search.value = ''
+  if (resetStatus) online.value = null
+  void load()
+}
+
 function details(id: string) {
   router.push({ path: '/device/details', query: { d_id: id, source: 'service', tab: 'telemetry' } })
 }
@@ -122,10 +128,7 @@ const columns: DataTableColumns<ServiceDeviceRow> = [
         placeholder="搜索设备名称或编号"
         :maxlength="36"
         @keyup.enter="load()"
-        @clear="
-          search = ''
-          load()
-        "
+        @clear="resetSearch()"
       />
       <n-select
         v-model:value="online"
@@ -138,16 +141,7 @@ const columns: DataTableColumns<ServiceDeviceRow> = [
         ]"
       />
       <n-button type="primary" :loading="busy" @click="load()">查询</n-button>
-      <n-button
-        :disabled="busy"
-        @click="
-          search = ''
-          online = null
-          load()
-        "
-      >
-        重置
-      </n-button>
+      <n-button :disabled="busy" @click="resetSearch(true)">重置</n-button>
     </n-space>
     <n-alert v-if="error" type="error" class="mb-12px">{{ error }}</n-alert>
     <n-data-table
