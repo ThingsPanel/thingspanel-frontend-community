@@ -55,12 +55,20 @@ export function buildServiceDeviceImportItem(
     throw new Error(`设备 ${deviceNumber} 缺少名称，请刷新列表后重新选择设备`)
   }
 
+  let protocol = serializeServiceDeviceJSONField(draft.protocol_config, '通信配置')
+  if (protocol) {
+    const mapping = JSON.parse(protocol)
+    if (mapping && typeof mapping === 'object' && !Array.isArray(mapping) && !mapping.device_number) {
+      protocol = JSON.stringify({ ...mapping, device_number: deviceNumber })
+    }
+  }
+
   return {
     device_number: deviceNumber,
     device_name: draft.device_name,
     description: draft.description,
     device_config_id: draft.device_config_id || undefined,
-    protocol_config: serializeServiceDeviceJSONField(draft.protocol_config, '通信配置'),
+    protocol_config: protocol,
     additional_info: serializeServiceDeviceJSONField(draft.additional_info, '附加信息')
   }
 }

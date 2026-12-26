@@ -56,3 +56,10 @@ test('rejects a paginated selection without its device draft instead of guessing
     /无法读取设备 svc-device-4 的导入信息，请刷新列表后重新选择设备/
   )
 })
+
+test('preserves the external device number for rediscovery without losing connector mappings', () => {
+  for (const protocol_config of [{ remote_id: 'dm-100' }, '{"remote_id":"dm-100"}']) {
+    const item = buildServiceDeviceImportItem('tp-external-94', { device_name: 'PLC', protocol_config })
+    assert.deepEqual(JSON.parse(item.protocol_config!), { device_number: 'tp-external-94', remote_id: 'dm-100' })
+  }
+})

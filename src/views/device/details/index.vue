@@ -6,6 +6,8 @@ import { useLoading } from '@sa/hooks'
 import { useWebSocket } from '@vueuse/core'
 import { $t } from '@/locales'
 import { toDeviceDetailView } from '@/views/device/detail-view'
+import { deviceDetail } from '@/service/api/device'
+import { serviceDeviceDetail } from '@/views/device/service-devices'
 import { deviceNative, type UpdateDevice } from '@/service/api/device-native'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
 import { templateNative } from '@/service/api/template-native'
@@ -21,6 +23,7 @@ import { isDeviceDetailDemo } from '@/utils/device-detail-demo-data'
 import NativeDeviceCredentials from '@/views/device/details/modules/native-device-credentials.vue'
 import NativeDeviceInfo from '@/views/device/details/modules/native-device-info.vue'
 const route = useRoute()
+const serviceSource = computed(() => route.query.source === 'service')
 const { query } = useRoute()
 let { d_id } = query
 
@@ -238,6 +241,14 @@ function isDeviceStatusFrame(payload: unknown, inheritedDeviceId?: unknown): boo
 async function refreshRuntimeState(id: string, currentRequestId = detailRequestId) {
   const stateFrameVersion = ++onlineFrameVersion
   try {
+    if (serviceSource.value) {
+      const { data } = await deviceDetail(id)
+      if (currentRequestId !== detailRequestId || stateFrameVersion !== onlineFrameVersion || id !== getDeviceId())
+        return
+      device_is_online.value = serviceDeviceDetail(data, id).is_online
+      runtimeStateError.value = ''
+      return
+    }
     const state = await deviceRuntimeNative.readRuntimeState(id)
     if (currentRequestId !== detailRequestId || stateFrameVersion !== onlineFrameVersion || id !== getDeviceId()) return
     runtimeUnregistered.value = state.connectivity === 'unknown' && state.reason === 'runtime_unregistered'
@@ -298,6 +309,22 @@ const getDeviceDetail = async () => {
     return
   }
   try {
+    if (serviceSource.value) {
+      if (!/^[a-zA-Z0-9_-]{1,64}$/.test(id)) throw new Error('无效的设备 ID')
+      const result = await deviceDetail(id)
+      if (currentRequestId !== detailRequestId) return
+      const device = serviceDeviceDetail(result.data, id)
+      deviceData.value = device
+      name.value = device.name
+      device_is_online.value = device.is_online
+      device_type.value = ''
+      deviceETag = ''
+      importedTemplateName.value = device.device_config_name
+      components.value = baseComponents.filter(item => item.key === 'telemetry').map(item => ({ ...item }))
+      ensureActiveTab()
+      send(JSON.stringify({ device_id: id, token: localStg.get('token') }))
+      return
+    }
     let { device, etag } = await deviceNative.get(id)
     if (currentRequestId !== detailRequestId) return
     let waitForConnector = false
@@ -431,9 +458,14 @@ onBeforeMount(() => {
 })
 
 watch(
-  () => [route.query.d_id, route.query.tab],
-  async ([newId], [oldId]) => {
-    if (newId !== oldId) {
+  () => [route.query.d_id, route.query.tab, route.query.source],
+  async ([newId, , source], [oldId, , oldSource]) => {
+    if (newId !== oldId || source !== oldSource) {
+      showDialog.value = false
+      showAlarmHistory.value = false
+      showStatusHistoryDialog.value = false
+      deviceData.value = {}
+      name.value = ''
       d_id = newId
       components.value = []
       tabValue.value = ''
@@ -530,7 +562,8 @@ const isEmbeddedHost = computed(() => {
         <div class="device-details-title-row">
           <span class="device-details-title">{{ name || '--' }}</span>
           <NTag v-if="isDemoDevice" size="small" type="warning" :bordered="false">演示数据</NTag>
-          <NButton secondary :disabled="!deviceData.id" @click="editConfig">
+          <NTag v-if="serviceSource" size="small" type="info">三方接入</NTag>
+          <NButton v-else secondary :disabled="!deviceData.id" @click="editConfig">
             {{ $t('common.edit') }}
           </NButton>
         </div>
@@ -593,6 +626,10 @@ const isEmbeddedHost = computed(() => {
             <span class="device-details-meta-label">ID:</span>
             <span>{{ getDeviceId() || '--' }}</span>
           </div>
+          <div v-if="serviceSource" class="device-details-meta-item">
+            <span class="device-details-meta-label">设备编号</span>
+            <span>{{ deviceData.device_number || '--' }}</span>
+          </div>
           <div class="device-details-meta-item">
             <span class="device-details-meta-label">{{ $t('custom.devicePage.configTemplate') }} :</span>
             <span v-if="importedTemplateName">{{ importedTemplateName }}</span>
@@ -608,7 +645,10 @@ const isEmbeddedHost = computed(() => {
             </span>
           </div>
           <!-- 在线/离线，弹窗展示详情 -->
-          <NButton quaternary size="small" @click="showStatusHistoryDialog = true">
+          <NTag v-if="serviceSource" :type="device_is_online === 1 ? 'success' : 'default'">
+            {{ device_is_online === 1 ? '在线' : device_is_online === 0 ? '离线' : '状态未知' }}
+          </NTag>
+          <NButton v-else quaternary size="small" @click="showStatusHistoryDialog = true">
             <!-- <span class="mr-2">{{ $t('generate.status') }}:</span> -->
             <SvgIcon
               local-icon="CellTowerRound"
@@ -635,7 +675,7 @@ const isEmbeddedHost = computed(() => {
             <!-- 历史记录 -->
             <SvgIcon local-icon="history" style="margin-left: 5px" class="text-18px text-primary" />
           </NButton>
-          <NButton quaternary size="small" @click="showAlarmHistory = true">
+          <NButton v-if="!serviceSource" quaternary size="small" @click="showAlarmHistory = true">
             <template #icon><SvgIcon local-icon="AlertFilled" /></template>
             {{ $t('common.alarmHistory') }}
           </NButton>

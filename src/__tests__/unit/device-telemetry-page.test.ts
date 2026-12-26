@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import Telemetry from '@/views/device/details/modules/telemetry/telemetry.vue'
 
 const deviceId = '7c1bdb51-842a-4baa-8f58-4cb27f7132fd'
-const { runtime, socket } = vi.hoisted(() => ({
+const { runtime, socket, current } = vi.hoisted(() => ({
+  current: vi.fn(),
   runtime: { listReadings: vi.fn() },
   socket: {
     send: vi.fn(),
@@ -14,6 +15,7 @@ const { runtime, socket } = vi.hoisted(() => ({
   }
 }))
 
+vi.mock('@/service/api/device', () => ({ telemetryDataCurrent: current }))
 vi.mock('@/service/api/device-runtime-native', () => ({ deviceRuntimeNative: runtime }))
 vi.mock('@vueuse/core', () => ({
   useWebSocket: (_url: string, options: { onConnected: (socket: WebSocket) => void }) => {
@@ -48,9 +50,9 @@ const reading = (identifier: string, value: unknown) => ({
   aggregation: 'last'
 })
 
-async function mountPage() {
+async function mountPage(deviceData = {}) {
   const wrapper = mount(Telemetry, {
-    props: { id: deviceId, deviceData: {} },
+    props: { id: deviceId, deviceData },
     global: {
       plugins: [naive],
       stubs: { NativeDeviceSimulator: { template: '<div data-test="simulator">模拟表单</div>' } }
@@ -66,6 +68,26 @@ describe('device telemetry page (native latest readings)', () => {
     runtime.listReadings.mockReset()
     socket.send.mockReset()
     socket.open.mockReset()
+  })
+
+  it('renders real service values on the same cards and refreshes without native mutation or history controls', async () => {
+    current.mockResolvedValue({ data: [{ device_id: deviceId, key: 'power', value: 0, ts: '2026-12-26T10:00:00Z' }] })
+    const wrapper = await mountPage({ access_way: 'B' })
+    expect(current).toHaveBeenCalledWith(deviceId)
+    expect(runtime.listReadings).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-reading-key="power"]').text()).toContain('0')
+    expect(wrapper.text()).not.toContain('模拟上报')
+    expect(socket.open).not.toHaveBeenCalled()
+    current.mockResolvedValue({
+      data: [{ device_id: deviceId, key: 'power', value: 12.3, ts: '2026-12-26T10:00:05Z' }]
+    })
+    await wrapper
+      .findAll('button')
+      .find(button => button.text() === '刷新')!
+      .trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-reading-key="power"]').text()).toContain('12.3')
+    wrapper.unmount()
   })
 
   it('reads the latest telemetry values natively and renders each one', async () => {

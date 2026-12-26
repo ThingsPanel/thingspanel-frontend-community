@@ -119,6 +119,21 @@ describe('device detail initial tab', () => {
     expect(wrapper.findAll('.device-details-link').some(link => link.text().includes('原CTWING模板'))).toBe(false)
   })
 
+  it('opens the standard telemetry tab for a service device without loading a native record or showing credentials', async () => {
+    routeState.current.query.source = 'service'
+    detail.mockResolvedValueOnce({
+      data: { id: 'device-a', access_way: 'B', name: 'PLC', device_number: 'meter-1', is_online: 1, voucher: 'secret' }
+    })
+    mountPage()
+    await flushPromises()
+    expect(tabNames()).toEqual(['telemetry'])
+    expect(activeTab()).toBe('telemetry')
+    expect(wrapper.text()).toContain('meter-1')
+    expect((wrapper.vm as any).deviceData).not.toHaveProperty('voucher')
+    expect(readBinding).not.toHaveBeenCalled()
+    expect(runtimeState).not.toHaveBeenCalled()
+  })
+
   it('loads initial online status from native runtime state', async () => {
     resolveModel.mockResolvedValue(null)
     mountPage()
