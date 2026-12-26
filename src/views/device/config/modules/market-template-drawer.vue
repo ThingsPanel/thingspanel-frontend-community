@@ -20,6 +20,8 @@ import defaultCover from '@/assets/imgs/default_template_cover.png'
 const props = defineProps<{
   visible: boolean
   templateId: string
+  gatewayInstall?: boolean
+  localTemplate?: (id: string, version: string) => string | undefined
 }>()
 
 const emit = defineEmits(['update:visible', 'install'])
@@ -28,6 +30,7 @@ const loading = ref(false)
 const detail = ref<any>(null)
 
 const selectedVersion = ref('')
+const localId = computed(() => props.localTemplate?.(props.templateId, selectedVersion.value))
 const compatibility = computed(() => marketTemplateCompatibility(detail.value, selectedVersion.value))
 let requestSequence = 0
 watch(
@@ -138,10 +141,10 @@ const handleClose = () => {
         <NButton
           type="primary"
           block
-          :disabled="loading || compatibility !== 'native'"
+          :disabled="loading || (!localId && !gatewayInstall && compatibility !== 'native')"
           @click="emit('install', templateId, selectedVersion)"
         >
-          {{ $t('market.install') }}
+          {{ localId ? '查看本地模板' : gatewayInstall ? '安装到网关' : $t('market.install') }}
         </NButton>
       </template>
     </NDrawerContent>

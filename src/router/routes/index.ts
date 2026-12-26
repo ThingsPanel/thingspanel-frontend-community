@@ -9,6 +9,10 @@ import { transformElegantRoutesToVueRoutes } from '../elegant/transform'
 /** App 嵌入页视图：elegant-router 需独立目录 page，此处兜底注册避免 watcher 覆盖后找不到组件 */
 const appEmbedViews: Record<string, RouteComponent | (() => Promise<RouteComponent>)> = {
   ...views,
+  ...(import.meta.env.VITE_EDGE_ENABLED === 'Y' ? {
+    device_details: () => import('@/views/resource-hub/device/GatewayDetail.vue'),
+    'device_config-detail': () => import('@/views/resource-hub/device/GatewayDetail.vue')
+  } : {}),
   'notification-channels': () => import('@/views/management/notification/NotificationInstances.vue'),
   'thingmodel-detail': () => import('@/components/thingmodel-detail.vue'),
   'visualization-app-dashboards': () => import('@/views/visualization-app-dashboards/index.vue'),
@@ -248,7 +252,7 @@ export function createRoutes() {
         {
           path: '',
           name: 'device-details-reference',
-          component: views.device_details,
+          component: appEmbedViews.device_details,
           meta: { title: 'device_details', i18nKey: 'route.device_details' }
         }
       ]

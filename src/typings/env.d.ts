@@ -15,6 +15,8 @@ declare namespace Env {
     readonly VITE_BASE_URL: string
     /** Public Horizon portal base URL. */
     readonly VITE_MARKET_URL?: string
+    /** Development-only smart gateway UI. Requires the same-origin edge API. */
+    readonly VITE_EDGE_ENABLED?: string
     /** The title of the application */
     readonly VITE_APP_TITLE: string
     /** The description of the application */

@@ -20,6 +20,7 @@ const props = withDefaults(
       install_count?: number
     }
     mode?: 'grid' | 'list'
+    installLabel?: string
   }>(),
   {
     mode: 'grid'
@@ -82,7 +83,7 @@ const coverSrc = computed(() => props.template.cover_url || defaultCover)
           {{ $t('market.viewDetail') }}
         </NButton>
         <NButton class="action-btn" size="small" type="primary" @click="emit('install', template.id)">
-          {{ $t('market.install') }}
+          {{ installLabel || $t('market.install') }}
         </NButton>
       </div>
     </div>
@@ -111,7 +112,7 @@ const coverSrc = computed(() => props.template.cover_url || defaultCover)
       </span>
       <div class="list-actions" @click.stop>
         <NButton size="small" @click="emit('view-detail', template.id)">{{ $t('market.viewDetail') }}</NButton>
-        <NButton size="small" type="primary" @click="emit('install', template.id)">{{ $t('market.install') }}</NButton>
+        <NButton size="small" type="primary" @click="emit('install', template.id)">{{ installLabel || $t('market.install') }}</NButton>
       </div>
     </div>
   </div>

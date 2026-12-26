@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useRouter } from 'vue-router'
+import { useNativeMarketLinks } from '@/views/resource-hub/device/native-market-links'
 import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { ref, reactive, onMounted, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
@@ -7,6 +9,7 @@ import { GridOutline, ListOutline } from '@vicons/ionicons5'
 import { $t } from '@/locales'
 import AdvancedListLayout from '@/components/list-page/index.vue'
 import CardGrid from '@/components/card-grid/index.vue'
+import EdgeGatewayTemplates from '@/views/resource-hub/device/EdgeGatewayTemplates.vue'
 import MarketFilterBar from '@/views/device/market/MarketFilterBar.vue'
 import { getMarketTemplates, getMarketTemplateDetail, installFromMarket } from '@/service/api/market'
 import { marketTemplateCompatibility } from '../market-template-compatibility'
@@ -18,6 +21,8 @@ import MarketLoginModal from './market-login-modal.vue'
 const props = defineProps<{ hubView?: string }>()
 const emit = defineEmits(['installed'])
 const message = useMessage()
+const router = useRouter()
+const { localTemplate } = useNativeMarketLinks()
 
 const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
 
@@ -54,6 +59,8 @@ const sortOptions = [
 // Drawer
 const drawerVisible = ref(false)
 const selectedTemplateId = ref('')
+const edgeInstallerRef = ref<InstanceType<typeof EdgeGatewayTemplates>>()
+const edgeCatalogVersion = ref(0)
 
 // Login modal
 const marketLoginRef = ref<InstanceType<typeof MarketLoginModal>>()
@@ -124,6 +131,11 @@ const handleViewDetail = (id: string) => {
   drawerVisible.value = true
 }
 
+const isGatewayTemplate = (item: { id?: string; model?: string }) => {
+  void edgeCatalogVersion.value
+  return Boolean(edgeInstallerRef.value?.matchesMarketTemplate({ id: item.id, model: item.model }))
+}
+
 const resolveInstallVersion = (id: string) => {
   const template = templateList.value.find(item => item.id === id)
   return String(template?.latest_version || template?.version || '')
@@ -165,6 +177,23 @@ const handleInstall = (id: string, version?: string) => {
     negativeText: $t('common.cancel'),
     onPositiveClick: () => startInstall(id, selectedVersion)
   })
+}
+
+const actionLabel = (item: { id: string; latest_version?: string; version?: string }) => {
+  if (localTemplate(item.id, item.latest_version || item.version)) return '查看本地模板'
+  return isGatewayTemplate(item) ? '安装到网关' : undefined
+}
+
+const handleTemplateInstall = (id: string, version?: string) => {
+  const localId = localTemplate(id, version || resolveInstallVersion(id))
+  if (localId) {
+    drawerVisible.value = false
+    void router.push({ path: '/device/template/detail', query: { id: localId } })
+    return
+  }
+  const template = templateList.value.find(item => String(item.id) === String(id))
+  if (template && edgeInstallerRef.value?.openForMarketTemplate({ id: template.id, model: template.model })) return
+  handleInstall(id, version)
 }
 
 const doInstall = async (id: string, version: string) => {
@@ -269,6 +298,7 @@ onMounted(() => {
       <NSelect :value="searchParams.sort_by" :options="sortOptions" @update:value="updateSort" />
     </template>
   </ResourceHubNav>
+  <EdgeGatewayTemplates v-if="hubView" ref="edgeInstallerRef" :keyword="searchParams.keyword" :category="searchParams.category" @catalog-ready="edgeCatalogVersion++" />
   <div class="h-full p-4">
     <AdvancedListLayout
       class="resource-market-layout"
@@ -317,7 +347,8 @@ onMounted(() => {
               :key="item.id"
               :template="item"
               mode="grid"
-              @install="handleInstall"
+              :install-label="actionLabel(item)"
+              @install="handleTemplateInstall"
               @view-detail="handleViewDetail"
             />
           </CardGrid>
@@ -327,7 +358,7 @@ onMounted(() => {
       <template #list-view>
         <NSpin :show="loading || Boolean(installingId)">
           <NEmpty v-if="!loading && !templateList.length" :description="$t('market.noTemplates')" class="py-20" />
-          <div v-else class="overflow-x-auto">
+          <div v-else-if="templateList.length" class="overflow-x-auto">
             <NTable size="small">
               <thead>
                 <tr>
@@ -350,8 +381,8 @@ onMounted(() => {
                   <td>
                     <div class="flex gap-8px">
                       <NButton size="small" @click="handleViewDetail(item.id)">{{ $t('market.viewDetail') }}</NButton>
-                      <NButton size="small" type="primary" @click="handleInstall(item.id)">
-                        {{ $t('market.install') }}
+                      <NButton size="small" type="primary" @click="handleTemplateInstall(item.id)">
+                        {{ actionLabel(item) || $t('market.install') }}
                       </NButton>
                     </div>
                   </td>
@@ -373,7 +404,13 @@ onMounted(() => {
     </AdvancedListLayout>
 
     <!-- 模板详情抽屉 -->
-    <MarketTemplateDrawer v-model:visible="drawerVisible" :template-id="selectedTemplateId" @install="handleInstall" />
+    <MarketTemplateDrawer
+      v-model:visible="drawerVisible"
+      :template-id="selectedTemplateId"
+      :local-template="localTemplate"
+      :gateway-install="isGatewayTemplate(templateList.find(item => String(item.id) === String(selectedTemplateId)) || {})"
+      @install="handleTemplateInstall"
+    />
 
     <!-- 资源中心登录弹窗 -->
     <MarketLoginModal ref="marketLoginRef" @login-success="onMarketLoginSuccess" />

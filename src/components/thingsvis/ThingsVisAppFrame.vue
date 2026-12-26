@@ -1,5 +1,6 @@
 <template>
   <div class="thingsvis-frame-container" :class="{ 'thingsvis-frame-container--auto-height': autoHeight }">
+    <div v-if="readingNotice" role="status" style="position:absolute;top:8px;left:12px;z-index:3;background:#fff4d6;color:#71460a;padding:6px 12px;border-radius:6px">{{ readingNotice }}</div>
     <iframe
       v-if="url"
       ref="iframeRef"
@@ -11,11 +12,15 @@
       allowfullscreen
       @load="handleIframeLoad"
     ></iframe>
+    <div v-if="viewerTimeout" class="absolute inset-0 flex items-center justify-center bg-white" role="alert">
+      看板加载超时，请检查网络。<button class="ml-2 text-primary" @click="retryViewer">重新加载</button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { loadPickerGroups } from '@/service/api/device-picker'
+import { telemetryDataCurrent } from '@/service/api/device'
 import { fetchLatestReadings } from '@/service/api/latest-readings'
 import {
   readThingsVisDeviceRow,
@@ -336,7 +341,7 @@ function connectDeviceWs(device: { deviceId: string; fields: PlatformDeviceField
   openWs()
 }
 function ensureDeviceWs(deviceId?: string) {
-  if (!deviceId) return
+  if (!deviceId || nativeTelemetryDevices.has(deviceId)) return
   const device = activePlatformDevices.get(deviceId)
   if (!device) return
   const existing = deviceWsMap.get(deviceId)
@@ -417,7 +422,7 @@ function connectDeviceStatusWs(deviceId: string) {
 }
 
 function ensureDeviceStatusWs(deviceId?: string) {
-  if (!deviceId) return
+  if (!deviceId || nativeTelemetryDevices.has(deviceId)) return
   const existing = deviceStatusWsMap.get(deviceId)
   if (existing && !existing.destroyed) return
   connectDeviceStatusWs(deviceId)
@@ -463,6 +468,7 @@ type PlatformSourceDescriptor = {
   id: string
   deviceId?: string
   requestedFields: string[]
+  nativeTelemetry: boolean
 }
 
 const token = ref('')
@@ -526,6 +532,10 @@ function applyIframeHeight(height: number) {
 let viewerHydrationTimers: Array<ReturnType<typeof setTimeout>> = []
 let viewerHydrationInFlight = false
 let viewerHydrationDone = false
+const readingNotice = ref('')
+const nativeTelemetryDevices = new Set<string>()
+let nativeTelemetryEpoch = 0
+let nativeTelemetryTimer: ReturnType<typeof setTimeout> | undefined
 let thingsVisReady = false
 let thingsVisLoaded = false
 
@@ -692,6 +702,10 @@ function clearViewerHydrationTimers() {
 }
 
 function resetViewerHydrationState() {
+  nativeTelemetryEpoch++
+  readingNotice.value = ''
+  nativeTelemetryDevices.clear()
+  clearTimeout(nativeTelemetryTimer)
   clearViewerHydrationTimers()
   viewerHydrationInFlight = false
   viewerHydrationDone = false
@@ -797,6 +811,7 @@ function collectPlatformSourceDescriptors(config: any): PlatformSourceDescriptor
       return {
         id: String(dataSource.id),
         deviceId: configuredDeviceId || parsePlatformDeviceIdFromDataSourceId(dataSource.id),
+        nativeTelemetry: dataSource?.config?.telemetrySource === 'thingspanel-v2',
         requestedFields: normalizedRequestedFields
       }
     })
@@ -809,6 +824,7 @@ function syncActivePlatformDevicesFromConfig(config: any) {
   activePlatformDevices.clear()
 
   collectPlatformSourceDescriptors(config).forEach(descriptor => {
+    if (descriptor.deviceId && descriptor.nativeTelemetry) nativeTelemetryDevices.add(descriptor.deviceId)
     if (!descriptor.deviceId || activePlatformDevices.has(descriptor.deviceId)) return
 
     activePlatformDevices.set(descriptor.deviceId, {
@@ -1037,6 +1053,35 @@ function buildCurrentDeviceFields(telemetryItems: unknown[], attributeItems: unk
   return Array.from(fieldsById.values())
 }
 
+// Community MQTT gateway registration supplies a Community device id. The
+// native metadata API accepts a different id, so choose the source explicitly.
+async function readViewerFields(deviceId: string, kind: 'telemetry' | 'attribute') {
+  if (nativeTelemetryDevices.has(deviceId)) {
+    if (kind !== 'telemetry') return []
+    const epoch = nativeTelemetryEpoch
+    try {
+      const rows = await fetchLatestReadings(deviceId, kind)
+      const ts = Math.max(...rows.map(row => Date.parse(String(row.ts))).filter(Number.isFinite))
+      if (epoch === nativeTelemetryEpoch) {
+        readingNotice.value = !Number.isFinite(ts) ? '暂无采集时间' : Date.now() - ts > 30000
+          ? '数据未更新，最后采集于 ' + new Date(ts).toLocaleString('zh-CN') : ''
+      }
+      return rows
+    } catch (error) {
+      if (epoch === nativeTelemetryEpoch) readingNotice.value = '刷新失败，请检查连接。当前显示上次读数。'
+      throw error
+    }
+  }
+  if (import.meta.env.VITE_EDGE_ENABLED !== 'Y' || props.mode !== 'viewer' ||
+      router.currentRoute.value.query.source !== 'community-gateway') {
+    return fetchLatestReadings(deviceId, kind)
+  }
+  if (kind === 'attribute') return []
+  const result = await telemetryDataCurrent(encodeURIComponent(deviceId))
+  if (result.error || !Array.isArray(result.data)) throw new Error('网关遥测读取失败')
+  return result.data
+}
+
 async function loadCurrentDeviceFields(deviceId: string): Promise<PlatformField[]> {
   const cacheScope = resolvePlatformCacheScope()
   const cacheKey = cacheScope ? `${cacheScope}:current-fields:${deviceId}` : null
@@ -1047,8 +1092,8 @@ async function loadCurrentDeviceFields(deviceId: string): Promise<PlatformField[
 
   const promise = (async () => {
     const [telemetryResult, attributeResult] = await Promise.allSettled([
-      fetchLatestReadings(deviceId, 'telemetry'),
-      fetchLatestReadings(deviceId, 'attribute')
+      readViewerFields(deviceId, 'telemetry'),
+      readViewerFields(deviceId, 'attribute')
     ])
     if (telemetryResult.status !== 'fulfilled' || attributeResult.status !== 'fulfilled') {
       throw new Error('设备读数读取失败')
@@ -1109,8 +1154,8 @@ async function buildRequestedFieldDataUncached(
   if (currentFieldIds.length === 0) return result
 
   const [telemetryResult, attributeResult] = await Promise.allSettled([
-    fetchLatestReadings(deviceId, 'telemetry'),
-    fetchLatestReadings(deviceId, 'attribute')
+    readViewerFields(deviceId, 'telemetry'),
+    readViewerFields(deviceId, 'attribute')
   ])
 
   const telemetryRes = telemetryResult.status === 'fulfilled' ? telemetryResult.value : null
@@ -1131,12 +1176,33 @@ async function buildRequestedFieldDataUncached(
   return result
 }
 
+// A v2 device ID is not a v1 WebSocket subscription ID. Keep explicitly
+// native telemetry sources current without subscribing to the legacy stream.
+function scheduleNativeTelemetry(sources: PlatformSourceDescriptor[], epoch: number) {
+  if (epoch !== nativeTelemetryEpoch || !sources.length) return
+  const scope = resolvePlatformCacheScope()
+  const current = () => epoch === nativeTelemetryEpoch && scope === resolvePlatformCacheScope()
+  nativeTelemetryTimer = setTimeout(async () => {
+    if (!current()) return
+    if (!document.hidden) {
+      await Promise.allSettled(sources.map(async source => {
+        const fields = await buildRequestedFieldData(source.requestedFields, source.deviceId)
+        if (current()) postPlatformData(fields, source.deviceId, source.id)
+      }))
+    }
+    if (current()) scheduleNativeTelemetry(sources, epoch)
+  }, 5000)
+}
+
 async function hydrateConfiguredPlatformSources(): Promise<boolean> {
+  const epoch = nativeTelemetryEpoch
   const config = await loadViewerDashboardConfig()
   if (!config) return false
 
+  if (epoch !== nativeTelemetryEpoch) return false
   const descriptors = collectPlatformSourceDescriptors(config)
   if (descriptors.length === 0) return true
+  scheduleNativeTelemetry(descriptors.filter(item => item.nativeTelemetry && item.deviceId), epoch)
 
   const handledDeviceIds = new Set<string>()
 
@@ -1153,6 +1219,7 @@ async function hydrateConfiguredPlatformSources(): Promise<boolean> {
     ensureDeviceStatusWs(descriptor.deviceId)
 
     const fields = await buildRequestedFieldData(requestedFields, descriptor.deviceId)
+    if (epoch !== nativeTelemetryEpoch) return false
     postPlatformData(fields, descriptor.deviceId, descriptor.id)
   }
 
@@ -1957,7 +2024,34 @@ function scheduleInit(delay = 150) {
   }, delay)
 }
 
+// iframe load, READY and LOADED may arrive out of order. Only LOADED acknowledges init.
+const viewerTimeout = ref(false)
+let ackTimer: ReturnType<typeof setTimeout> | undefined
+function watchViewerAck(attempt = 0) {
+  clearTimeout(ackTimer)
+  if (props.mode !== 'viewer') return
+  ackTimer = setTimeout(() => {
+    if (thingsVisLoaded || !iframeRef.value) return
+    if (attempt >= 3) {
+      viewerTimeout.value = true
+      return
+    }
+    lastInitCompletedSignature = ''
+    scheduleInit(0)
+    watchViewerAck(attempt + 1)
+  }, 3500)
+}
+function retryViewer() {
+  viewerTimeout.value = false
+  if (iframeRef.value) iframeRef.value.src = url.value
+}
 function handleIframeLoad() {
+  if (props.mode === 'viewer') {
+    viewerTimeout.value = false
+    watchViewerAck()
+    if (!thingsVisLoaded) scheduleInit()
+    return
+  }
   initInProgress = false
   thingsVisReady = false
   thingsVisLoaded = false
@@ -1967,7 +2061,7 @@ function handleIframeLoad() {
 
 const handleMessage = async (event: MessageEvent) => {
   if (!event.data || typeof event.data !== 'object') return
-  if (event.origin !== getThingsVisTargetOrigin()) return
+  if (event.origin !== getThingsVisTargetOrigin() || event.source !== iframeRef.value?.contentWindow) return
 
   const { type, projectId } = event.data
   const requestId = typeof event.data.requestId === 'string' ? event.data.requestId : undefined
@@ -2158,6 +2252,9 @@ const handleMessage = async (event: MessageEvent) => {
   }
 
   if (type === 'LOADED') {
+    clearTimeout(ackTimer)
+    viewerTimeout.value = false
+    thingsVisReady = true
     thingsVisLoaded = true
     if (props.mode === 'viewer') {
       scheduleViewerHydration()
@@ -2219,6 +2316,7 @@ const handleMessage = async (event: MessageEvent) => {
   }
 
   if (type === 'tv:ready' || type === 'READY') {
+    if (props.mode === 'viewer' && thingsVisLoaded) return
     thingsVisReady = true
     thingsVisLoaded = false
     scheduleInit()
@@ -2298,7 +2396,16 @@ watch(
   }
 )
 
+watch(url, () => {
+  if (props.mode !== 'viewer') return
+  thingsVisReady = false
+  thingsVisLoaded = false
+  viewerTimeout.value = false
+  lastInitCompletedSignature = ''
+  watchViewerAck()
+})
 onBeforeUnmount(() => {
+  clearTimeout(ackTimer)
   if (pendingIframeHeightRaf) cancelAnimationFrame(pendingIframeHeightRaf)
   window.removeEventListener('message', handleMessage)
   if (pendingInitDebounceTimer) clearTimeout(pendingInitDebounceTimer)

@@ -17,6 +17,7 @@ import type { DashboardBindingSpec, MarketBundleDetail, MarketBundleListItem } f
 
 const props = defineProps<{
   visible: boolean
+  localDashboard?: string
   bundle: MarketBundleDetail | null
   version: string
   bindings: DashboardBindingSpec[]
@@ -92,7 +93,7 @@ function download() {
       </NSpin>
 
       <template #footer>
-        <NButton type="primary" :disabled="!bundle || !version" @click="download">下载此版本</NButton>
+        <NButton type="primary" :disabled="!bundle || !version" @click="download">{{ localDashboard ? '查看看板' : '下载此版本' }}</NButton>
       </template>
     </NDrawerContent>
   </NDrawer>

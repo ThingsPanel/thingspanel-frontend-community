@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
+import { gatewayLink, installations } from '@/views/resource-hub/device/edge-install'
+import DashboardViewer from '../thingsvis-menu-dashboard/index.vue'
 import { useRoute } from 'vue-router'
 import {
   NButton,
@@ -466,7 +468,16 @@ const getThumbnailUrl = (thumbnail: string | null | undefined): string | null =>
 }
 
 /** 浏览页地址 */
-const getViewerHref = (dashboardId: string) => `/tv-preview?id=${encodeURIComponent(dashboardId)}`
+const installedIds = ref(new Set<string>())
+const viewerRoute = (id: string) => installedIds.value.has(id)
+  ? gatewayLink('dashboard', id)
+  : { path: '/visualization/thingsvis', query: { id } }
+onMounted(async () => {
+  const records = await installations().catch(() => [])
+  installedIds.value = new Set(records.map(record => record.dashboard_id).filter(Boolean))
+})
+watch(() => route.query.id, id => { if (!id) void fetchDashboards() })
+
 
 /** 打开编辑器 */
 const openEditor = (dashboardId: string) => {
@@ -553,7 +564,8 @@ function selectAction(key: string, dashboard: DashboardListItem) {
 </script>
 
 <template>
-  <div class="h-full">
+  <DashboardViewer v-if="route.query.id" :key="String(route.query.id)" />
+  <div v-else class="h-full">
     <NCard>
       <!-- 头部工具栏 -->
       <div class="visualization-page-header mb-5">
@@ -604,11 +616,9 @@ function selectAction(key: string, dashboard: DashboardListItem) {
           <div v-for="dashboard in allDashboards" :key="dashboard.id">
             <!-- Dashboard 卡片 -->
             <div class="group relative overflow-hidden tp-panel border transition-all hover:border-primary">
-              <a
+              <RouterLink
                 class="block cursor-pointer no-underline"
-                :href="getViewerHref(dashboard.id)"
-                target="_blank"
-                rel="noopener noreferrer"
+                :to="viewerRoute(dashboard.id)"
               >
                 <!-- 缩略图区域 -->
                 <div
@@ -653,7 +663,7 @@ function selectAction(key: string, dashboard: DashboardListItem) {
                     </div>
                   </div>
                 </div>
-              </a>
+              </RouterLink>
 
               <div class="mx-4 flex items-center justify-between border-t tp-divider py-2">
                 <NButton size="small" quaternary @click="openEditor(dashboard.id)">
