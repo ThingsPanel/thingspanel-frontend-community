@@ -5,7 +5,8 @@ import { h } from 'vue'
 import Preview from '@/views/visualization/thingsvis-preview/index.vue'
 import DashboardList from '@/views/visualization/thingsvis-dashboards/index.vue'
 
-const { create, update, push } = vi.hoisted(() => ({
+const { create, update, push, route } = vi.hoisted(() => ({
+  route: { params: {}, query: {} as { id?: string } },
   create: vi.fn().mockResolvedValue({ data: { id: 'test', version: 1 } }),
   update: vi.fn().mockResolvedValue({ data: { id: 'test', version: 2 } }),
   push: vi.fn()
@@ -32,7 +33,7 @@ vi.mock('@/components/thingsvis/gallery/media', () => ({
 vi.mock('@/views/device/config/MarketPublishEntry.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/card-grid/index.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/hooks/common/router', () => ({ useRouterPush: () => ({ routerPushByKey: push }) }))
-vi.mock('vue-router', () => ({ useRoute: () => ({ query: { id: 'test' } }) }))
+vi.mock('vue-router', () => ({ useRoute: () => route }))
 vi.mock('@/components/thingsvis/ThingsVisSharedFrame.vue', () => ({ default: { render: () => null } }))
 vi.mock('@/components/thingsvis/ThingsVisAppFrame.vue', () => ({
   default: { name: 'Viewer', props: ['schema'], render: () => null }
@@ -48,6 +49,7 @@ async function click(label: string) {
 
 describe('新建看板', () => {
   it('预览切换主题和手机宽度不改写看板', async () => {
+    route.query = { id: 'test' }
     const wrapper = mount(Preview)
     await flushPromises()
     const picker = wrapper.get('select')
@@ -62,6 +64,7 @@ describe('新建看板', () => {
     wrapper.unmount()
   })
   it('切换布局自动命名，写入失败重试只创建一次', async () => {
+    route.query = {}
     const app = mount(
       { render: () => h(NMessageProvider, {}, () => h(DashboardList)) },
       {
