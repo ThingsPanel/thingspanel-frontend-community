@@ -309,17 +309,6 @@ export function sampleProps(key: number, media: GalleryMedia): Record<string, un
         hoverColor: '',
         items: [
           {
-            id: 'ai-chat',
-            title: '智能问答',
-            description: '查询配置、接入和使用问题',
-            icon: 'bot',
-            iconColor: '',
-            iconBackgroundColor: '',
-            url: 'https://aichat.thingspanel.cn/',
-            target: '_blank',
-            disabled: false
-          },
-          {
             id: 'docs',
             title: '官方文档',
             description: '快速开始和操作手册',
