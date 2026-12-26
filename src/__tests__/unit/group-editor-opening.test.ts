@@ -48,7 +48,6 @@ function renderEditor(parent = '', edit = false) {
   })
   const wrapper = mount(root, {
     global: {
-      mocks: { getPlatform: () => false },
       stubs: {
         Modal: modal,
         Card: slot,
