@@ -134,6 +134,47 @@ describe('device detail initial tab', () => {
     expect(runtimeState).not.toHaveBeenCalled()
   })
 
+  it('polls the platform status without websocket frames and never infers online from recent telemetry', async () => {
+    routeState.current.query.source = 'service'
+    const data = {
+      id: 'device-a',
+      access_way: 'B',
+      name: 'PLC',
+      device_number: 'meter-1',
+      ts: new Date().toISOString()
+    }
+    detail
+      .mockResolvedValueOnce({ data: { ...data, is_online: 0 } })
+      .mockResolvedValueOnce({ data: { ...data, is_online: 1 } })
+      .mockRejectedValueOnce(new Error('status unavailable'))
+      .mockResolvedValueOnce({ data: { ...data, is_online: 0 } })
+    mountPage()
+    await flushPromises()
+    expect((wrapper.vm as any).device_is_online).toBe(0)
+    for (const expected of [1, null, 0]) {
+      await vi.advanceTimersByTimeAsync(5000)
+      expect((wrapper.vm as any).device_is_online).toBe(expected)
+    }
+    expect(runtimeState).not.toHaveBeenCalled()
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(detail).toHaveBeenCalledTimes(4)
+  })
+
+  it('skips hidden pages and avoids overlapping service status polls', async () => {
+    routeState.current.query.source = 'service'
+    const data = { id: 'device-a', access_way: 'B', is_online: 0 }
+    detail.mockResolvedValueOnce({ data }).mockImplementationOnce(() => new Promise(() => {}))
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    mountPage()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(detail).toHaveBeenCalledTimes(1)
+    hidden.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(detail).toHaveBeenCalledTimes(2)
+  })
+
   it('loads initial online status from native runtime state', async () => {
     resolveModel.mockResolvedValue(null)
     mountPage()

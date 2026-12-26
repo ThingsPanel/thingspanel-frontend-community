@@ -261,6 +261,27 @@ async function refreshRuntimeState(id: string, currentRequestId = detailRequestI
     runtimeStateError.value = error instanceof Error ? error.message : '设备状态读取失败'
   }
 }
+
+// Some service devices only publish telemetry frames. Re-read the platform status
+// independently so fresh readings never imply that the device is online.
+watch(
+  () => (serviceSource.value ? deviceData.value?.id : undefined),
+  (id, _, onCleanup) => {
+    if (!id) return
+    let pending = false
+    const timer = setInterval(async () => {
+      if (document.hidden || pending || id !== getDeviceId()) return
+      pending = true
+      try {
+        await refreshRuntimeState(id)
+      } finally {
+        pending = false
+      }
+    }, 5000)
+    onCleanup(() => clearInterval(timer))
+  }
+)
+
 const { send } = useWebSocket(wsUrl, {
   heartbeat: {
     message: 'ping',
