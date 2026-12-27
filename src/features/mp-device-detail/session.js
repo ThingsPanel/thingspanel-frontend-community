@@ -46,7 +46,7 @@ export function readLaunch(raw, storage = sessionStorage) {
 export function createApi(session, { fetchImpl = fetch, origin = location.origin } = {}) {
   const controllers = new Set()
   let stopped = false
-  async function request(path, data, method = 'GET', raw = false) {
+  async function request(path, data, method = 'GET', raw = false, options = {}) {
     if (stopped) throw new Error('页面已关闭')
     // All authenticated requests remain on the deployment that served this page.
     if (!/^\/(api\/v[12]\/|thingsvis-api\/)/.test(path) || path.includes('..')) throw new Error('无效的接口地址')
@@ -71,19 +71,22 @@ export function createApi(session, { fetchImpl = fetch, origin = location.origin
           'Content-Type': 'application/json',
           'x-token': session.token,
           Authorization: `Bearer ${session.token}`,
-          'Accept-Language': session.lang
+          'Accept-Language': session.lang,
+          ...(options.idempotencyKey ? { 'Idempotency-Key': options.idempotencyKey } : {})
         },
         ...(method === 'GET' ? {} : { body: data == null ? undefined : JSON.stringify(data) })
       })
       if (response.status === 401 || response.status === 403)
         throw new Error(response.status === 401 ? '登录已失效，请返回小程序重新进入' : '当前账号无权执行此操作')
+      if (options.idempotencyKey && response.status === 409) throw new Error('设备状态或控制配置已变化，请刷新核实')
       const body = await response.json()
       if (!response.ok) throw new Error(body.message || body.msg || '服务请求失败')
+      if (options.expectedStatus && response.status !== options.expectedStatus) throw new Error('服务回执状态不匹配')
       if (raw) return body
       if (Number(body.code) !== 200) throw new Error(body.message || body.msg || '服务请求失败')
       return body.data
     } catch (error) {
-      if (error.name === 'AbortError') throw new Error('请求超时，请重试')
+      if (error.name === 'AbortError') throw new Error(method === 'GET' ? '请求超时，请重试' : '请求超时，请核实状态，勿重复操作')
       throw error
     } finally {
       clearTimeout(timeout)
@@ -92,6 +95,19 @@ export function createApi(session, { fetchImpl = fetch, origin = location.origin
   }
   return {
     session,
+    async nativeFetch(input, init) {
+      const url = new URL(input, origin)
+      if (stopped || url.origin !== new URL(origin).origin || !url.pathname.startsWith('/api/v2/')) throw new Error('请求已失效')
+      const controller = new AbortController()
+      controllers.add(controller)
+      const timeout = setTimeout(() => controller.abort(), 4800)
+      try {
+        return await fetchImpl(url, { ...init, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal })
+      } finally {
+        clearTimeout(timeout)
+        controllers.delete(controller)
+      }
+    },
     request,
     api: (path, data, method) => request('/api/v1/' + path.replace(/^\/+/, ''), data, method),
     dispose() {

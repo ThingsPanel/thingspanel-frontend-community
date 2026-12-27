@@ -1,3 +1,4 @@
+import { viewerChart } from '@/utils/thingsvis/chart-control'
 import { createDeviceRuntime } from './runtime.js'
 import { prepareBoardSchema } from './board-schema.js'
 import { collectDeviceHistory } from './schema.js'
@@ -28,6 +29,7 @@ export function createBoardRuntime({ context, addresses, onMessage, onState }) {
     )
     if (stopped) return null
     prepared = prepareBoardSchema(dashboard.data || dashboard)
+    prepared.schema = viewerChart(prepared.schema, false)
     for (const source of prepared.schema.dataSources) {
       if (source.type === 'PLATFORM_FIELD' && collectDeviceHistory(prepared.schema, { dataSourceId: source.id }).size)
         source.config.bufferSize = Math.max(100, Number(source.config.bufferSize) || 0)
@@ -124,7 +126,7 @@ export function createBoardRuntime({ context, addresses, onMessage, onState }) {
       )
       const id = source?.config.deviceId || payload.deviceId
       try {
-        if (!id || !prepared.devices.has(id) || (payload.deviceId && source && payload.deviceId !== id))
+        if ((message.type === 'tv:platform-write' && !source?.config.deviceId) || !id || !prepared.devices.has(id) || (payload.deviceId && source && payload.deviceId !== id))
           throw new Error('设备数据源不匹配')
         const runtime = await channel(id)
         await runtime?.handleMessage({ ...message, payload: { ...payload, deviceId: id } })

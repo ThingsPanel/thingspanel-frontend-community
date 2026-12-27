@@ -28,12 +28,11 @@ export function extractPlatformFields(template: any): PlatformField[] {
       const valueSchema = parseAdditionalInfo(additionalInfo?.value_schema || additionalInfo?.valueSchema)
       const options = normalizeOptions(item, valueSchema)
       const payloadType = mapDataType(item?.data_type || item?.type || valueSchema?.type)
+      const access = String(item?.read_write_flag || item?.access || '').toUpperCase()
       const writable =
-        dataType === 'command' ||
-        item?.writable === true ||
-        String(item?.read_write_flag || item?.access || '')
-          .toUpperCase()
-          .includes('W')
+        item?.writable !== false &&
+        (dataType === 'command' ||
+          (dataType === 'attribute' && (access ? ['W', 'RW'].includes(access) : item?.writable === true)))
 
       return {
         id: String(id),
@@ -44,7 +43,7 @@ export function extractPlatformFields(template: any): PlatformField[] {
         description: item?.description || item?.define,
         ...(options.length > 0 ? { options } : {}),
         writable,
-        ...(writable && dataType !== 'event'
+        ...(writable
           ? {
               write: {
                 target: dataType,
@@ -130,23 +129,6 @@ export function findPlatformField(fields: unknown[], fieldId: string): PlatformF
     const candidate = field as Partial<PlatformField>
     return candidate.id === fieldId || candidate.name === fieldId
   })
-}
-
-/**
- * Resolve the transport target for a field-bound control.
- *
- * Device state is normally exposed as telemetry, while a same-named command
- * performs the actual write. Prefer that command so a control does not send a
- * synthetic telemetry downlink and mistake delivery for a device state change.
- */
-export function findPlatformWriteTarget(fields: unknown[], fieldId: string): PlatformField | undefined {
-  const matches = fields.filter((field): field is PlatformField => {
-    if (!field || typeof field !== 'object') return false
-    const candidate = field as Partial<PlatformField>
-    return candidate.id === fieldId || candidate.name === fieldId
-  })
-
-  return matches.find(field => field.dataType === 'command') || matches[0]
 }
 
 function parseAdditionalInfo(value: unknown): Record<string, any> {

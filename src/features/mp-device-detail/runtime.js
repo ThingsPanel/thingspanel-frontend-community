@@ -1,11 +1,12 @@
+import { createMobileWriter } from './chart-write'
+import { assertWriteSource, viewerChart, waitForPublish } from '@/utils/thingsvis/chart-control'
+import { bindDeviceControls, validatedControls, createReportTracker } from '@/utils/thingsvis/device-control'
 // Derived from ThingsPanel/app 74e0509; requests and sockets run inside this H5 page.
 import { createSocket } from './socket.js'
 import {
   rowsOf,
-  extractDeviceFields,
   parseDeviceSchema,
   normalizeDeviceValues,
-  normalizeDeviceWrite,
   collectDeviceHistoryConfigs,
   normalizeHistoryRows
 } from './schema.js'
@@ -28,6 +29,9 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
     historyVersions = new Map()
   let historyWarning = ''
   const token = context.session.token
+  const writeDevice = createMobileWriter(context)
+  let controls = { revision: '', items: [] }
+  const reports = createReportTracker()
   const emit = (message) => {
     if (!stopped) onMessage(message)
   }
@@ -138,7 +142,11 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
               online_text: value.is_online === 1 ? '在线' : '离线',
               online_status_updated_at: Date.now()
             })
-        } else push(normalizeDeviceValues(value))
+        } else {
+          const values = normalizeDeviceValues(value)
+          reports.observe(values, value.systime)
+          push(values)
+        }
       } catch {
         state('warning', '收到无法解析的实时数据')
       }
@@ -167,7 +175,18 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
       return null
     }
     fields = model.fields
-    schema = parseDeviceSchema(model.config, deviceId, fields)
+    const binding = device.device_config || {}
+    const configId = device.device_config_id || binding.id
+    const templateId = binding.device_template_id
+    if (!model.native && device.id === deviceId && configId && templateId && (!binding.id || configId === binding.id)) {
+      try {
+        const response = await context.request(`/api/v2/devices/${encodeURIComponent(deviceId)}/control-bindings`, null, 'GET', true)
+        if (response?.code === 200) controls = validatedControls(response.data, {deviceId, configId, templateId}, fields)
+      } catch {
+        // State remains readable. Unverified bindings grant no device control.
+      }
+    }
+    schema = viewerChart(bindDeviceControls(parseDeviceSchema(model.config, deviceId, fields), controls), false)
     if (!schema.nodes.length) {
       state('empty', '移动端可视化尚未添加组件')
       return null
@@ -317,41 +336,31 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
           (async () => {
             try {
               if (payload.deviceId && payload.deviceId !== deviceId) throw new Error('不能控制当前页面以外的设备')
-              // EmbedPage 为 platformDevices 自动补充同名平台数据源。
-              if (
-                payload.dataSourceId !== `__platform_${deviceId}__` &&
-                !schema.dataSources.some(
-                  (source) =>
-                    source.id === payload.dataSourceId &&
-                    ['PLATFORM_FIELD', 'PLATFORM'].includes(String(source.type).toUpperCase())
-                )
-              )
-                throw new Error('控制数据源无效')
-              if (
-                model.native &&
-                Object.keys(payload.data || {}).some(
-                  (key) => !fields.some((field) => field.id === key && field.dataType === 'command')
-                )
-              )
-                throw new Error('该字段只读，请使用设备命令')
-              const write = normalizeDeviceWrite(payload.data, fields)
-              const data =
-                write.kind === 'command'
-                  ? {
-                      device_id: deviceId,
-                      identify: Object.keys(write.data)[0],
-                      value: JSON.stringify(Object.values(write.data)[0] ?? {})
-                    }
-                  : { device_id: deviceId, value: JSON.stringify(write.data) }
-              const echo = await api(`${write.kind}/datas/pub`, data, 'POST')
-              return { type: 'tv:platform-write-result', requestId, success: true, echo }
+              assertWriteSource(schema, payload.dataSourceId, deviceId)
+              const receipt = await waitForPublish(writeDevice(deviceId, fields, payload.data, model.native, controls, reports))
+              if (receipt?.report) {
+                state('warning', '控制请求已受理，等待设备上报')
+                emit({ type: 'tv:platform-data', payload: { fields: latest, deviceId } })
+                receipt.report.then(confirmed => {
+                  if (stopped) return
+                  state('warning', confirmed ? '' : '尚未收到设备的目标状态，请核对后再操作')
+                  emit({ type: 'tv:platform-data', payload: { fields: latest, deviceId } })
+                })
+                return { type: 'tv:platform-write-result', requestId, success: true, accepted: true, acknowledged: false }
+              }
+              return { type: 'tv:platform-write-result', requestId, success: true }
             } catch (error) {
               return { type: 'tv:platform-write-result', requestId, success: false, error: error.message }
             }
           })()
         )
       }
-      emit(await writes.get(requestId))
+      const result = await writes.get(requestId)
+      emit(result)
+      if (!result.success) {
+        state('warning', result.error)
+        emit({ type: 'tv:platform-data', payload: { fields: latest, deviceId } })
+      }
       return
     }
     if (message.type === 'thingsvis:requestFieldData') {
@@ -379,6 +388,7 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
     timers.clear()
     sockets.forEach((socket) => socket.close({ code: 1000 }))
     sockets.clear()
+    reports.reset()
     writes.clear()
     historyCache.clear()
     historyPending.clear()
