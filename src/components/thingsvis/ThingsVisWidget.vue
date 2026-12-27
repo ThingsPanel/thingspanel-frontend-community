@@ -9,11 +9,16 @@ import { ThingsVisClient } from '@/utils/thingsvis/sdk/client'
 import { attributeDataPub, commandDataPub, telemetryDataHistoryList } from '@/service/api/device'
 import { getPlatformApiBase, getThingsVisApiBase } from '@/utils/thingsvis/constants'
 import { canonicalizeThingsVisConfig } from '@/utils/thingsvis/chart-config-normalizer'
+import { normalizePlatformWriteValue } from '@/utils/thingsvis/platform-fields'
 import {
-  findPlatformField,
-  findPlatformWriteTarget,
-  normalizePlatformWriteValue
-} from '@/utils/thingsvis/platform-fields'
+  assertWriteSource,
+  createWriteGuard,
+  isPublishSuccess,
+  normalizeChartActions,
+  resolveChartWrite,
+  viewerChart,
+  waitForPublish
+} from '@/utils/thingsvis/chart-control'
 import { localStg } from '@/utils/storage'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
 import { fetchNativeHistoryRows } from '@/utils/thingsvis/native-history'
@@ -41,16 +46,10 @@ const HISTORY_TIME_RANGE_WEIGHT: Record<string, number> = {
   last_7d: 4,
   last_30d: 5
 }
-const DEFAULT_WRITE_EVENT_BY_COMPONENT: Record<string, string> = {
-  'interaction/basic-switch': 'change',
-  'interaction/basic-slider': 'change',
-  'interaction/basic-select': 'change',
-  'interaction/basic-input': 'submit'
-}
 const EZUIKIT_PLAYBACK_COMMAND = 'playback'
 /** Default cloud-recording spaceId for EZVIZ 云录制 playback (direct fill, not from telemetry). */
 const EZUIKIT_DEFAULT_SPACE_ID = '361254'
-const AUTO_WRITE_MARKER = 'field-binding'
+const firstWrite = createWriteGuard()
 
 const props = defineProps<{
   /** Initial configuration (JSON page schema) */
@@ -118,16 +117,6 @@ const isPlatformFieldDataSource = (dataSource: any) => {
   return type === 'PLATFORM_FIELD' || type === 'PLATFORM'
 }
 
-const getFieldValueTypeMap = () => {
-  return getPlatformFields().reduce<Record<string, string>>((acc, field) => {
-    const fieldValueType = typeof field?.type === 'string' ? field.type : ''
-    for (const key of [field?.id, field?.name]) {
-      if (typeof key === 'string' && key.trim() && acc[key] === undefined) acc[key] = fieldValueType
-    }
-    return acc
-  }, {})
-}
-
 const getFieldDataTypeMap = () => {
   return getPlatformFields().reduce<Record<string, string>>((acc, field) => {
     const fieldDataType = typeof field?.dataType === 'string' ? field.dataType : ''
@@ -163,107 +152,6 @@ const parseFieldBindingExpression = (expression: unknown) => {
   return {
     dataSourceId: match[1],
     fieldPath: match[2]
-  }
-}
-
-const collectConfiguredWriteFields = () => {
-  const fieldIdsByDataSourceId = new Map<string, Set<string>>()
-  const nodes = Array.isArray(props.config?.nodes) ? props.config.nodes : []
-
-  nodes.forEach((node: any) => {
-    const bindings = Array.isArray(node?.data) ? node.data : []
-    const valueBinding = bindings.find((binding: any) => binding?.targetProp === 'value')
-    const parsed =
-      parseFieldBindingExpression(valueBinding?.expression) || parseFieldBindingExpression(node?.props?.value)
-
-    if (!parsed) return
-
-    const fieldSet = fieldIdsByDataSourceId.get(parsed.dataSourceId) || new Set<string>()
-    fieldSet.add(parsed.fieldPath)
-    fieldIdsByDataSourceId.set(parsed.dataSourceId, fieldSet)
-  })
-
-  const dataSources = Array.isArray(props.config?.dataSources) ? props.config.dataSources : []
-  dataSources.forEach((dataSource: any) => {
-    const dataSourceId = typeof dataSource?.id === 'string' ? dataSource.id : ''
-    if (!dataSourceId) return
-
-    const configuredFields = Array.isArray(dataSource?.config?.requestedFields)
-      ? dataSource.config.requestedFields.filter(
-          (fieldId: unknown): fieldId is string => typeof fieldId === 'string' && !!fieldId
-        )
-      : []
-
-    if (configuredFields.length !== 1) return
-
-    const fieldSet = fieldIdsByDataSourceId.get(dataSourceId) || new Set<string>()
-    fieldSet.add(configuredFields[0]!)
-    fieldIdsByDataSourceId.set(dataSourceId, fieldSet)
-  })
-
-  return fieldIdsByDataSourceId
-}
-
-const normalizeBooleanValue = (value: unknown) => {
-  if (typeof value === 'boolean') return value
-  if (value === 'true' || value === '1' || value === 1) return true
-  if (value === 'false' || value === '0' || value === 0) return false
-  return value
-}
-
-const normalizeNumberValue = (value: unknown) => {
-  if (typeof value === 'boolean') return value ? 1 : 0
-  if (typeof value === 'number') return Number.isFinite(value) ? value : value
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Number(value)
-    if (Number.isFinite(parsed)) return parsed
-  }
-  return value
-}
-
-const normalizeFieldWriteValue = (fieldId: string, value: unknown) => {
-  const field = findPlatformWriteTarget(getPlatformFields(), fieldId) || findPlatformField(getPlatformFields(), fieldId)
-  if (field) return normalizePlatformWriteValue(field, value)
-  const fieldValueType = getFieldValueTypeMap()[fieldId]
-  if (fieldValueType === 'boolean') return normalizeBooleanValue(value)
-  if (fieldValueType === 'number') return normalizeNumberValue(value)
-  return value
-}
-
-const normalizeWriteData = (dataSourceId: string, data: unknown) => {
-  if (data !== null && typeof data === 'object') {
-    return Object.entries(data as Record<string, unknown>).reduce<Record<string, unknown>>((acc, [fieldId, value]) => {
-      acc[fieldId] = normalizeFieldWriteValue(fieldId, value)
-      return acc
-    }, {})
-  }
-
-  const configuredFields = collectConfiguredWriteFields().get(dataSourceId)
-  if (!configuredFields || configuredFields.size !== 1) return data
-
-  const fieldId = Array.from(configuredFields)[0]
-  if (!fieldId) return data
-
-  return {
-    [fieldId]: normalizeFieldWriteValue(fieldId, data)
-  }
-}
-
-const resolveCommandWrite = (data: unknown, fieldId?: string): { identify: string; value: string } | null => {
-  if (!fieldId || data === null || typeof data !== 'object' || Array.isArray(data)) return null
-  const field = findPlatformWriteTarget(getPlatformFields(), fieldId)
-  if (field?.dataType !== 'command') return null
-  const params = (data as Record<string, unknown>)[fieldId]
-  if (params !== undefined && params !== null && (typeof params !== 'object' || Array.isArray(params))) return null
-  const declaredParameters = (field.nativeSchema?.parameters as { items?: Array<{ identifier: string }> } | undefined)
-    ?.items
-  if (Array.isArray(declaredParameters) && params && typeof params === 'object') {
-    const allowed = new Set(declaredParameters.map(parameter => parameter.identifier))
-    if (Object.keys(params as Record<string, unknown>).some(identifier => !allowed.has(identifier))) return null
-  }
-  return {
-    identify: fieldId,
-    value: JSON.stringify(params ?? {})
   }
 }
 
@@ -315,63 +203,8 @@ const normalizeTelemetryHistoryRows = (payload: any) => {
     .filter((item: any) => Number.isFinite(item.ts) && Number.isFinite(item.value))
 }
 
-const ensureInteractiveWriteEvents = (config: any) => {
-  if (!config || !Array.isArray(config.nodes)) return config
-
-  return {
-    ...config,
-    nodes: config.nodes.map((node: any) => {
-      const eventName = DEFAULT_WRITE_EVENT_BY_COMPONENT[node?.type]
-      if (!eventName) return node
-
-      const bindings = Array.isArray(node?.data) ? node.data : []
-      const valueBinding = bindings.find((binding: any) => binding?.targetProp === 'value')
-      const parsed =
-        parseFieldBindingExpression(valueBinding?.expression) || parseFieldBindingExpression(node?.props?.value)
-      if (!parsed?.dataSourceId || !parsed.fieldPath) return node
-
-      const fieldId = getFieldRoot(parsed.fieldPath)
-      if (!fieldId) return node
-      const fieldValueType = getFieldValueTypeMap()[fieldId]
-
-      const events = Array.isArray(node?.events) ? node.events : []
-      const autoAction = {
-        type: 'callWrite',
-        dataSourceId: parsed.dataSourceId,
-        payload: `({ ${JSON.stringify(fieldId)}: payload })`,
-        __thingsvisAutoWrite: AUTO_WRITE_MARKER,
-        ...(fieldValueType === 'number' || fieldValueType === 'boolean'
-          ? { __thingsvisAutoWriteValueType: fieldValueType }
-          : {})
-      }
-
-      let found = false
-      const nextEvents = events.map((handler: any) => {
-        if (handler?.event !== eventName) return handler
-        found = true
-
-        const actions = Array.isArray(handler?.actions) ? handler.actions : []
-        const manualActions = actions.filter((action: any) => action?.__thingsvisAutoWrite !== AUTO_WRITE_MARKER)
-        return {
-          ...handler,
-          actions: [...manualActions, autoAction]
-        }
-      })
-
-      if (!found) {
-        nextEvents.push({
-          event: eventName,
-          actions: [autoAction]
-        })
-      }
-
-      return {
-        ...node,
-        events: nextEvents
-      }
-    })
-  }
-}
+const ensureInteractiveWriteEvents = (config: any) =>
+  props.mode === 'viewer' ? viewerChart(config, false) : normalizeChartActions(config)
 
 const resolvePlatformDataSourceId = (config: any): string | undefined => {
   const dataSources = Array.isArray(config?.dataSources) ? config.dataSources : []
@@ -763,6 +596,7 @@ const pushPlatformFieldHistory = (
 const postPlatformWriteResult = (
   requestId: string | undefined,
   source: MessageEventSource | null,
+  origin: string,
   payload: Record<string, unknown>
 ) => {
   if (!requestId || !source || !('postMessage' in source)) return
@@ -772,122 +606,54 @@ const postPlatformWriteResult = (
       requestId,
       ...payload
     },
-    '*'
+    origin
   )
 }
 
-const isWriteSuccessful = (result: any) => result?.error == null && result?.success !== false
-
-/** Keep an accepted attribute write visible while waiting for the next device push. */
-const pushAcceptedWrite = (data: Record<string, unknown> | null, deviceId: string, result: any) => {
-  if (!data || !isWriteSuccessful(result)) return
-  pushPlatformFieldData(data, deviceId)
-}
-
-/**
- * Handle tv:platform-write messages posted by the embedded ThingsVis iframe.
- * Routes the write payload to the matching ThingsPanel model API.
- */
 const handlePlatformWrite = async (event: MessageEvent) => {
   if (event.data?.type !== 'tv:platform-write') return
-  const requestId = typeof event.data?.requestId === 'string' ? event.data.requestId : undefined
-  const writePayload = event.data?.payload as { dataSourceId?: string; data?: unknown; deviceId?: string } | undefined
-  const { dataSourceId, data, deviceId } = writePayload ?? {}
-  if (!dataSourceId || data === undefined) {
-    postPlatformWriteResult(requestId, event.source, {
-      success: false,
-      error: 'Missing dataSourceId or data'
-    })
+  const frame = container.value?.querySelector('iframe')
+  if (!frame || !event.source || event.source !== frame.contentWindow || event.origin !== new URL(frame.src).origin)
     return
-  }
-  const targetDeviceId = deviceId || props.deviceId
-  if (!targetDeviceId) {
-    console.warn('[ThingsVisWidget] tv:platform-write received but deviceId prop is not set')
-    postPlatformWriteResult(requestId, event.source, {
-      success: false,
-      error: 'Missing deviceId'
-    })
-    return
-  }
+  const { requestId, payload } = event.data
+  if (typeof requestId !== 'string' || !firstWrite(requestId)) return
+  const deviceId = props.deviceId
   try {
-    const normalizedData = normalizeWriteData(dataSourceId, data)
-    const dataObject =
-      normalizedData !== null && typeof normalizedData === 'object' ? (normalizedData as Record<string, unknown>) : null
-    const fieldEntries = dataObject ? Object.entries(dataObject) : []
-    const fieldId = fieldEntries.length === 1 ? fieldEntries[0]?.[0] : undefined
-    const writeField = fieldId ? findPlatformWriteTarget(getPlatformFields(), fieldId) : undefined
-    const schemaField = fieldId ? findPlatformField(getPlatformFields(), fieldId) : undefined
-    const fieldType = writeField?.dataType || (schemaField?.dataType === 'telemetry' ? 'telemetry' : undefined)
-    const valueStr = typeof normalizedData === 'string' ? normalizedData : JSON.stringify(normalizedData)
-
-    if ((props.nativeDevice || writeField?.nativeSchema) && fieldType !== 'command') {
-      throw new Error('原生设备控制必须使用声明的命令')
-    }
-    if (fieldType === 'attribute') {
-      const result = await attributeDataPub({ device_id: targetDeviceId, value: valueStr })
-      if (!isWriteSuccessful(result)) {
-        postPlatformWriteResult(requestId, event.source, {
-          success: false,
-          error: result?.error || 'Attribute write failed'
-        })
-        return
-      }
-      pushAcceptedWrite(dataObject, targetDeviceId, result)
-      postPlatformWriteResult(requestId, event.source, {
-        success: true,
-        echo: result?.data ?? normalizedData
-      })
+    if (
+      props.mode !== 'viewer' ||
+      !deviceId ||
+      deviceId === TEMPLATE_DEVICE_ID ||
+      (payload?.deviceId && payload.deviceId !== deviceId)
+    )
+      throw new Error('当前图表没有此设备的控制权限')
+    assertWriteSource(props.config, payload?.dataSourceId, deviceId)
+    const fields = props.platformFields || []
+    const write = resolveChartWrite(fields, payload.data, props.nativeDevice)
+    const field = fields.find(item => item.id === write.id && item.dataType === write.kind)
+    if (!field) throw new Error('设备控制目标不存在')
+    if (props.nativeDevice || field.nativeSchema) {
+      const receipt = await waitForPublish(writeNativeCommand(deviceId, write.id, JSON.stringify(write.value)))
+      if (!receipt.success) throw new Error(receipt.error || '设备命令未成功')
+      postPlatformWriteResult(requestId, event.source, event.origin, receipt)
       return
     }
-
-    if (fieldType === 'command') {
-      const commandWrite = resolveCommandWrite(normalizedData, fieldId)
-      if (!commandWrite) {
-        postPlatformWriteResult(requestId, event.source, {
-          success: false,
-          error: 'Command write requires a single command field payload'
-        })
-        return
-      }
-      if (props.nativeDevice || writeField?.nativeSchema) {
-        const accepted = await writeNativeCommand(targetDeviceId, commandWrite.identify, commandWrite.value)
-        postPlatformWriteResult(requestId, event.source, accepted)
-        return
-      }
-      const result = await commandDataPub({
-        device_id: targetDeviceId,
-        identify: commandWrite.identify,
-        value: commandWrite.value
-      })
-      if (!isWriteSuccessful(result)) {
-        postPlatformWriteResult(requestId, event.source, {
-          success: false,
-          error: result?.error || 'Command write failed'
-        })
-        return
-      }
-      postPlatformWriteResult(requestId, event.source, {
-        success: true,
-        echo: result?.data ?? normalizedData
-      })
-      return
-    }
-
-    postPlatformWriteResult(requestId, event.source, {
-      success: false,
-      error:
-        fieldType === 'telemetry'
-          ? 'Telemetry fields are read-only; use a command field for device control'
-          : 'Only writable attributes and command fields can be sent'
-    })
-    return
+    const result = await waitForPublish(
+      write.kind === 'command'
+        ? commandDataPub({ device_id: deviceId, identify: write.id, value: JSON.stringify(write.value) })
+        : attributeDataPub({
+            device_id: deviceId,
+            value: JSON.stringify({ [write.id]: normalizePlatformWriteValue(field, write.value) })
+          })
+    )
+    if (!isPublishSuccess(result)) throw new Error('下发未成功，请检查权限及设备状态')
+    postPlatformWriteResult(requestId, event.source, event.origin, { success: true })
   } catch (e) {
-    console.error('[ThingsVisWidget] Failed to route tv:platform-write:', e)
-    const message = e instanceof Error ? e.message : String(e || 'Platform write failed')
-    postPlatformWriteResult(requestId, event.source, {
-      success: false,
-      error: message
-    })
+    const error = e instanceof Error ? e.message : '下发失败'
+    postPlatformWriteResult(requestId, event.source, event.origin, { success: false, error })
+    if (deviceId === props.deviceId) {
+      window.$message?.error(error)
+      if (props.data && deviceId) pushPlatformFieldData(props.data, deviceId)
+    }
   }
 }
 

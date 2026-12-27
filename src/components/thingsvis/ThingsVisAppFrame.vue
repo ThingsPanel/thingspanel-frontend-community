@@ -1,6 +1,21 @@
 <template>
   <div class="thingsvis-frame-container" :class="{ 'thingsvis-frame-container--auto-height': autoHeight }">
-    <div v-if="readingNotice" role="status" style="position:absolute;top:8px;left:12px;z-index:3;background:#fff4d6;color:#71460a;padding:6px 12px;border-radius:6px">{{ readingNotice }}</div>
+    <div
+      v-if="readingNotice"
+      role="status"
+      style="
+        position: absolute;
+        top: 8px;
+        left: 12px;
+        z-index: 3;
+        background: #fff4d6;
+        color: #71460a;
+        padding: 6px 12px;
+        border-radius: 6px;
+      "
+    >
+      {{ readingNotice }}
+    </div>
     <iframe
       v-if="url"
       ref="iframeRef"
@@ -13,7 +28,8 @@
       @load="handleIframeLoad"
     ></iframe>
     <div v-if="viewerTimeout" class="absolute inset-0 flex items-center justify-center bg-white" role="alert">
-      看板加载超时，请检查网络。<button class="ml-2 text-primary" @click="retryViewer">重新加载</button>
+      看板加载超时，请检查网络。
+      <button class="ml-2 text-primary" @click="retryViewer">重新加载</button>
     </div>
   </div>
 </template>
@@ -42,7 +58,14 @@ import { nativeChartCommandWriter } from '@/utils/thingsvis/native-command-write
 import type { DeviceConfigNativeBinding } from '@/service/api/native-template-binding'
 import { getThingsVisDashboard, updateThingsVisDashboard, type UpdateDashboardData } from '@/service/api/thingsvis'
 import { getPlatformApiBase, getThingsVisApiBase } from '@/utils/thingsvis/constants'
-import { findPlatformWriteTarget, normalizePlatformWriteValue } from '@/utils/thingsvis/platform-fields'
+import {
+  createWriteGuard,
+  isPublishSuccess,
+  resolveChartWrite,
+  viewerChart,
+  waitForPublish
+} from '@/utils/thingsvis/chart-control'
+import { normalizePlatformWriteValue } from '@/utils/thingsvis/platform-fields'
 import {
   canHydrateThingsVisPreview,
   canonicalizeThingsVisConfig,
@@ -560,7 +583,8 @@ function cloneDashboardConfig<T>(config: T): T {
 }
 
 function normalizeDashboardConfig<T>(config: T): T {
-  return ensureInteractiveWriteEvents(canonicalizeThingsVisConfig(cloneDashboardConfig(config))) as T
+  const normalized = ensureInteractiveWriteEvents(canonicalizeThingsVisConfig(cloneDashboardConfig(config)))
+  return (props.mode === 'viewer' ? viewerChart(normalized, false) : normalized) as T
 }
 
 function hasCompleteDashboardSchema<
@@ -1063,8 +1087,11 @@ async function readViewerFields(deviceId: string, kind: 'telemetry' | 'attribute
       const rows = await fetchLatestReadings(deviceId, kind)
       const ts = Math.max(...rows.map(row => Date.parse(String(row.ts))).filter(Number.isFinite))
       if (epoch === nativeTelemetryEpoch) {
-        readingNotice.value = !Number.isFinite(ts) ? '暂无采集时间' : Date.now() - ts > 30000
-          ? '数据未更新，最后采集于 ' + new Date(ts).toLocaleString('zh-CN') : ''
+        readingNotice.value = !Number.isFinite(ts)
+          ? '暂无采集时间'
+          : Date.now() - ts > 30000
+            ? '数据未更新，最后采集于 ' + new Date(ts).toLocaleString('zh-CN')
+            : ''
       }
       return rows
     } catch (error) {
@@ -1072,8 +1099,11 @@ async function readViewerFields(deviceId: string, kind: 'telemetry' | 'attribute
       throw error
     }
   }
-  if (import.meta.env.VITE_EDGE_ENABLED !== 'Y' || props.mode !== 'viewer' ||
-      router.currentRoute.value.query.source !== 'community-gateway') {
+  if (
+    import.meta.env.VITE_EDGE_ENABLED !== 'Y' ||
+    props.mode !== 'viewer' ||
+    router.currentRoute.value.query.source !== 'community-gateway'
+  ) {
     return fetchLatestReadings(deviceId, kind)
   }
   if (kind === 'attribute') return []
@@ -1185,10 +1215,12 @@ function scheduleNativeTelemetry(sources: PlatformSourceDescriptor[], epoch: num
   nativeTelemetryTimer = setTimeout(async () => {
     if (!current()) return
     if (!document.hidden) {
-      await Promise.allSettled(sources.map(async source => {
-        const fields = await buildRequestedFieldData(source.requestedFields, source.deviceId)
-        if (current()) postPlatformData(fields, source.deviceId, source.id)
-      }))
+      await Promise.allSettled(
+        sources.map(async source => {
+          const fields = await buildRequestedFieldData(source.requestedFields, source.deviceId)
+          if (current()) postPlatformData(fields, source.deviceId, source.id)
+        })
+      )
     }
     if (current()) scheduleNativeTelemetry(sources, epoch)
   }, 5000)
@@ -1202,7 +1234,10 @@ async function hydrateConfiguredPlatformSources(): Promise<boolean> {
   if (epoch !== nativeTelemetryEpoch) return false
   const descriptors = collectPlatformSourceDescriptors(config)
   if (descriptors.length === 0) return true
-  scheduleNativeTelemetry(descriptors.filter(item => item.nativeTelemetry && item.deviceId), epoch)
+  scheduleNativeTelemetry(
+    descriptors.filter(item => item.nativeTelemetry && item.deviceId),
+    epoch
+  )
 
   const handledDeviceIds = new Set<string>()
 
@@ -1249,56 +1284,6 @@ function scheduleViewerHydration() {
   viewerHydrationTimers.push(timer)
 }
 
-function resolveWriteDeviceId(payload: Record<string, unknown>): string | undefined {
-  if (typeof payload.deviceId === 'string' && payload.deviceId) {
-    return payload.deviceId
-  }
-
-  const dataSourceId = typeof payload.dataSourceId === 'string' ? payload.dataSourceId : ''
-  const match = dataSourceId.match(/^__platform_(.+)__$/)
-  if (match?.[1]) {
-    return match[1]
-  }
-
-  return undefined
-}
-
-function resolveWriteFieldId(data: unknown): string | undefined {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return undefined
-  const keys = Object.keys(data as Record<string, unknown>)
-  return keys.length === 1 ? keys[0] : undefined
-}
-
-async function resolveWriteField(deviceId: string, fieldId?: string): Promise<PlatformDeviceField | undefined> {
-  if (!fieldId) return undefined
-  const loadedDevice = await buildPlatformDeviceById(deviceId)
-  if (loadedDevice) {
-    registerActivePlatformDevices([loadedDevice])
-    const field = findPlatformWriteTarget(loadedDevice.fields, fieldId)
-    return field
-      ? { ...field, nativeDevice: Boolean(loadedDevice.nativeModelID || loadedDevice.nativeSnapshotID) }
-      : undefined
-  }
-  return undefined
-}
-
-function normalizePlatformWriteData(field: PlatformDeviceField | undefined, data: unknown): unknown {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) return data
-  const entries = Object.entries(data as Record<string, unknown>)
-  if (entries.length !== 1) return data
-  const [fieldId, value] = entries[0]!
-  return field ? { [fieldId]: normalizePlatformWriteValue(field, value) } : data
-}
-
-function resolveCommandWrite(data: unknown, fieldId?: string): { identify: string; value: string } | null {
-  if (!fieldId || !data || typeof data !== 'object' || Array.isArray(data)) return null
-  const params = (data as Record<string, unknown>)[fieldId]
-  return {
-    identify: fieldId,
-    value: JSON.stringify(params ?? {})
-  }
-}
-
 function postPlatformWriteResult(requestId: string | undefined, payload: Record<string, unknown>) {
   if (!requestId) return
   const win = iframeRef.value?.contentWindow
@@ -1311,10 +1296,6 @@ function postPlatformWriteResult(requestId: string | undefined, payload: Record<
     },
     getThingsVisTargetOrigin()
   )
-}
-
-function isPlatformWriteSuccessful(result: any) {
-  return result?.error == null && result?.success !== false
 }
 
 function collectReferencedDataSourceIds(value: unknown, referencedIds = new Set<string>()): Set<string> {
@@ -1363,83 +1344,47 @@ function sanitizeDataSourcesForHostSave(nodes: unknown, dataSources: unknown): u
 
 const writeNativeCommand = nativeChartCommandWriter()
 
+const claimWrite = createWriteGuard()
 async function handlePlatformWrite(payload: Record<string, unknown>, requestId?: string) {
-  const deviceId = resolveWriteDeviceId(payload)
-  const fieldId = resolveWriteFieldId(payload.data)
-  if (!deviceId || payload.data === undefined) {
-    postPlatformWriteResult(requestId, {
-      success: false,
-      error: 'Missing deviceId or data'
-    })
-    return
-  }
-
-  const requestScope = ensurePlatformCacheScope()
+  const scope = ensurePlatformCacheScope()
   try {
-    const field = await resolveWriteField(deviceId, fieldId)
-    assertPlatformCacheScope(requestScope)
-    if (!field || field.writable !== true || !['attribute', 'command'].includes(field.dataType)) {
-      postPlatformWriteResult(requestId, { success: false, error: '该字段不能控制设备，请选择可写属性或命令' })
+    if (props.mode !== 'viewer' || !requestId || !claimWrite(requestId)) throw new Error('控制请求无效或已处理')
+    const config = await loadViewerDashboardConfig()
+    const sources = collectPlatformSourceDescriptors(config).filter(source => source.id === payload.dataSourceId)
+    const deviceId = sources[0]?.deviceId
+    if (sources.length !== 1 || !deviceId || (payload.deviceId && payload.deviceId !== deviceId)) {
+      throw new Error('图表数据源与设备不匹配')
+    }
+    const device = await buildPlatformDeviceById(deviceId)
+    assertPlatformCacheScope(scope)
+    if (!device || device.deviceId !== deviceId) throw new Error('设备不可用')
+    const native = Boolean(device.nativeModelID || device.nativeSnapshotID || sources[0]?.nativeTelemetry)
+    const target = resolveChartWrite(device.fields, payload.data, native)
+    const field = device.fields.find(item => item.id === target.id && item.dataType === target.kind)!
+    if (native || field.nativeSchema) {
+      const receipt = await waitForPublish(writeNativeCommand(deviceId, target.id, JSON.stringify(target.value)))
+      assertPlatformCacheScope(scope)
+      if (!receipt.success) throw new Error(receipt.error || '命令未受理')
+      postPlatformWriteResult(requestId, receipt)
       return
     }
-    const data = normalizePlatformWriteData(field, payload.data)
-    const value = typeof data === 'string' ? data : JSON.stringify(data)
-    const fieldType = field?.dataType
-    let result: any
-
-    if ((field.nativeDevice || field.nativeSchema) && fieldType !== 'command') {
-      throw new Error('原生设备控制必须使用声明的命令')
-    }
-    if (fieldType === 'attribute') {
-      result = await attributeDataPub({ device_id: deviceId, value })
-    } else if (fieldType === 'command') {
-      const commandWrite = resolveCommandWrite(data, fieldId)
-      if (!commandWrite) {
-        postPlatformWriteResult(requestId, {
-          success: false,
-          error: 'Command write requires a single command field payload'
-        })
-        return
-      }
-      if (field.nativeDevice || field.nativeSchema) {
-        const accepted = await writeNativeCommand(deviceId, commandWrite.identify, commandWrite.value)
-        assertPlatformCacheScope(requestScope)
-        postPlatformWriteResult(requestId, accepted)
-        return
-      }
-      result = await commandDataPub({ device_id: deviceId, identify: commandWrite.identify, value: commandWrite.value })
-    } else {
-      postPlatformWriteResult(requestId, {
-        success: false,
-        error: `Unsupported write field type '${fieldType}'`
-      })
-      return
-    }
-
-    if (!isPlatformWriteSuccessful(result)) {
-      postPlatformWriteResult(requestId, {
-        success: false,
-        error: result?.error || 'Platform write failed'
-      })
-      return
-    }
-
-    // Keep writable attribute previews in sync after the platform accepts the write.
-    if (fieldType !== 'command' && data && typeof data === 'object' && !Array.isArray(data)) {
-      postPlatformData(data as Record<string, unknown>, deviceId, payload.dataSourceId as string | undefined)
-    }
-
-    postPlatformWriteResult(requestId, {
-      success: true,
-      echo: result?.data ?? data
-    })
+    const result = await waitForPublish(
+      target.kind === 'command'
+        ? commandDataPub({ device_id: deviceId, identify: target.id, value: JSON.stringify(target.value) })
+        : attributeDataPub({
+            device_id: deviceId,
+            value: JSON.stringify({ [target.id]: normalizePlatformWriteValue(field, target.value) })
+          })
+    )
+    assertPlatformCacheScope(scope)
+    if (!isPublishSuccess(result)) throw new Error('设备控制未受理')
+    postPlatformWriteResult(requestId, { success: true })
   } catch (error) {
-    console.error('[AppFrame] Failed to publish platform write:', error)
-    const message = error instanceof Error ? error.message : String(error || 'Platform write failed')
-    postPlatformWriteResult(requestId, {
-      success: false,
-      error: message
-    })
+    const message = error instanceof Error ? error.message : '控制请求失败'
+    window.$message?.error(message)
+    postPlatformWriteResult(requestId, { success: false, error: message })
+    if (props.mode === 'viewer' && scope === ensurePlatformCacheScope())
+      void hydrateConfiguredPlatformSources().catch(() => {})
   }
 }
 

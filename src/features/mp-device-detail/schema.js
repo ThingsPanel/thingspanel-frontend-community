@@ -110,7 +110,8 @@ export function extractDeviceFields(models) {
   return Object.entries(kinds).flatMap(([key, dataType]) =>
     rowsOf(models[key])
       .map((item) => {
-        const id = item.key || item.data_identifier || item.identifier || item.id
+        const id = item.data_identifier || item.identifier || item.key || item.id
+        const access = String(item.read_write_flag || item.access || '').toUpperCase()
         const rawType = String(item.data_type || item.type || '').toLowerCase()
         const type = /int|float|double|number/.test(rawType)
           ? 'number'
@@ -124,6 +125,8 @@ export function extractDeviceFields(models) {
           name: item.name || item.data_name || item.label || id,
           type,
           dataType,
+          writable: item.writable !== false && (dataType === 'command' || (dataType === 'attribute' &&
+            (access ? ['W', 'RW'].includes(access) : item.writable === true))),
           unit: item.unit,
           description: item.description || item.define
         }
@@ -151,40 +154,6 @@ export function parseDeviceSchema(raw, deviceId, fields) {
       source.config.bufferSize = Math.max(1, Number(source.config.bufferSize) || 0)
     }
   })
-  // 兼容模板编辑器保存的字段绑定，保留用户配置的手动动作。
-  const events = {
-    'interaction/basic-switch': 'change',
-    'interaction/basic-slider': 'change',
-    'interaction/basic-select': 'change',
-    'interaction/basic-input': 'submit'
-  }
-  schema.nodes.forEach((node) => {
-    const event = events[node.type]
-    const expression = node.data?.find((binding) => binding.targetProp === 'value')?.expression || node.props?.value
-    const match = typeof expression === 'string' && /^\{\{\s*ds\.([^.\s]+)\.data\.(.+?)\s*\}\}$/.exec(expression)
-    if (!event || !match) return
-    const fieldId = match[2].split(/[.[]/)[0]
-    const field = fields.find((item) => item.id === fieldId)
-    if (!field) return
-    const value = node.type === 'interaction/basic-switch' && field.type === 'number' ? 'payload ? 1 : 0' : 'payload'
-    const action = {
-      type: 'callWrite',
-      dataSourceId: match[1],
-      payload: `({ ${JSON.stringify(fieldId)}: ${value} })`,
-      __thingsvisAutoWrite: 'field-binding'
-    }
-    node.events = node.events || []
-    let handler = node.events.find((item) => item.event === event)
-    if (!handler) {
-      handler = { event, actions: [] }
-      node.events.push(handler)
-    }
-    const manual = (handler.actions || []).filter((item) => item.__thingsvisAutoWrite !== 'field-binding')
-    // 已显式配置同数据源写入时，以模板动作负责下发，避免一次交互重复控制。
-    handler.actions = manual.some((item) => item.type === 'callWrite' && item.dataSourceId === match[1])
-      ? manual
-      : [...manual, action]
-  })
   return schema
 }
 
@@ -197,31 +166,4 @@ export function normalizeDeviceValues(value) {
   if (value.data !== undefined) return normalizeDeviceValues(value.data)
   if (value.payload !== undefined) return normalizeDeviceValues(value.payload)
   return Object.fromEntries(Object.entries(value.fields || value).filter(([key]) => key !== 'systime'))
-}
-
-export function normalizeDeviceWrite(data, fields) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('控制参数必须包含明确的物模型字段')
-  const entries = Object.entries(data)
-  if (!entries.length) throw new Error('控制参数为空')
-  let kind
-  const normalized = {}
-  for (const [key, raw] of entries) {
-    const field = fields.find((item) => item.id === key)
-    if (!field || field.dataType === 'event') throw new Error('控制字段不属于当前设备可写物模型')
-    if (kind && kind !== field.dataType) throw new Error('不同类型的控制字段需要分别下发')
-    kind = field.dataType
-    let value = raw
-    if (field.type === 'number') {
-      if (raw === '' || raw === null || typeof raw === 'object') throw new Error('数值控制参数无效')
-      value = Number(raw)
-      if (!Number.isFinite(value)) throw new Error('数值控制参数无效')
-    } else if (field.type === 'boolean') {
-      if ([true, 1, 'true', '1'].includes(raw)) value = true
-      else if ([false, 0, 'false', '0'].includes(raw)) value = false
-      else throw new Error('布尔控制参数无效')
-    }
-    normalized[key] = value
-  }
-  if (kind === 'command' && entries.length !== 1) throw new Error('每次只能下发一个命令')
-  return { kind, data: normalized }
 }
