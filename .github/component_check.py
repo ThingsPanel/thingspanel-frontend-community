@@ -3,7 +3,8 @@ import re
 import subprocess
 import sys
 
-SCOPE = re.compile('(^|/)(package\\.json|pnpm-lock\\.yaml|[^/]*device[^/]*\\.(ts|vue))$|/(device[^/]*|tenant-config)/', re.I)
+SCOPE = re.compile('(^|/)(package\\.json|pnpm-lock\\.yaml|[^/]*device[^/]*\\.(ts|vue))$|/(device[^/]*|tenant-config)/|(^|/)chart-(control|write)\\.ts$', re.I)
+DEPENDENCIES = re.compile('(^|/)(package\\.json|pnpm-lock\\.yaml)$', re.I)
 FORBIDDEN = re.compile('(?:file:|link:)(?:/|[A-Za-z]:[/\\\\])', re.I)
 
 
@@ -17,7 +18,7 @@ def check(paths, additions, body):
     if any(FORBIDDEN.search(line) for line in additions):
         raise ValueError('设备页面、请求和依赖变更须说明接口兼容与页面回归。禁止新增指向开发机的依赖。')
     for key in ('组件', '来源', '验证', '回退'):
-        match = re.search(r'^\s*' + key + r'[：:][ \t]*([^\r\n]+)', body, re.M)
+        match = re.search(r'^[ \t]*' + key + r'[：:][ \t]*([^\r\n]+)', body, re.M)
         if not match or match[1].strip().lower() in {
             '', '-', 'todo', '待补充', '名称', '仓内路径或固定版本', '实际结果', '具体办法'
         }:
@@ -34,7 +35,7 @@ if __name__ == '__main__':
     if len(sys.argv) != 2 or not re.fullmatch('[a-fA-F0-9]{7,40}', sys.argv[1]):
         sys.exit('请传入基线提交 SHA')
     paths = diff('--name-only', '-z').split('\0')
-    files = [':(literal)' + p for p in paths if SCOPE.search(p)]
+    files = [':(literal)' + p for p in paths if DEPENDENCIES.search(p)]
     patch = diff('--unified=0', files=files).splitlines() if files else []
     additions = (line[1:] for line in patch if line.startswith('+') and not line.startswith('+++ '))
     try:
