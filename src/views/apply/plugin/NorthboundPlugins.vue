@@ -10,6 +10,7 @@ import PipelinePanel from '@/views/data-service/northbound/modules/pipeline-pane
 import DeliveryPanel from '@/views/data-service/northbound/modules/delivery-panel.vue'
 import { fetchConnectors } from '@/service/api/northbound'
 import PluginTile from '@/components/PluginTile.vue'
+import { buildPluginMarketUrl } from '@/views/resource-hub/dashboard/external-market'
 
 const props = defineProps<{ configId?: string; grid?: boolean; keyword?: string }>()
 function stateLabel(state: Northbound.Connector['state']) {
@@ -19,6 +20,14 @@ function stateLabel(state: Northbound.Connector['state']) {
 const emit = defineEmits<{ configure: [id: string] }>()
 const { locale, t } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.startsWith('zh') ? zh : en)
+const marketUrl = (pluginId: string) =>
+  buildPluginMarketUrl(
+    'northbound',
+    pluginId,
+    import.meta.env.VITE_MARKET_URL,
+    window.location.origin,
+    import.meta.env.VITE_BASE_URL
+  )
 const auth = useAuthStore()
 const hasTenant = computed(() => Boolean(auth.userInfo.tenant_id))
 const connectors = ref<Northbound.Connector[]>([])
@@ -130,6 +139,18 @@ onMounted(load)
                 </td>
                 <td>
                   <NButton
+                    v-if="marketUrl(item.id)"
+                    tag="a"
+                    :href="marketUrl(item.id) || undefined"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    text
+                    size="small"
+                    class="mr-2"
+                  >
+                    {{ tx('查看详情', 'Details') }} ↗
+                  </NButton>
+                  <NButton
                     type="primary"
                     size="small"
                     :disabled="failed || item.state !== 'ready'"
@@ -153,6 +174,16 @@ onMounted(load)
             <p>{{ item.description }}</p>
             <span>{{ tx('版本', 'Version') }} {{ item.version }}</span>
             <template #actions>
+              <NButton
+                v-if="marketUrl(item.id)"
+                tag="a"
+                :href="marketUrl(item.id) || undefined"
+                target="_blank"
+                rel="noopener noreferrer"
+                size="small"
+              >
+                {{ tx('查看详情', 'Details') }} ↗
+              </NButton>
               <NButton
                 type="primary"
                 size="small"

@@ -50,12 +50,37 @@ it('accepts same-origin relative session paths and rejects protocol-relative URL
   assert.equal(safeEditorUrl('javascript:void(0)', origin), '')
 })
 
-import { buildNodeRedMarketUrl } from '../src/views/resource-hub/dashboard/external-market.ts'
+import { buildNodeRedMarketUrl, buildPluginMarketUrl } from '../src/views/resource-hub/dashboard/external-market.ts'
 
 it('links to the Node-RED detail with only the tenant platform base', () => {
   const url = buildNodeRedMarketUrl('https://r.example.org/hub/', 'https://local.example.org', '/platform/?token=private#x')
   assert.equal(url, 'https://r.example.org/hub/marketplace/plugins/integration/node-red?platform_origin=https%3A%2F%2Flocal.example.org%2Fplatform')
   assert.equal(buildNodeRedMarketUrl('javascript:bad', 'https://local.example.org', '/'), null)
+})
+
+describe('Horizon plugin guide links', () => {
+  const args = ['https://r.example.org/hub/', 'https://local.example.org', '/platform/?token=private#x']
+
+  it('maps device, notification and northbound IDs to catalog categories', () => {
+    assert.match(buildPluginMarketUrl('device', 'homeassistant', ...args), /\/marketplace\/plugins\/device\/homeassistant\?/)
+    assert.match(buildPluginMarketUrl('notification', 'thingspanel.aliyunvoice', ...args), /\/marketplace\/plugins\/notification\/aliyunvoice\?/)
+    assert.match(buildPluginMarketUrl('northbound', 'aliyun-iot', ...args), /\/marketplace\/plugins\/northbound\/aliyun-iot\?/)
+    assert.match(buildPluginMarketUrl('integration', 'thingspanel-mcp', ...args), /\/marketplace\/plugins\/integration\/thingspanel-mcp\?/)
+  })
+
+  it('omits unknown IDs and category mismatches to avoid dead detail pages', () => {
+    assert.equal(buildPluginMarketUrl('device', 'not-in-catalog', ...args), null)
+    assert.equal(buildPluginMarketUrl('northbound', 'thingspanel.aliyunvoice', ...args), null)
+    assert.equal(buildPluginMarketUrl('notification', 'thingspanel.unknown', ...args), null)
+  })
+
+  it('keeps generated destinations safe and does not forward platform query data', () => {
+    assert.equal(buildPluginMarketUrl('device', 'homeassistant', 'javascript:alert(1)', ...args.slice(1)), null)
+    assert.equal(
+      buildPluginMarketUrl('device', 'homeassistant', ...args),
+      'https://r.example.org/hub/marketplace/plugins/device/homeassistant?platform_origin=https%3A%2F%2Flocal.example.org%2Fplatform'
+    )
+  })
 })
 
 describe('Node-RED install confirmation', () => {

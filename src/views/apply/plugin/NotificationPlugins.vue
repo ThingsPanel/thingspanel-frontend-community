@@ -38,6 +38,7 @@ import {
   type NotificationCatalogEntry
 } from '@/service/api/notification-kit'
 import { notificationCatalog } from './notification-catalog'
+import { buildPluginMarketUrl } from '@/views/resource-hub/dashboard/external-market'
 import ProviderSettings from './ProviderSettings.vue'
 
 const props = defineProps<{
@@ -106,6 +107,15 @@ const details = computed(() =>
         repo: ''
       }
     : notificationCatalog(tx).find(item => item.id === detailsId.value)
+)
+const detailsMarketUrl = computed(() =>
+  buildPluginMarketUrl(
+    'notification',
+    detailsId.value,
+    import.meta.env.VITE_MARKET_URL,
+    window.location.origin,
+    import.meta.env.VITE_BASE_URL
+  )
 )
 const localPlugin = computed(() => rows.value.find(row => row.pluginId === detailsId.value))
 const availableVersion = computed(
@@ -1310,6 +1320,18 @@ onMounted(load)
       </section>
       <div class="border-t tp-divider pt-3">
         <div>{{ tx('插件 ID', 'Plugin ID') }} · {{ details.id }}</div>
+        <NButton
+          v-if="detailsMarketUrl"
+          tag="a"
+          :href="detailsMarketUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          text
+          type="primary"
+          class="mt-2"
+        >
+          {{ tx('查看详情', 'Details') }} ↗
+        </NButton>
         <a
           class="break-all text-primary hover:underline"
           :href="details.repo"
