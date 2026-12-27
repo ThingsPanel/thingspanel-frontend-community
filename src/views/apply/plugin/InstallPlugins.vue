@@ -6,7 +6,7 @@ import { createReusableTemplate } from '@vueuse/core'
 import { NTable } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { buildHomeAssistantMarketUrl } from '@/views/resource-hub/dashboard/external-market'
+import { buildPluginMarketUrl } from '@/views/resource-hub/dashboard/external-market'
 import { useRouter } from 'vue-router'
 import { catalogDescription, healthLabel } from './install-presentation'
 import { nanoid } from '@sa/utils'
@@ -53,11 +53,14 @@ import {
 } from './install-state'
 
 const { locale } = useI18n()
-const marketUrl = buildHomeAssistantMarketUrl(
-  import.meta.env.VITE_MARKET_URL,
-  window.location.origin,
-  import.meta.env.VITE_BASE_URL
-)
+const deviceMarketUrl = (pluginId: string) =>
+  buildPluginMarketUrl(
+    'device',
+    pluginId,
+    import.meta.env.VITE_MARKET_URL,
+    window.location.origin,
+    import.meta.env.VITE_BASE_URL
+  )
 const router = useRouter()
 const themeVars = useThemeVars()
 const description = (text: string) => catalogDescription(text, locale.value)
@@ -372,9 +375,9 @@ onBeforeUnmount(() => {
       <DefineActions v-slot="{ item }">
         <NSpace align="center" :size="8">
           <NButton
-            v-if="item.id === 'homeassistant' && marketUrl"
+            v-if="deviceMarketUrl(item.id)"
             tag="a"
-            :href="marketUrl"
+            :href="deviceMarketUrl(item.id) || undefined"
             target="_blank"
             rel="noopener noreferrer"
             text
