@@ -1320,18 +1320,6 @@ onMounted(load)
       </section>
       <div class="border-t tp-divider pt-3">
         <div>{{ tx('插件 ID', 'Plugin ID') }} · {{ details.id }}</div>
-        <NButton
-          v-if="detailsMarketUrl"
-          tag="a"
-          :href="detailsMarketUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-          text
-          type="primary"
-          class="mt-2"
-        >
-          {{ tx('查看详情', 'Details') }} ↗
-        </NButton>
         <a
           class="break-all text-primary hover:underline"
           :href="details.repo"
@@ -1339,6 +1327,15 @@ onMounted(load)
           rel="noopener noreferrer"
         >
           {{ details.repo }}
+        </a>
+        <a
+          v-if="detailsMarketUrl"
+          :href="detailsMarketUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="inline-block mt-2 text-primary hover:underline"
+        >
+          {{ tx('查看详情', 'Details') }} ↗
         </a>
       </div>
       <NSpace justify="end">
