@@ -107,3 +107,19 @@ test('legacy empty chart falls back, native binding must match pinned snapshot',
     /不一致/
   )
 })
+
+test('control execution requires the configured status, forwards one key and refuses other origins', async () => {
+  const calls = []
+  const client = createApi({ token: 'unit' }, { origin: 'https://test.invalid', fetchImpl: async (url, init) => {
+    calls.push({url, init})
+    return new Response(JSON.stringify({code:200, data:{state:'accepted'}}), {status:200})
+  } })
+  await assert.rejects(client.request('/api/v2/devices/device/control-executions', {value:false}, 'POST', true,
+    {idempotencyKey:'one-key', expectedStatus:202}), /状态不匹配/)
+  assert.equal(calls[0].init.headers['Idempotency-Key'], 'one-key')
+  assert.equal(calls[0].init.body, '{"value":false}')
+  await assert.rejects(client.nativeFetch('https://other.invalid/api/v2/devices'), /失效/)
+  client.dispose()
+  await assert.rejects(client.nativeFetch('/api/v2/devices'), /失效/)
+  assert.equal(calls.length,1)
+})

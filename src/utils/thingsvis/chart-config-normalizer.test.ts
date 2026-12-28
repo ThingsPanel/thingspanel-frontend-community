@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { extractPlatformFields, findPlatformField, findPlatformWriteTarget } from './platform-fields'
+import { extractPlatformFields, findPlatformField } from './platform-fields'
 import {
   canHydrateThingsVisPreview,
   canonicalizeThingsVisConfig,
@@ -73,6 +73,7 @@ test('platform fields keep stable identifiers and expose labels and enum options
       {
         key: 'runtime-key',
         data_identifier: 'ha_state',
+        read_write_flag: 'RW',
         data_name: '开关',
         data_type: 'string',
         additional_info: JSON.stringify({ value_schema: { type: 'string', enum: ['on', 'off'] } })
@@ -114,19 +115,9 @@ test('platform fields keep stable identifiers and expose labels and enum options
     findPlatformField([{ id: 'command-db-id', name: 'fan_mode', dataType: 'command' }], 'fan_mode')?.dataType,
     'command'
   )
-  assert.equal(
-    findPlatformWriteTarget(
-      [
-        { id: 'ha_state', name: '开关状态', type: 'boolean', dataType: 'telemetry' },
-        { id: 'ha_state', name: '开关', type: 'string', dataType: 'command', writable: true }
-      ],
-      'ha_state'
-    )?.dataType,
-    'command'
-  )
 })
 
-test('generated write binding preserves field id and creates an explicit platform request', () => {
+test('slider binding only requests subscription data', () => {
   const config = canonicalizeThingsVisConfig({
     canvas: { mode: 'grid', width: 375, height: 844, gridCols: 4 },
     nodes: [
@@ -155,7 +146,7 @@ test('viewer hydration is blocked until both ready and loaded signals arrive', (
   assert.equal(canHydrateThingsVisPreview({ ready: true, loaded: true }), true)
 })
 
-test('select change creates a platform callWrite command request without coercing payload types', () => {
+test('select state subscription cannot generate a device action', () => {
   const config = ensureInteractiveWriteEvents(
     canonicalizeThingsVisConfig({
       canvas: { mode: 'grid', width: 375, height: 844, gridCols: 4 },
@@ -174,10 +165,7 @@ test('select change creates a platform callWrite command request without coercin
     })
   )
 
-  const action = config.nodes[0].events.find((handler: any) => handler.event === 'change').actions[0]
-  assert.equal(action.type, 'callWrite')
-  assert.equal(action.dataSourceId, '__platform_ac-1__')
-  assert.equal(action.payload, '({ "fan_mode": payload })')
+  assert.equal(config.nodes[0].events?.length ?? 0, 0)
   assert.equal(
     normalizePlatformWriteValue(
       {
