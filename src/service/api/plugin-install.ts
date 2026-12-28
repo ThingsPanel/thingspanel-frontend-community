@@ -58,7 +58,8 @@ export interface CatalogItem {
   installation: Installation | null
 }
 
-const quiet = { silentError: true } as any
+// Installation may wait for the signed catalog and local image checks.
+const quiet = { silentError: true, timeout: 60000 } as any
 
 /** Error code from the backend envelope, e.g. AGENT_OFFLINE, PLUGIN_INSTALL_NOT_CONFIGURED, INVALID_CONFIG. */
 export function installErrorCode(error: any): string {

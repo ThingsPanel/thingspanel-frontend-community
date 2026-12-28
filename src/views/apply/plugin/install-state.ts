@@ -46,7 +46,19 @@ const ERROR_TEXT: Record<string, [string, string]> = {
   generation_conflict: ['身份代次冲突，请重试。', 'Identity generation conflict; retry.']
 }
 
-export function errorText(code: string, tx: Tx): string {
+export function errorText(code: string, tx: Tx, detail?: Installation): string {
+  // Image downloads can return the same retryable code as an unreachable agent.
+  if (
+    code === 'agent_offline' &&
+    detail?.state === 'installing' &&
+    detail.desired === 'enabled' &&
+    detail.op_step === 'agent_prepare'
+  ) {
+    return tx(
+      '正在等待安装代理准备插件。首次安装需要下载镜像，若长时间没有进展，请检查主机网络及安装代理。',
+      'Waiting for the installation agent to prepare the plugin. The first installation requires an image download. If progress stalls, check the host network and the installation agent.'
+    )
+  }
   const known = ERROR_TEXT[code]
   return known ? tx(known[0], known[1]) : code ? tx(`错误：${code}`, `Error: ${code}`) : ''
 }

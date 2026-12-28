@@ -25,6 +25,7 @@ import AddDevicesServer1 from '@/views/device/manage/modules/add-devices-server1
 import NativeDeviceRegistrationResult from '@/views/device/manage/modules/native-device-registration-result.vue'
 import type { FirstCredentialKind } from './modules/native-device-registration'
 import type { Device } from '@/service/api/device-native'
+import ServiceDeviceList from './modules/service-device-list.vue'
 import DeviceReadingsCompact from '@/views/device/manage/modules/device-readings-compact.vue'
 import { useRouterPush } from '@/hooks/common/router'
 import { $t } from '@/locales'
@@ -52,8 +53,12 @@ const initialDeviceConfigId = ref(typeof route.query.deviceConfigId === 'string'
 const secondLevelOptions = ref<DeviceManagement.ServiceData[]>([])
 const selectedFirstLevel = ref<string | null>(null)
 const serviceIds = ref<ServiceIds[]>([])
-const queryOfServiceIdentifier = ref(route.query.service_identifier)
-const queryOfServiceAccessId = ref(route.query.service_access_id)
+const serviceAccessId = computed(() =>
+  typeof route.query.service_access_id === 'string' ? route.query.service_access_id : ''
+)
+const serviceView = computed(() => route.query.source === 'service' || Boolean(serviceAccessId.value))
+const serviceAccessName = computed(() => (typeof route.query.accessName === 'string' ? route.query.accessName : ''))
+const queryOfServiceIdentifier = ref(serviceView.value ? undefined : route.query.service_identifier)
 const { cache: query, setCache } = usePageCache()
 type DeviceGroupTreeOption = TreeSelectOption & {
   deviceCount?: number
@@ -637,8 +642,7 @@ const paramsUpdateHandle = async params => {
 
 const setServiceParams = () => {
   tablePageRef.value?.forceChangeParamsByKey({
-    service_identifier: queryOfServiceIdentifier.value,
-    service_access_id: queryOfServiceAccessId.value
+    service_identifier: queryOfServiceIdentifier.value
   })
 }
 
@@ -652,7 +656,7 @@ onBeforeMount(async () => {
     }
   )
   if (!(await serviceOptionsReady)) return
-  if (queryOfServiceIdentifier.value || queryOfServiceAccessId.value) setServiceParams()
+  if (queryOfServiceIdentifier.value) setServiceParams()
 })
 
 function stopSummaryRequest() {
@@ -937,7 +941,8 @@ const toggleGroupPanel = () => {
 
 <template>
   <div class="device-manage-page">
-    <div class="device-manage-layout" :class="{ 'device-manage-layout--with-group': groupPanelVisible }">
+    <ServiceDeviceList v-if="serviceView" :access-id="serviceAccessId" :access-name="serviceAccessName" />
+    <div v-else class="device-manage-layout" :class="{ 'device-manage-layout--with-group': groupPanelVisible }">
       <aside v-if="groupPanelVisible" id="device-group-sidebar" class="device-group-sidebar">
         <div class="device-group-system">
           <button
@@ -1022,6 +1027,14 @@ const toggleGroupPanel = () => {
           @params-update="paramsUpdateHandle"
           @reset="handleFilterReset"
         >
+          <template #header-left-before>
+            <NButton
+              data-testid="service-devices"
+              @click="router.push({ path: '/device/manage', query: { source: 'service' } })"
+            >
+              三方接入设备
+            </NButton>
+          </template>
           <template #search-toolbar-before>
             <NAlert
               v-if="serviceOptionsFailed && !deviceListError"

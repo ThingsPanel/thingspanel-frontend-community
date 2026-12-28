@@ -1,9 +1,11 @@
 <script setup lang="tsx">
-import { defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { NumberAnimationInst } from 'naive-ui'
 import dayjs from 'dayjs'
 import { useWebSocket } from '@vueuse/core'
 import { MovingNumbers } from 'moving-numbers-vue3'
+import { telemetryDataCurrent } from '@/service/api/device'
+import { serviceReadings, serviceReportTime } from '@/views/device/service-devices'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
 import NativeDeviceSimulator from './native-device-simulator.vue'
 import { latestRowsFromReadings } from '@/service/api/device-runtime-rows'
@@ -24,6 +26,11 @@ const props = defineProps<{
   deviceData?: Record<string, any>
 }>()
 
+const serviceSource = computed(() => props.deviceData?.access_way === 'B')
+const search = ref('')
+const displayed = computed(() =>
+  telemetryData.value.filter(item => item.key.toLowerCase().includes(search.value.trim().toLowerCase()))
+)
 let wsUrl = getWebsocketServerUrl()
 wsUrl += '/telemetry/datas/current/ws'
 
@@ -92,9 +99,19 @@ const { close, open } = useWebSocket(wsUrl, {
 const fetchError = ref('')
 // 当前值来自原生 readings（latestOnly）；Community 适配器只提供最新值，没有历史、聚合或总数窗口。
 const fetchTelemetry = async () => {
+  if (fetching.value) return
   let page
   fetching.value = true
   try {
+    if (serviceSource.value) {
+      const id = props.id
+      const result = await telemetryDataCurrent(id)
+      if (disposed || id !== props.id) return
+      if (result.error) throw result.error
+      telemetryData.value = serviceReadings(result.data, id) as DeviceManagement.telemetryData[]
+      fetchError.value = ''
+      return
+    }
     page = await deviceRuntimeNative.listReadings(props.id, {
       kind: 'telemetry',
       latestOnly: true,
@@ -170,24 +187,32 @@ watch(
 )
 
 let disposed = false
+let timer: ReturnType<typeof setInterval> | undefined
 onMounted(async () => {
   await fetchTelemetry()
-  if (!disposed) open()
+  if (disposed) return
+  if (serviceSource.value) {
+    timer = setInterval(() => {
+      if (!document.hidden) void fetchTelemetry()
+    }, 5000)
+  } else open()
 })
 
 onUnmounted(() => {
   disposed = true
+  clearInterval(timer)
   close()
 })
 </script>
 
 <template>
-  <section class="telemetry-panel">
+  <section class="telemetry-panel" :data-testid="serviceSource ? 'service-telemetry' : undefined">
     <div class="telemetry-toolbar">
       <span class="telemetry-heading">当前遥测</span>
       <n-space>
+        <n-input v-if="serviceSource" v-model:value="search" placeholder="搜索遥测字段" clearable />
         <n-button :loading="fetching" @click="fetchTelemetry">刷新</n-button>
-        <n-button :aria-expanded="showSimulator" @click="showSimulator = !showSimulator">
+        <n-button v-if="!serviceSource" :aria-expanded="showSimulator" @click="showSimulator = !showSimulator">
           {{ showSimulator ? '收起模拟上报' : '模拟上报' }}
         </n-button>
       </n-space>
@@ -201,11 +226,17 @@ onUnmounted(() => {
       <NativeDeviceSimulator v-if="showSimulator" :id="props.id" />
     </n-collapse-transition>
     <n-empty v-if="!fetching && !fetchError && !telemetryData.length" description="暂无遥测数据" class="py-8" />
+    <n-empty v-if="search && !displayed.length" description="没有符合条件的字段" class="py-8" />
     <n-grid :x-gap="cardMargin" :y-gap="cardMargin" cols="1 600:2 900:3 1200:4">
-      <n-gi v-for="(i, index) in telemetryData" :key="i.key">
-        <n-card header-class="border-b h-36px" hoverable :style="{ height: cardHeight + 'px' }">
+      <n-gi v-for="(i, index) in displayed" :key="i.key">
+        <n-card
+          :data-reading-key="i.key"
+          header-class="border-b h-36px"
+          hoverable
+          :style="{ height: cardHeight + 'px' }"
+        >
           <div class="telemetry-card-body">
-            <n-tooltip v-if="isTextTelemetry(i)" trigger="hover" placement="top">
+            <n-tooltip v-if="serviceSource || isTextTelemetry(i)" trigger="hover" placement="top">
               <template #trigger>
                 <span class="value-display-ellipsis" style="font-size: 24px">
                   {{ getTelemetryDisplayValue(i) }}
@@ -236,7 +267,7 @@ onUnmounted(() => {
               </template>
             </div>
           </template>
-          <template #header-extra>
+          <template v-if="!serviceSource" #header-extra>
             <n-button
               quaternary
               circle
@@ -265,7 +296,7 @@ onUnmounted(() => {
           </template>
           <template #footer>
             <div class="flex justify-end">
-              {{ i.ts ? dayjs(i.ts).format('YYYY-MM-DD HH:mm:ss') : nowTime }}
+              {{ serviceSource ? serviceReportTime(i.ts) : i.ts ? dayjs(i.ts).format('YYYY-MM-DD HH:mm:ss') : nowTime }}
             </div>
           </template>
         </n-card>

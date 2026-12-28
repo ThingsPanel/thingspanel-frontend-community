@@ -3,6 +3,12 @@ import { ref, watchEffect } from 'vue'
 import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
 
 const rules = ref({})
+function inputType(field: { inputType?: string; dataKey?: string }) {
+  return field.inputType === 'password' ||
+    /password|passphrase|secret|token|api[_-]?key|private[_-]?key/i.test(field.dataKey || '')
+    ? 'password'
+    : 'text'
+}
 
 const protocol_config = defineModel<any>('protocolConfig', { default: {} })
 
@@ -43,7 +49,12 @@ const onCreate = () => {
                 v-model:value="protocol_config[element.dataKey]"
                 :placeholder="element.placeholder"
               />
-              <NInput v-else v-model:value="protocol_config[element.dataKey]" :placeholder="element.placeholder" />
+              <NInput
+                v-else
+                v-model:value="protocol_config[element.dataKey]"
+                :type="inputType(element)"
+                :placeholder="element.placeholder"
+              />
             </NFormItem>
           </div>
           <div v-if="element.type === 'select'">
@@ -92,6 +103,7 @@ const onCreate = () => {
                       <NInput
                         v-else
                         v-model:value="protocol_config[element.dataKey][index][subElement.dataKey]"
+                        :type="inputType(subElement)"
                         :placeholder="subElement.placeholder"
                         @keydown.enter.prevent
                       />

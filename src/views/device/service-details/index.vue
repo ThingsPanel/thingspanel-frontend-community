@@ -7,11 +7,13 @@ import { NButton, NDataTable, NEmpty, NPopconfirm, NSpace } from 'naive-ui'
 import dayjs from 'dayjs'
 import { delServiceAccess, getServiceAccess } from '@/service/api/plugin'
 import { $t } from '@/locales'
+import AccessReadings from './components/AccessReadings.vue'
 import serviceModal from './components/serviceModal.vue'
 import serviceConfigModal from './components/serviceConfigModal.vue'
 
 const route: any = useRoute()
 const router: any = useRouter()
+const readingsRef = ref<InstanceType<typeof AccessReadings>>()
 const serviceModalRef = ref<any>(null)
 const serviceConfigModalRef = ref<any>(null)
 const service_plugin_id = ref<any>(route.query.id)
@@ -46,9 +48,10 @@ const getList: () => void = async () => {
 }
 
 const see: (row: any) => void = row => {
-  router.push(
-    `/device/manage?service_identifier=${route.query.service_identifier}&device_name=${row.name}&service_access_id=${row.id}`
-  )
+  router.push({
+    path: '/device/manage',
+    query: { source: 'service', service_access_id: row.id, accessName: row.name }
+  })
 }
 const del: (row: any) => void = async row => {
   await delServiceAccess(row)
@@ -87,6 +90,9 @@ const columns: any = ref([
     render: row => {
       return (
         <NSpace justify={'start'}>
+          <NButton size="small" type="primary" onClick={() => readingsRef.value?.show(row)}>
+            查看数据
+          </NButton>
           {
             <NButton size={'small'} type="primary" onClick={() => see(row)}>
               {$t('card.viewDevice')}
@@ -178,6 +184,7 @@ getList()
         </NDataTable>
       </div>
     </NCard>
+    <AccessReadings ref="readingsRef" />
     <serviceConfigModal ref="serviceConfigModalRef" @get-list="getList"></serviceConfigModal>
     <serviceModal ref="serviceModalRef" @is-edit="isEdit" @get-list="getList"></serviceModal>
   </div>
