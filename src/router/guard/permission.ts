@@ -67,7 +67,8 @@ export function createPermissionGuard(router: Router) {
       {
         condition: isLogin && needLogin && !hasPermission,
         callback: () => {
-          next({ name: noPermissionRoute })
+          const installGuide = installGuideForPath(to.path)
+          next({ name: noPermissionRoute, query: installGuide ? { installGuide } : undefined })
         }
       }
     ]
@@ -80,6 +81,13 @@ export function createPermissionGuard(router: Router) {
       return condition
     })
   })
+}
+
+function installGuideForPath(path: string): 'plugin' | 'algorithm' | undefined {
+  if (['/apply/plugin', '/device/plugin-install', '/resource-hub/plugins', '/plugin-management'].includes(path))
+    return 'plugin'
+  if (path === '/resource-hub/algorithms' || path.startsWith('/resource-hub/algorithms/')) return 'algorithm'
+  return undefined
 }
 
 async function createAuthRouteGuard(
@@ -107,8 +115,9 @@ async function createAuthRouteGuard(
 
     if (exist) {
       const noPermissionRoute: RouteKey = '403'
+      const installGuide = installGuideForPath(to.path)
 
-      next({ name: noPermissionRoute })
+      next({ name: noPermissionRoute, query: installGuide ? { installGuide } : undefined })
 
       return false
     }

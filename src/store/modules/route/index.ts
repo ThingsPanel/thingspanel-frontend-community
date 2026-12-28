@@ -102,18 +102,19 @@ export const useRouteStore = defineStore(SetupStoreId.Route, () => {
                 }
               )
             : enabled === undefined
-              ? await request.get<NodeRedStatus>(path)
+              ? await request.get<NodeRedStatus>(path, { ...quiet, timeout: 15000 })
               : await request.put<NodeRedStatus>(path, { enabled }, { timeout: 180000 })
         status = response.data
       }
       if (active() && status) {
         nodeRedInstall.value = 'idle'
         nodeRed.value = status
-        if (!status.canManage) managingNodeRed.value = false
         return status
       }
+      if (active() && enabled === undefined) nodeRed.value = undefined
     } catch {
-      // Other actions use the shared request error message.
+      if (active() && enabled === undefined) nodeRed.value = undefined
+      // A failed refresh must not leave stale management controls available.
       return
     } finally {
       if (generation === current) {
