@@ -1,6 +1,5 @@
 import { automationNative, type AutomationAlarm } from '@/service/api/automation-native-client'
-import { getAutomationMode } from '@/service/api/automation-runtime'
-import { deviceAlarmHistory, deviceAlarmStatus } from '@/service/api/device'
+import { activeAlarms } from './event-alarms'
 import { formatAlarmEvidence } from '@/utils/alarm-presentation'
 
 const currentFields = ['device_alarm_active', 'device_alarm_count', 'device_alarm_highest_level', 'device_alarm_color']
@@ -53,23 +52,12 @@ function history(rows: Array<{ title: string; level: Severity; time: string; cle
 // Severity is a property of all open episodes, including acknowledged ones.
 // Reading recent history alone can miss an older critical alarm.
 async function nativeCurrent(deviceId: string) {
-  const active = new Map<string, Severity>()
-  let offset = 0
-  let total: number | undefined
-  do {
-    const page = await automationNative.alarms(deviceId, 'active', 200, offset)
-    total ??= page.total
-    if (page.offset !== offset || page.total !== total || (!page.alarms.length && offset < total)) {
-      throw new Error('设备告警分页不完整')
-    }
-    for (const alarm of page.alarms) {
-      if (alarm.subject_id !== deviceId || alarm.state !== 'active') throw new Error('设备告警范围不匹配')
-      active.set(alarm.id, severity(alarm.level))
-    }
-    offset += page.alarms.length
-  } while (offset < total)
-  if (active.size !== total) throw new Error('设备告警数量不匹配')
-  return current(active.size > 0, active.size, [...active.values()])
+  const alarms = await activeAlarms(deviceId, offset => automationNative.alarms(deviceId, 'active', 200, offset))
+  return current(
+    alarms.length > 0,
+    alarms.length,
+    alarms.map(alarm => severity(alarm.level))
+  )
 }
 
 async function nativeHistory(deviceId: string, needsNames: boolean) {
@@ -93,66 +81,6 @@ async function nativeHistory(deviceId: string, needsNames: boolean) {
   )
 }
 
-type LegacyRow = {
-  alarm_config_id: string
-  scene_automation_id?: string
-  group_id?: string
-  alarm_status: string
-  alarm_level?: string
-  create_at: string
-  alarm_config_name?: string
-  name?: string
-  description?: string
-  content?: string
-  alarm_device_list?: Array<{ name?: string }>
-}
-
-async function legacyFields(deviceId: string, needCurrent: boolean, needHistory: boolean) {
-  const result: Record<string, unknown> = {}
-  const status = needCurrent ? (await deviceAlarmStatus({ device_id: deviceId }))?.data : null
-  if (needCurrent && typeof status?.alarm !== 'boolean') throw new Error('缺少设备告警状态')
-  if (needCurrent) {
-    const count = Number.isInteger(status.active_count) && status.active_count > 0 ? status.active_count : null
-    Object.assign(result, current(status.alarm, status.alarm ? count : 0, [severity(status.highest_level)]))
-  }
-  // Older hosts expose only { alarm: boolean }. Never interpret true as a list
-  // of zero rows, or infer an exact severity from an incomplete history page.
-  const needDetail = status?.alarm && (!status.highest_level || !status.active_count)
-  if (!needHistory && !needDetail) return result
-  const response = await deviceAlarmHistory({ device_id: deviceId, page: 1, page_size: 200 }).catch(() => null)
-  const page = response?.data
-  if (!Array.isArray(page?.list)) return result
-  const rows: LegacyRow[] = page.list
-  if (needDetail && rows.length === page.total) {
-    const seen = new Set<string>()
-    const levels: Severity[] = []
-    for (const row of rows) {
-      const key = JSON.stringify([row.alarm_config_id, row.scene_automation_id, row.group_id])
-      if (seen.has(key)) continue
-      seen.add(key)
-      if (row.alarm_status !== 'N') levels.push(severity(row.alarm_status))
-    }
-    if (levels.length) Object.assign(result, current(true, levels.length, levels))
-  }
-  if (needHistory)
-    Object.assign(
-      result,
-      history(
-        rows.slice(0, 20).map(row => ({
-          ...row,
-          title: row.alarm_config_name || row.name || '',
-          time: row.create_at,
-          level: severity(row.alarm_level || row.alarm_status),
-          cleared: row.alarm_status === 'N',
-          status: row.alarm_status,
-          source: row.alarm_device_list?.map(device => device.name).join('、') ?? '',
-          detail: row.description || row.content || ''
-        }))
-      )
-    )
-  return result
-}
-
 export async function buildRequestedAlarmStatusData(
   fieldIds: string[],
   deviceId?: string
@@ -163,25 +91,16 @@ export async function buildRequestedAlarmStatusData(
   const needHistory = requested.some(id => historyFields.includes(id))
   // Explicit nulls invalidate previously pushed values after a failed poll.
   const fields: Record<string, unknown> = {}
-  try {
-    const mode = await getAutomationMode()
-    if (mode === 'native') {
-      const [status, records] = await Promise.allSettled([
-        needCurrent ? nativeCurrent(deviceId) : null,
-        needHistory
-          ? nativeHistory(
-              deviceId,
-              requested.includes('latest_device_alarm_title') || requested.includes('device_alarm_rows')
-            )
-          : null
-      ])
-      if (status.status === 'fulfilled') Object.assign(fields, status.value)
-      if (records.status === 'fulfilled') Object.assign(fields, records.value)
-    } else if (mode === 'legacy') {
-      Object.assign(fields, await legacyFields(deviceId, needCurrent, needHistory))
-    }
-  } catch {
-    // Do not fall back to another engine on a transient error.
-  }
+  const [status, records] = await Promise.allSettled([
+    needCurrent ? nativeCurrent(deviceId) : null,
+    needHistory
+      ? nativeHistory(
+          deviceId,
+          requested.includes('latest_device_alarm_title') || requested.includes('device_alarm_rows')
+        )
+      : null
+  ])
+  if (status.status === 'fulfilled') Object.assign(fields, status.value)
+  if (records.status === 'fulfilled') Object.assign(fields, records.value)
   return Object.fromEntries(requested.map(id => [id, fields[id] ?? (id === 'device_alarm_color' ? '#94a3b8' : null)]))
 }

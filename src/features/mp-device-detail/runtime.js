@@ -1,7 +1,9 @@
 // Derived from ThingsPanel/app 74e0509; requests and sockets run inside this H5 page.
+import { deviceStatusPath, readDeviceStatus } from '../../utils/device-status-frame.ts'
+import { createEventAlarmReader } from '../../utils/thingsvis/event-alarms.ts'
+import { alarmPolicies, deviceAlarms } from './automation.js'
 import { createSocket } from './socket.js'
 import {
-  rowsOf,
   extractDeviceFields,
   parseDeviceSchema,
   normalizeDeviceValues,
@@ -74,22 +76,15 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
     push(mapped)
     latestLoaded = true
   }
+  const eventAlarms = createEventAlarmReader()
   async function fetchAlarms() {
     const eventFields = fields.filter((field) => field.dataType === 'event')
     if (!eventFields.length) return
-    const result = await api('alarm/info/history/device', { device_id: deviceId })
-    const values = {}
-    eventFields.forEach((field) => {
-      const alarm = rowsOf(result).find((item) => item.alarm_name === field.id || item.key === field.id)
-      if (alarm)
-        values[field.id] = {
-          active: alarm.is_active ?? false,
-          level: alarm.alarm_level,
-          message: alarm.alarm_description,
-          time: alarm.last_trigger_time
-        }
-    })
-    push(values)
+    const values = await eventAlarms(deviceId, eventFields.map(field => field.id), async offset => {
+      const { list, total } = await deviceAlarms(context.request, deviceId, { state: 'active' }, offset, 200)
+      return { alarms: list, total, offset }
+    }, () => alarmPolicies(context.request))
+    if (!stopped) push(values)
   }
   function connect(path, statusOnly = false) {
     if (stopped) return
@@ -116,7 +111,7 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
         socket.close({ code: 1000 })
         return
       }
-      socket.send({ data: JSON.stringify({ device_id: deviceId, token }), fail: reconnect })
+      socket.send({ data: JSON.stringify(statusOnly ? { device_ids: [deviceId], token } : { device_id: deviceId, token }), fail: reconnect })
       // 首次连接复用启动时的首值；断线重连后再补读可能错过的属性。
       if (!statusOnly) {
         const reopened = realtimeSocketOpened
@@ -132,12 +127,8 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
       try {
         const value = JSON.parse(event.data)
         if (statusOnly) {
-          if (typeof value.is_online === 'number')
-            push({
-              is_online: value.is_online,
-              online_text: value.is_online === 1 ? '在线' : '离线',
-              online_status_updated_at: Date.now()
-            })
+          const status = readDeviceStatus(value, deviceId)
+          if (status) push(status)
         } else push(normalizeDeviceValues(value))
       } catch {
         state('warning', '收到无法解析的实时数据')
@@ -302,7 +293,7 @@ export function createDeviceRuntime({ device, deviceId, addresses, onMessage, on
       if (historyWarning) state('warning', historyWarning)
       if (firstLoad) {
         connect('telemetry/datas/current/ws')
-        connect('device/online/status/ws', true)
+        connect(deviceStatusPath.slice(1), true)
         const timer = setInterval(() => fetchAlarms().catch(report), 30000)
         timers.add(timer)
       }

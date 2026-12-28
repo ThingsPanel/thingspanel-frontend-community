@@ -1,14 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createEventAlarmReader } from '@/utils/thingsvis/event-alarms'
 import { buildRequestedAlarmStatusData } from '@/utils/thingsvis/device-alarms'
 
 const api = vi.hoisted(() => ({
-  mode: vi.fn(),
   alarms: vi.fn(),
   rules: vi.fn(),
   status: vi.fn(),
   history: vi.fn()
 }))
-vi.mock('@/service/api/automation-runtime', () => ({ getAutomationMode: api.mode }))
 vi.mock('@/service/api/automation-native-client', () => ({ automationNative: api }))
 vi.mock('@/service/api/device', () => ({ deviceAlarmStatus: api.status, deviceAlarmHistory: api.history }))
 
@@ -25,7 +24,30 @@ const missing = {
 describe('embedded device alarms', () => {
   beforeEach(() => {
     vi.resetAllMocks()
-    api.mode.mockResolvedValue('native')
+  })
+
+  it('updates matched events only and clears them after complete recovery on the same device', async () => {
+    const read = createEventAlarmReader()
+    const fields = ['temperature', 'power', 'unrelated']
+    const policies = async () => [{ id: 'policy-a', name: 'temperature' }]
+    const empty = async () => ({ alarms: [], total: 0, offset: 0 })
+    const pages = vi
+      .fn()
+      .mockResolvedValueOnce({ alarms: [{ ...alarm, policy_id: 'policy-a', policy_key: 'p' }], total: 2, offset: 0 })
+      .mockResolvedValueOnce({ alarms: [{ ...alarm, id: 'second', policy_key: 'power' }], total: 2, offset: 1 })
+    expect(await read('sensor', fields, pages, policies)).toEqual({
+      temperature: expect.objectContaining({ active: true }),
+      power: expect.objectContaining({ active: true })
+    })
+    expect(pages).toHaveBeenLastCalledWith(1)
+    await expect(
+      read('other', fields, vi.fn().mockResolvedValue({ alarms: [alarm], total: 1, offset: 0 }), policies)
+    ).rejects.toThrow('设备告警范围不匹配')
+    expect(await read('sensor', fields, empty, policies)).toEqual({
+      temperature: { active: false },
+      power: { active: false }
+    })
+    expect(await read('other', fields, empty, policies)).toEqual({})
   })
 
   it('follows the selected device from normal through escalation, loss of data and recovery', async () => {
@@ -90,54 +112,20 @@ describe('embedded device alarms', () => {
     })
   })
 
-  it('does not accept a different device, incomplete pagination or a failed mode lookup as normal', async () => {
+  it('does not accept a different device, incomplete pagination or an unavailable service as normal', async () => {
     api.alarms
       .mockResolvedValueOnce({ alarms: [{ ...alarm, subject_id: 'other' }], offset: 0, total: 1 })
       .mockResolvedValueOnce({ alarms: [], offset: 0, total: 1 })
     expect(await read()).toEqual(missing)
     expect(await read()).toEqual(missing)
-    api.mode.mockRejectedValueOnce(new Error('unavailable'))
+    api.alarms.mockRejectedValueOnce(new Error('unavailable'))
     expect(await read()).toEqual(missing)
     expect(api.status).not.toHaveBeenCalled()
-  })
-
-  it('handles the legacy boolean response without guessing the severity or count', async () => {
-    api.mode.mockResolvedValue('legacy')
-    api.status.mockResolvedValue({ data: { alarm: true } })
-    api.history.mockResolvedValueOnce({ data: { list: [], total: 0 } })
-    expect(await read()).toMatchObject({
-      device_alarm_active: 1,
-      device_alarm_count: null,
-      device_alarm_highest_level: 'unknown',
-      device_alarm_color: '#dc2626'
-    })
-    api.history.mockResolvedValueOnce({
-      data: {
-        list: [
-          { alarm_config_id: 'one', alarm_status: 'N' },
-          { alarm_config_id: 'one', alarm_status: 'H' },
-          { alarm_config_id: 'two', alarm_status: 'M' }
-        ],
-        total: 3
-      }
-    })
-    expect(await read()).toMatchObject({
-      device_alarm_active: 1,
-      device_alarm_count: 1,
-      device_alarm_highest_level: 'warning'
-    })
-    api.status.mockResolvedValueOnce({ data: { alarm: false } })
-    expect(await read()).toMatchObject({
-      device_alarm_active: 0,
-      device_alarm_count: 0,
-      device_alarm_highest_level: ''
-    })
-    expect(api.alarms).not.toHaveBeenCalled()
   })
 
   it('skips unrelated telemetry and unbound templates', async () => {
     expect(await buildRequestedAlarmStatusData(['temperature'], 'sensor')).toEqual({})
     expect(await buildRequestedAlarmStatusData(fields, '__template__')).toEqual({})
-    expect(api.mode).not.toHaveBeenCalled()
+    expect(api.alarms).not.toHaveBeenCalled()
   })
 })

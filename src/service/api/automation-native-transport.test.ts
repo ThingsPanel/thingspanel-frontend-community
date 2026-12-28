@@ -32,6 +32,13 @@ function makeClient(fetcher: AutomationNativeOptions['fetch']) {
   return { client, seen }
 }
 
+test('alarm reads require the native total and use the requested pagination', async () => {
+  const replies = [{ alarms: [] }, { alarms: [], total: 0 }]
+  const { client } = makeClient(async () => new Response(JSON.stringify(replies.shift())))
+  await assert.rejects(client.alarms('device'), AutomationNativeError)
+  assert.deepEqual(await client.alarms('device', undefined, 50, 100), { alarms: [], total: 0, limit: 50, offset: 100 })
+})
+
 test('session verifier outages retry rule reads once without replaying writes or rejected sessions', async () => {
   const outage = () =>
     new Response(JSON.stringify({ code: 'unavailable', message: 'session verification unavailable' }), { status: 503 })

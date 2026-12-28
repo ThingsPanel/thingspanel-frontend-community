@@ -21,7 +21,7 @@ const { getPolicy, addAlarm, editAlarm, authState } = vi.hoisted(() => ({
 vi.mock('@/service/api/notification', () => ({
   getNotificationDefaultPolicy: getPolicy
 }))
-vi.mock('@/service/api/alarm-api', () => ({ addWarningMessage: addAlarm, editInfo: editAlarm }))
+vi.mock('@/service/api/alarm-native', () => ({ addWarningMessage: addAlarm, editInfo: editAlarm }))
 vi.mock('@/store/modules/auth', async () => {
   const { reactive: makeReactive } = await import('vue')
   return { useAuthStore: () => makeReactive(authState) }

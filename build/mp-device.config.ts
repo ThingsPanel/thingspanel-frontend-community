@@ -8,11 +8,29 @@ export default defineConfig(({ command }) => {
   let proxy
   if (target) {
     const remote = new URL(target)
-    if (!['https:', 'http:'].includes(remote.protocol) || remote.username || remote.password ||
-      remote.search || remote.hash || remote.pathname !== '/') throw new Error('Invalid preview origin')
-    proxy = Object.fromEntries([
-      '/api/v1', '/api/v2', '/thingsvis-api', '/main', '/static', '/widgets', '/registry.json', '/files', '/uploads'
-    ].map(path => [path, { target: remote.origin, changeOrigin: true, ws: true }]))
+    if (
+      !['https:', 'http:'].includes(remote.protocol) ||
+      remote.username ||
+      remote.password ||
+      remote.search ||
+      remote.hash ||
+      remote.pathname !== '/'
+    )
+      throw new Error('Invalid preview origin')
+    proxy = Object.fromEntries(
+      [
+        '/api/v1',
+        '/api/v2',
+        '/automation-core/v1',
+        '/thingsvis-api',
+        '/main',
+        '/static',
+        '/widgets',
+        '/registry.json',
+        '/files',
+        '/uploads'
+      ].map(path => [path, { target: remote.origin, changeOrigin: true, ws: true }])
+    )
   }
   return {
     root: fileURLToPath(new URL('../', import.meta.url)),

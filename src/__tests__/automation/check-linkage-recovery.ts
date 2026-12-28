@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {
   linkageFormToDefinition as encode,
   definitionToLinkageForm as decode
-} from '../../service/api/automation-legacy-mapping'
+} from '../../service/api/automation-form-mapping'
 const row = {
   trigger_conditions_type: '10',
   trigger_source: 'd',
@@ -47,5 +47,5 @@ for (const change of [
   { recoveryValue: '' },
   { recoveryValue: 'NaN' }
 ]) {
-  assert.ok(encode({ ...form, recoveryValue: '5', ...change }).issues.some((i) => i.code === 'invalid_recovery'))
+  assert.ok(encode({ ...form, recoveryValue: '5', ...change }).issues.some(i => i.code === 'invalid_recovery'))
 }

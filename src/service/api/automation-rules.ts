@@ -18,7 +18,6 @@
 
 import axios, { type AxiosInstance } from 'axios'
 import { localStg } from '@/utils/storage'
-import { getAutomationMode } from './automation-runtime'
 import { automationApiBase } from './automation-base-url'
 
 export interface AutomationFieldError {
@@ -112,11 +111,6 @@ function readMessage(payload: unknown, fallback: string): string {
 }
 
 async function call<T>(method: 'get' | 'post' | 'put' | 'delete', path: string, options: CallOptions = {}) {
-  if ((await getAutomationMode()) !== 'native') {
-    throw new AutomationApiError('当前使用原有自动化引擎，请从场景或联动页面操作', null, {
-      code: 'native_engine_disabled'
-    })
-  }
   const headers: Record<string, string> = {}
   const token = localStg.get('token')
   if (token) headers.Authorization = `Bearer ${token}`
@@ -279,7 +273,6 @@ export interface Rule {
   revision: number
   version: number
   definition_hash: string
-  legacy_id?: string
   definition: RuleDefinition
   created_at: string
   updated_at: string

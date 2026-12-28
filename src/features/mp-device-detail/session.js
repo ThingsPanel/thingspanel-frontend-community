@@ -49,9 +49,9 @@ export function createApi(session, { fetchImpl = fetch, origin = location.origin
   async function request(path, data, method = 'GET', raw = false) {
     if (stopped) throw new Error('页面已关闭')
     // All authenticated requests remain on the deployment that served this page.
-    if (!/^\/(api\/v[12]\/|thingsvis-api\/)/.test(path) || path.includes('..')) throw new Error('无效的接口地址')
+    if (!/^\/(api\/v[12]\/|thingsvis-api\/|automation-core\/v1\/)/.test(path) || path.includes('..')) throw new Error('无效的接口地址')
     const url = new URL(path, origin)
-    if (url.origin !== new URL(origin).origin || !/^\/(api\/v[12]\/|thingsvis-api\/)/.test(url.pathname))
+    if (url.origin !== new URL(origin).origin || !/^\/(api\/v[12]\/|thingsvis-api\/|automation-core\/v1\/)/.test(url.pathname))
       throw new Error('无效的接口地址')
     if (method === 'GET')
       Object.entries(data || {}).forEach(([key, value]) => {

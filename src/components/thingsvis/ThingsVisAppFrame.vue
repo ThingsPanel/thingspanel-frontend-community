@@ -1,6 +1,21 @@
 <template>
   <div class="thingsvis-frame-container" :class="{ 'thingsvis-frame-container--auto-height': autoHeight }">
-    <div v-if="readingNotice" role="status" style="position:absolute;top:8px;left:12px;z-index:3;background:#fff4d6;color:#71460a;padding:6px 12px;border-radius:6px">{{ readingNotice }}</div>
+    <div
+      v-if="readingNotice"
+      role="status"
+      style="
+        position: absolute;
+        top: 8px;
+        left: 12px;
+        z-index: 3;
+        background: #fff4d6;
+        color: #71460a;
+        padding: 6px 12px;
+        border-radius: 6px;
+      "
+    >
+      {{ readingNotice }}
+    </div>
     <iframe
       v-if="url"
       ref="iframeRef"
@@ -13,7 +28,8 @@
       @load="handleIframeLoad"
     ></iframe>
     <div v-if="viewerTimeout" class="absolute inset-0 flex items-center justify-center bg-white" role="alert">
-      看板加载超时，请检查网络。<button class="ml-2 text-primary" @click="retryViewer">重新加载</button>
+      看板加载超时，请检查网络。
+      <button class="ml-2 text-primary" @click="retryViewer">重新加载</button>
     </div>
   </div>
 </template>
@@ -51,6 +67,7 @@ import {
 import type { PlatformField } from '@/utils/thingsvis/types'
 import { localStg } from '@/utils/storage'
 import { getCurrentUserInfo, resolveThingsVisSpaceId } from '@/utils/thingsvis/space'
+import { createDeviceStatusSubscriptions } from '@/utils/thingsvis/device-status'
 import { getWebsocketServerUrl } from '@/utils/common/tool'
 import { resolveHostPreviewUrl } from '@/utils/thingsvis/share-url'
 
@@ -93,14 +110,6 @@ interface DeviceWsEntry {
   device: { deviceId: string; fields: PlatformDeviceField[] }
 }
 
-interface DeviceStatusWsEntry {
-  ws: WebSocket | null
-  pingTimer: ReturnType<typeof setInterval> | null
-  reconnectTimer: ReturnType<typeof setTimeout> | null
-  destroyed: boolean
-  deviceId: string
-}
-
 type PlatformDeviceField = Pick<
   PlatformField,
   'id' | 'name' | 'dataType' | 'type' | 'unit' | 'options' | 'writable' | 'nativeSchema'
@@ -141,7 +150,7 @@ type DeviceFilterOption = {
 }
 
 const deviceWsMap = new Map<string, DeviceWsEntry>()
-const deviceStatusWsMap = new Map<string, DeviceStatusWsEntry>()
+const statusSubscriptions = createDeviceStatusSubscriptions(postPlatformData)
 const activePlatformDevices = new Map<string, { deviceId: string; fields: PlatformDeviceField[] }>()
 const platformDeviceByIdPromise = new Map<string, Promise<PlatformDeviceEntry | null>>()
 const currentDeviceFieldsPromise = new Map<string, Promise<PlatformField[]>>()
@@ -180,8 +189,6 @@ function clearPlatformMetadataCaches() {
   lastPickerPage = null
   activePlatformDevices.clear()
   disconnectAllDeviceWs()
-  deviceWsMap.clear()
-  deviceStatusWsMap.clear()
   platformDeviceByIdPromise.clear()
   platformDeviceGroupsCache = null
   platformDeviceGroupsCachePromise = null
@@ -349,83 +356,9 @@ function ensureDeviceWs(deviceId?: string) {
   connectDeviceWs(device)
 }
 
-function connectDeviceStatusWs(deviceId: string) {
-  const prev = deviceStatusWsMap.get(deviceId)
-  if (prev) {
-    prev.destroyed = true
-    if (prev.pingTimer) clearInterval(prev.pingTimer)
-    if (prev.reconnectTimer) clearTimeout(prev.reconnectTimer)
-    prev.ws?.close()
-  }
-
-  const entry: DeviceStatusWsEntry = {
-    ws: null,
-    pingTimer: null,
-    reconnectTimer: null,
-    destroyed: false,
-    deviceId
-  }
-  deviceStatusWsMap.set(deviceId, entry)
-
-  function openWs() {
-    if (entry.destroyed) return
-    const token = localStg.get('token') as string | undefined
-    if (!token) {
-      entry.reconnectTimer = setTimeout(openWs, WS_RECONNECT_DELAY_MS)
-      return
-    }
-    try {
-      entry.ws = new WebSocket(`${getWebsocketServerUrl()}/device/online/status/ws`)
-    } catch (err) {
-      console.warn('[AppFrame] Status WS init failed for device', deviceId, err)
-      entry.reconnectTimer = setTimeout(openWs, WS_RECONNECT_DELAY_MS)
-      return
-    }
-    entry.ws.onopen = () => {
-      if (!entry.ws) return
-      entry.ws.send(JSON.stringify({ device_id: deviceId, token }))
-      entry.pingTimer = setInterval(() => {
-        if (entry.ws?.readyState === WebSocket.OPEN) entry.ws.send('ping')
-      }, PING_INTERVAL_MS)
-    }
-    entry.ws.onmessage = evt => {
-      if (typeof evt.data !== 'string' || evt.data === 'pong') return
-      try {
-        const msg = JSON.parse(evt.data) as Record<string, unknown>
-        if (typeof msg.is_online !== 'number') return
-        postPlatformData(
-          {
-            is_online: msg.is_online,
-            online_text: msg.is_online === 1 ? '在线' : '离线',
-            online_status_updated_at: Date.now()
-          },
-          deviceId
-        )
-      } catch {
-        // ignore non-JSON frames
-      }
-    }
-    entry.ws.onerror = () => {
-      /* reconnect handled by onclose */
-    }
-    entry.ws.onclose = () => {
-      if (entry.destroyed) return
-      if (entry.pingTimer) {
-        clearInterval(entry.pingTimer)
-        entry.pingTimer = null
-      }
-      entry.reconnectTimer = setTimeout(openWs, WS_RECONNECT_DELAY_MS)
-    }
-  }
-
-  openWs()
-}
-
 function ensureDeviceStatusWs(deviceId?: string) {
   if (!deviceId || nativeTelemetryDevices.has(deviceId)) return
-  const existing = deviceStatusWsMap.get(deviceId)
-  if (existing && !existing.destroyed) return
-  connectDeviceStatusWs(deviceId)
+  statusSubscriptions.ensure(deviceId)
 }
 
 /** Disconnect and clean up all device WebSocket connections. */
@@ -438,13 +371,7 @@ function disconnectAllDeviceWs() {
   }
   deviceWsMap.clear()
 
-  for (const entry of deviceStatusWsMap.values()) {
-    entry.destroyed = true
-    if (entry.pingTimer) clearInterval(entry.pingTimer)
-    if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer)
-    entry.ws?.close()
-  }
-  deviceStatusWsMap.clear()
+  statusSubscriptions.clear()
 }
 
 // End WebSocket management
@@ -1063,8 +990,11 @@ async function readViewerFields(deviceId: string, kind: 'telemetry' | 'attribute
       const rows = await fetchLatestReadings(deviceId, kind)
       const ts = Math.max(...rows.map(row => Date.parse(String(row.ts))).filter(Number.isFinite))
       if (epoch === nativeTelemetryEpoch) {
-        readingNotice.value = !Number.isFinite(ts) ? '暂无采集时间' : Date.now() - ts > 30000
-          ? '数据未更新，最后采集于 ' + new Date(ts).toLocaleString('zh-CN') : ''
+        readingNotice.value = !Number.isFinite(ts)
+          ? '暂无采集时间'
+          : Date.now() - ts > 30000
+            ? '数据未更新，最后采集于 ' + new Date(ts).toLocaleString('zh-CN')
+            : ''
       }
       return rows
     } catch (error) {
@@ -1072,8 +1002,11 @@ async function readViewerFields(deviceId: string, kind: 'telemetry' | 'attribute
       throw error
     }
   }
-  if (import.meta.env.VITE_EDGE_ENABLED !== 'Y' || props.mode !== 'viewer' ||
-      router.currentRoute.value.query.source !== 'community-gateway') {
+  if (
+    import.meta.env.VITE_EDGE_ENABLED !== 'Y' ||
+    props.mode !== 'viewer' ||
+    router.currentRoute.value.query.source !== 'community-gateway'
+  ) {
     return fetchLatestReadings(deviceId, kind)
   }
   if (kind === 'attribute') return []
@@ -1185,10 +1118,12 @@ function scheduleNativeTelemetry(sources: PlatformSourceDescriptor[], epoch: num
   nativeTelemetryTimer = setTimeout(async () => {
     if (!current()) return
     if (!document.hidden) {
-      await Promise.allSettled(sources.map(async source => {
-        const fields = await buildRequestedFieldData(source.requestedFields, source.deviceId)
-        if (current()) postPlatformData(fields, source.deviceId, source.id)
-      }))
+      await Promise.allSettled(
+        sources.map(async source => {
+          const fields = await buildRequestedFieldData(source.requestedFields, source.deviceId)
+          if (current()) postPlatformData(fields, source.deviceId, source.id)
+        })
+      )
     }
     if (current()) scheduleNativeTelemetry(sources, epoch)
   }, 5000)
@@ -1202,7 +1137,10 @@ async function hydrateConfiguredPlatformSources(): Promise<boolean> {
   if (epoch !== nativeTelemetryEpoch) return false
   const descriptors = collectPlatformSourceDescriptors(config)
   if (descriptors.length === 0) return true
-  scheduleNativeTelemetry(descriptors.filter(item => item.nativeTelemetry && item.deviceId), epoch)
+  scheduleNativeTelemetry(
+    descriptors.filter(item => item.nativeTelemetry && item.deviceId),
+    epoch
+  )
 
   const handledDeviceIds = new Set<string>()
 

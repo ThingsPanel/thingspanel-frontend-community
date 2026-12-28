@@ -13,7 +13,6 @@
 import { computed, ref, watch } from 'vue'
 import { NAlert, NButton, NCard, NEmpty, NFlex, NSpin, NTable, NTag } from 'naive-ui'
 import { useRouter } from 'vue-router'
-import { getAutomationMode } from '@/service/api/automation-runtime'
 import {
   AutomationApiError,
   getDeviceAutomation,
@@ -30,7 +29,6 @@ const props = defineProps<{
 const router = useRouter()
 const loading = ref(false)
 const failure = ref('')
-const nativeEnabled = ref(false)
 const device = ref<DeviceAutomation | null>(null)
 const template = ref<TemplateBindings | null>(null)
 
@@ -42,8 +40,6 @@ async function load() {
   device.value = null
   template.value = null
   try {
-    nativeEnabled.value = (await getAutomationMode()) === 'native'
-    if (!nativeEnabled.value) return
     if (props.deviceId) {
       device.value = await getDeviceAutomation(props.deviceId)
     } else if (props.deviceConfigId) {
@@ -92,7 +88,7 @@ const directoryIssue = computed(() =>
 
 <template>
   <NCard
-    v-if="failure || (nativeEnabled && (!isDevice || automationRules.length || directoryIssue))"
+    v-if="failure || !isDevice || automationRules.length || directoryIssue"
     size="small"
     :bordered="false"
     class="mb-4"

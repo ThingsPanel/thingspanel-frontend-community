@@ -9,11 +9,13 @@ import ConditionRow from '../modules/condition-row.vue'
 import { NButton, NCheckbox, NFlex, NCard, useDialog } from 'naive-ui'
 import moment from 'moment'
 import {
+  collectActionGroups,
+  groupActions,
   recoveryOperator,
   recoveryHint,
   recoveryError,
   splitBetweenBounds
-} from '@/service/api/automation-legacy-mapping'
+} from '@/service/api/automation-form-mapping'
 import EditAction from '@/views/automation/linkage-edit/modules/edit-action.vue'
 import EditPremise from '@/views/automation/linkage-edit/modules/edit-premise.vue'
 import { sceneAutomationsAdd, sceneAutomationsEdit, sceneAutomationsInfo } from '@/service/api/automation-native'
@@ -206,7 +208,7 @@ const getSceneAutomationsInfo = async () => {
     // 条件数据回显
     conditionData.value = echoIfData(automationsInfo.value.trigger_condition_groups || [])
     // 动作数据回显
-    actionData.value = echoActionData(automationsInfo.value.actions)
+    actionData.value = groupActions(automationsInfo.value.actions)
   }
 }
 
@@ -292,52 +294,7 @@ const handleIfData = () => {
   return ifGroupsData
 }
 
-// 提交时处理动作数据
-const handleActionData = () => {
-  if (!editAction.value) {
-    console.error('EditAction component ref is not available yet.')
-    return [] // Return empty array if the ref is not ready
-  }
-  // 处理动作的数据
-  const actionGroupsData = JSON.parse(JSON.stringify(editAction.value.actionGroupsReturn()))
-  const actionsData = [] as any
-  // eslint-disable-next-line array-callback-return
-  actionGroupsData.map((item: any) => {
-    if (item.actionType === '1') {
-      // eslint-disable-next-line array-callback-return
-      item.actionInstructList.map((instructItem: any) => {
-        // 如果是c_telemetry/c_attribute,那么action_value示例格式：{"c_telemetry":2}
-        // 如果是c_command,那么action_value示例格式：{"method":"switch1","params":{"false":0}}
-        if (
-          instructItem.action_param_type === 'c_telemetry' ||
-          instructItem.action_param_type === 'c_attribute' ||
-          instructItem.action_param_type === 'c_command'
-        ) {
-          instructItem.action_value = instructItem.actionValue
-        }
-        // 如果是telemetry/attribute，那么 action_value示例格式：{"humidity":2}
-        if (instructItem.action_param_type === 'telemetry' || instructItem.action_param_type === 'attributes') {
-          const action_value = {}
-          action_value[instructItem.action_param] = instructItem.actionValue
-          instructItem.action_value = JSON.stringify(action_value)
-        }
-        // 如果是command/c_command，那么 action_value示例格式:	{"method":"ReSet","params":{"switch":1,"light":"close"}}
-        if (instructItem.action_param_type === 'command') {
-          const action_value = {
-            method: instructItem.action_param,
-            params: instructItem.actionValue
-          }
-          instructItem.action_value = JSON.stringify(action_value)
-        }
-        actionsData.push(instructItem)
-      })
-    } else {
-      item.action_type = item.actionType
-      actionsData.push(item)
-    }
-  })
-  return actionsData
-}
+const handleActionData = () => collectActionGroups(editAction.value?.actionGroupsReturn() ?? [])
 
 // 回显时处理条件数据
 const echoIfData = (ifData: any) => {
@@ -416,41 +373,6 @@ const echoIfData = (ifData: any) => {
   return ifData
 }
 
-// 回显时处理条件数据
-const echoActionData = (actionsData: any) => {
-  const actionGroupsData = [] as any
-  // eslint-disable-next-line array-callback-return
-  actionsData.map((item: any) => {
-    if (item.action_type === '10' || item.action_type === '11') {
-      item.actionParamOptions = []
-      const actionValueObj = JSON.parse(item.action_value)
-      if (
-        item.action_param_type === 'c_telemetry' ||
-        item.action_param_type === 'c_attribute' ||
-        item.action_param_type === 'c_command'
-      ) {
-        item.actionValue = item.action_value
-      }
-      // 如果是telemetry/attribute，那么 action_value示例格式：{"humidity":2}
-      if (item.action_param_type === 'telemetry' || item.action_param_type === 'attributes') {
-        // item.action_value = JSON.stringify(action_value);
-        item.actionValue = actionValueObj[item.action_param]
-      }
-      // 如果是command/c_command，那么 action_value示例格式:	{"method":"ReSet","params":{"switch":1,"light":"close"}}
-      if (item.action_param_type === 'command') {
-        item.actionValue = actionValueObj.params
-      }
-      const previous = actionGroupsData[actionGroupsData.length - 1]
-      if (previous?.actionType === '1') previous.actionInstructList.push(item)
-      else actionGroupsData.push({ actionType: '1', actionInstructList: [item] })
-    } else {
-      item.actionType = item.action_type
-      actionGroupsData.push(item)
-    }
-  })
-
-  return actionGroupsData
-}
 if (configId.value) {
   // eslint-disable-next-line no-unused-expressions
   typeof configId.value === 'string' ? (configForm.value.id = configId.value) : ''

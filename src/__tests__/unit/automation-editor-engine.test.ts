@@ -1,6 +1,11 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { sceneInfo, sceneEdit } from '@/service/api/automation-native'
-import { sceneFormToDefinition } from '@/service/api/automation-legacy-mapping'
+import {
+  collectActionGroups,
+  definitionToSceneForm,
+  groupActions,
+  sceneFormToDefinition
+} from '@/service/api/automation-form-mapping'
 import { getRule, previewRuleChange, updateRule } from '@/service/api/automation-rules'
 
 vi.mock('@/service/api/automation-rules', async importOriginal => ({
@@ -17,10 +22,27 @@ const form = {
       action_target: 'dev-a',
       action_param_type: 'attributes',
       action_param: 'power',
-      action_value: '{"power":true}'
+      actionValue: 'true'
     }
   ]
 }
+it('keeps command JSON, notification text and device order when editing a scene', () => {
+  const command = { ...form.actions[0], action_param_type: 'command', actionValue: '{"value":0,"on":false}' }
+  const actions = [
+    command,
+    { ...form.actions[0], actionValue: '001' },
+    { action_type: 'notify', action_target: 'policy', actionValue: '功率变化' },
+    { ...command, action_target: 'dev-b', continue_on_failure: true }
+  ]
+  const { value, issues } = sceneFormToDefinition({ name: form.name, actions })
+  expect(issues).toEqual([])
+  expect(value.steps.map(step => step.value)).toEqual([command.actionValue, '001', '功率变化', command.actionValue])
+  const loaded = definitionToSceneForm(value, form.name)
+  const groups = groupActions(loaded.actions)
+  expect(groups.map(group => group.actionType)).toEqual(['1', 'notify', '1'])
+  expect(sceneFormToDefinition({ ...loaded, actions: collectActionGroups(groups) }).value).toEqual(value)
+})
+
 const definition = sceneFormToDefinition(form).value
 beforeEach(() => {
   vi.clearAllMocks()

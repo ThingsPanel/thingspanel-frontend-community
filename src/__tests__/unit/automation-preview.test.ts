@@ -13,7 +13,6 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ query: mocks.query, path: '/automation/rule-edit' }),
   useRouter: () => ({ replace: mocks.replace })
 }))
-vi.mock('@/service/api/automation-runtime', () => ({ getAutomationMode: async () => 'native' }))
 vi.mock('@/service/api/notification', () => ({
   getNotificationDefaultPolicy: vi.fn(async () => ({ data: null, error: null }))
 }))

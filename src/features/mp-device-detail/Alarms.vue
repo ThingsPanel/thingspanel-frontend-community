@@ -2,10 +2,11 @@
 import { inject, ref, watch, onBeforeUnmount } from 'vue'
 import dayjs from 'dayjs'
 import { useDeviceList } from './use-list.js'
+import { deviceAlarms } from './automation.js'
 import Sheet from './Sheet.vue'
 const props = defineProps({ deviceId: String })
 defineEmits(['notify'])
-const { api } = inject('mp-device')
+const { request } = inject('mp-device')
 const start = ref(dayjs().subtract(7, 'day').format('YYYY-MM-DD')),
   end = ref(dayjs().format('YYYY-MM-DD')),
   preset = ref('7d'),
@@ -23,12 +24,13 @@ function filters() {
   return {
     start_time: preset.value === '24h' ? now.subtract(24, 'hour').format() : dayjs(start.value).startOf('day').format(),
     end_time: preset.value === '24h' ? now.format() : dayjs(end.value).endOf('day').format(),
-    alarm_status: status.value
+    state: status.value === 'N' ? 'cleared' : undefined,
+    level: status.value === 'N' ? undefined : status.value || undefined
   }
 }
 let applied = filters()
 const { items, loading, error, total, load, invalidate } = useDeviceList(page =>
-  api('alarm/info/history', { device_id: props.deviceId, page, page_size: 10, ...applied })
+  deviceAlarms(request, props.deviceId, applied, (page - 1) * 10)
 )
 watch(
   () => props.deviceId,
@@ -110,12 +112,14 @@ function time(value) {
     </form>
     <button v-for="item in items" :key="item.id" class="mp-alarm-row" @click="selected = item">
       <span class="mp-row-heading">
-        <strong>{{ item.name || item.alarm_config_name || '告警' }}</strong>
-        <small :class="{ normal: item.alarm_status === 'N' }">{{ label(item.alarm_status) }}</small>
+        <strong>{{ item.name || item.policy_key || '告警' }}</strong>
+        <small :class="{ normal: item.state === 'cleared' }">
+          {{ label(item.state === 'cleared' ? 'N' : item.level) }}
+        </small>
       </span>
-      <span class="mp-alarm-content">{{ item.content || '暂无告警原因' }}</span>
+      <span class="mp-alarm-content">{{ item.last_evidence || '暂无告警原因' }}</span>
       <span class="mp-row-heading mp-muted">
-        <time>{{ time(item.create_at || item.created_at) }}</time>
+        <time>{{ time(item.opened_at) }}</time>
         <span>查看详情 ›</span>
       </span>
     </button>
@@ -126,22 +130,24 @@ function time(value) {
     <div v-if="loading" class="mp-state">加载中…</div>
     <div v-else-if="!items.length && !error" class="mp-state">暂无告警历史</div>
     <button v-else-if="items.length < total" @click="load()">加载更多</button>
-    <Sheet v-if="selected" :title="selected.name || '告警详情'" @close="selected = null">
+    <Sheet v-if="selected" :title="selected.name || selected.policy_key || '告警详情'" @close="selected = null">
       <dl class="mp-info-list">
         <dt>告警状态</dt>
-        <dd>{{ label(selected.alarm_status) }}</dd>
+        <dd>{{ label(selected.state === 'cleared' ? 'N' : selected.level) }}</dd>
         <dt>告警时间</dt>
-        <dd>{{ time(selected.create_at || selected.created_at) }}</dd>
+        <dd>{{ time(selected.opened_at) }}</dd>
         <dt>告警内容</dt>
-        <dd>{{ selected.content || '--' }}</dd>
+        <dd>{{ selected.last_evidence || '--' }}</dd>
         <template v-if="selected.description">
           <dt>告警描述</dt>
           <dd>{{ selected.description }}</dd>
         </template>
+        <template v-if="selected.dimension">
+          <dt>告警维度</dt>
+          <dd>{{ selected.dimension }}</dd>
+        </template>
       </dl>
-      <p v-for="item in selected.alarm_device_list || []" :key="item.id">
-        {{ item.device_name || item.name }} · {{ item.id }}
-      </p>
+      <p>{{ selected.subject_id }}</p>
     </Sheet>
   </div>
 </template>

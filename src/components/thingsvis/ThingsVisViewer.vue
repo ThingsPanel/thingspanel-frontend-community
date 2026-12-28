@@ -12,6 +12,7 @@ import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/
 import { getPlatformApiBase, getThingsVisApiBase } from '@/utils/thingsvis/constants'
 import { telemetryDataCurrent, getAttributeDataSet } from '@/service/api/device'
 import { localStg } from '@/utils/storage'
+import { createDeviceStatusSubscriptions } from '@/utils/thingsvis/device-status'
 import { getWebsocketServerUrl } from '@/utils/common/tool'
 
 interface Props {
@@ -41,14 +42,6 @@ interface DeviceWsEntry {
   deviceId: string
 }
 
-interface DeviceStatusWsEntry {
-  ws: WebSocket | null
-  pingTimer: ReturnType<typeof setInterval> | null
-  reconnectTimer: ReturnType<typeof setTimeout> | null
-  destroyed: boolean
-  deviceId: string
-}
-
 type PlatformSourceDescriptor = {
   id: string
   deviceId?: string
@@ -65,7 +58,9 @@ const ready = ref(false)
 const error = ref<string | null>(null)
 const token = ref<string | null>(null)
 const deviceWsMap = new Map<string, DeviceWsEntry>()
-const deviceStatusWsMap = new Map<string, DeviceStatusWsEntry>()
+const statusSubscriptions = createDeviceStatusSubscriptions((fields, deviceId) => {
+  iframeRef.value?.contentWindow?.postMessage({ type: 'tv:platform-data', payload: { deviceId, fields } }, '*')
+})
 
 function extractWsFields(payload: unknown): Record<string, unknown> {
   if (!payload || typeof payload !== 'object') return {}
@@ -168,92 +163,6 @@ function connectDeviceWs(deviceId: string) {
   openWs()
 }
 
-function connectDeviceStatusWs(deviceId: string) {
-  const prev = deviceStatusWsMap.get(deviceId)
-  if (prev) {
-    prev.destroyed = true
-    if (prev.pingTimer) clearInterval(prev.pingTimer)
-    if (prev.reconnectTimer) clearTimeout(prev.reconnectTimer)
-    prev.ws?.close()
-  }
-
-  const entry: DeviceStatusWsEntry = {
-    ws: null,
-    pingTimer: null,
-    reconnectTimer: null,
-    destroyed: false,
-    deviceId
-  }
-  deviceStatusWsMap.set(deviceId, entry)
-
-  function openWs() {
-    if (entry.destroyed) return
-
-    const accessToken = localStg.get('token') as string | undefined
-    if (!accessToken) {
-      entry.reconnectTimer = setTimeout(openWs, WS_RECONNECT_DELAY_MS)
-      return
-    }
-
-    try {
-      entry.ws = new WebSocket(`${getWebsocketServerUrl()}/device/online/status/ws`)
-    } catch (err) {
-      console.warn('[ThingsVisViewer] Status WS init failed for device', deviceId, err)
-      entry.reconnectTimer = setTimeout(openWs, WS_RECONNECT_DELAY_MS)
-      return
-    }
-
-    entry.ws.onopen = () => {
-      if (!entry.ws) return
-      entry.ws.send(JSON.stringify({ device_id: deviceId, token: accessToken }))
-      entry.pingTimer = setInterval(() => {
-        if (entry.ws?.readyState === WebSocket.OPEN) entry.ws.send('ping')
-      }, PING_INTERVAL_MS)
-    }
-
-    entry.ws.onmessage = evt => {
-      if (typeof evt.data !== 'string' || evt.data === 'pong') return
-      try {
-        const msg = JSON.parse(evt.data) as Record<string, unknown>
-        if (typeof msg.is_online !== 'number') return
-        const win = iframeRef.value?.contentWindow
-        if (!win) return
-        win.postMessage(
-          {
-            type: 'tv:platform-data',
-            payload: {
-              deviceId,
-              fields: {
-                is_online: msg.is_online,
-                online_text: msg.is_online === 1 ? '在线' : '离线',
-                online_status_updated_at: Date.now()
-              }
-            }
-          },
-          '*'
-        )
-      } catch {
-        // ignore non-JSON frames
-      }
-    }
-
-    entry.ws.onerror = () => {
-      /* reconnect handled by onclose */
-    }
-
-    entry.ws.onclose = () => {
-      if (entry.destroyed) return
-      if (entry.pingTimer) {
-        clearInterval(entry.pingTimer)
-        entry.pingTimer = null
-      }
-      entry.reconnectTimer = setTimeout(openWs, WS_RECONNECT_DELAY_MS)
-    }
-  }
-
-  openWs()
-}
-
 function ensureDeviceWs(deviceId?: string) {
   if (!deviceId) return
   const existing = deviceWsMap.get(deviceId)
@@ -263,9 +172,7 @@ function ensureDeviceWs(deviceId?: string) {
 
 function ensureDeviceStatusWs(deviceId?: string) {
   if (!deviceId) return
-  const existing = deviceStatusWsMap.get(deviceId)
-  if (existing && !existing.destroyed) return
-  connectDeviceStatusWs(deviceId)
+  statusSubscriptions.ensure(deviceId)
 }
 
 function disconnectAllDeviceWs() {
@@ -277,13 +184,7 @@ function disconnectAllDeviceWs() {
   }
   deviceWsMap.clear()
 
-  for (const entry of deviceStatusWsMap.values()) {
-    entry.destroyed = true
-    if (entry.pingTimer) clearInterval(entry.pingTimer)
-    if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer)
-    entry.ws?.close()
-  }
-  deviceStatusWsMap.clear()
+  statusSubscriptions.clear()
 }
 
 function collectRequestedFieldsFromValue(value: unknown, requests: Map<string, Set<string>>) {

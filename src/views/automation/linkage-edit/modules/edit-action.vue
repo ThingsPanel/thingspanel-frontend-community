@@ -116,7 +116,7 @@ const actionChange = (actionGroupItem: any, data: any) => {
   actionGroupItem.actionInstructList = []
   actionGroupItem.action_type = null
   actionGroupItem.action_target = null
-  actionGroupItem.action_value = null
+  actionGroupItem.actionValue = null
   if (data === '1') {
     const instruction = JSON.parse(JSON.stringify(instructListItem.value))
     instruction.action_type = props.conditionsType || null
@@ -331,8 +331,7 @@ const getSceneList = async (name: string) => {
   loadingSelect.value = false
 }
 
-const { popUpVisible, openAlarm, onCreated, newEdit, nativeAlarm, alarmLoading, getAlarmList, alarmOptions } =
-  useAlarmOptions()
+const { popUpVisible, openAlarm, onCreated, newEdit, alarmLoading, getAlarmList, alarmOptions } = useAlarmOptions()
 
 // 操作设备类型的数据Item
 const instructListItem = ref({
@@ -408,7 +407,7 @@ onMounted(() => {
   getGroup()
   getDevice(null, null)
   getDeviceConfig('')
-  getAlarmList('')
+  getAlarmList()
   getSceneList('')
   if (!configId.value) {
     addActionGroupItem()
@@ -674,7 +673,7 @@ onMounted(() => {
               <NotificationActionFields
                 v-if="actionGroupItem.actionType === 'notify'"
                 v-model:policy="actionGroupItem.action_target"
-                v-model:content="actionGroupItem.action_value"
+                v-model:content="actionGroupItem.actionValue"
                 :path="`actionGroups[${actionGroupIndex}].action_target`"
               />
               <template v-if="actionGroupItem.actionType === '30'">
@@ -694,16 +693,14 @@ onMounted(() => {
                       class="max-w-60"
                       :placeholder="$t('common.select')"
                       filterable
-                      :remote="!nativeAlarm"
                       :loading="alarmLoading"
-                      @search="!nativeAlarm && getAlarmList($event)"
                     />
                   </NFormItem>
                   <NButton class="w-20" dashed type="info" @click="openAlarm(actionGroupItem)">
                     {{ $t('generate.create-alarm') }}
                   </NButton>
                 </NFlex>
-                <small v-if="nativeAlarm" class="ml-6">
+                <small class="ml-6">
                   仅可选择已启用且允许场景联动触发的事件告警。执行此动作时直接触发，无需在告警中重复设置条件。
                 </small>
               </template>

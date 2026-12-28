@@ -134,36 +134,9 @@ export interface SuperAdminInitPayload {
   confirm_password: string
 }
 
-/** 首次安装超管初始化（语义化新接口） */
-export async function fetchSuperAdminInit(data: SuperAdminInitPayload) {
-  try {
-    return await request.post('/tenant/super-admin/init', data, {
-      headers: {
-        'Content-Type': 'application/json'
-      }
-    })
-  } catch (error: any) {
-    const status = error?.response?.status
-    const code = error?.response?.data?.code
-    if (status === 404 || code === 100404) {
-      return request.post('/tenant/market-register', data, {
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      })
-    }
-    throw error
-  }
-}
-
-/** 兼容旧命名：本地超管初始化 */
-export function fetchMarketRegister(data: SuperAdminInitPayload) {
-  return fetchSuperAdminInit(data)
-}
-
-/** 旧接口直连（仅兼容场景需要时使用） */
-export function fetchMarketRegisterLegacy(data: SuperAdminInitPayload) {
-  return request.post('/tenant/market-register', data, {
+/** 首次安装超管初始化 */
+export function fetchSuperAdminInit(data: SuperAdminInitPayload) {
+  return request.post('/tenant/super-admin/init', data, {
     headers: {
       'Content-Type': 'application/json'
     }

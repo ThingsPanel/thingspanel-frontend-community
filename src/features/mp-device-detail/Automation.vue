@@ -1,29 +1,22 @@
 <script setup>
 import { inject, ref, watch } from 'vue'
 import { useDeviceList } from './use-list.js'
+import { deviceRules, setDeviceRule } from './automation.js'
 import { navigateMini } from './bridge.js'
 const props = defineProps({ deviceId: String })
 const emit = defineEmits(['notify'])
-const { api } = inject('mp-device')
+const { request } = inject('mp-device')
 const name = ref(''),
   pending = ref('')
 let appliedName = ''
 const { items, loading, error, total, load } = useDeviceList(page =>
-  api('scene_automations/list', {
-    device_id: props.deviceId,
-    name: appliedName,
-    page,
-    page_size: 10
-  })
+  deviceRules(request, props.deviceId, appliedName, page)
 )
 watch(
   () => props.deviceId,
   () => load(true),
   { immediate: true }
 )
-function enabled(value) {
-  return ['Y', '1', 1, true].includes(value)
-}
 function search() {
   appliedName = name.value.trim()
   load(true)
@@ -42,7 +35,7 @@ async function toggle(item) {
   if (pending.value) return
   pending.value = item.id
   try {
-    await api('scene_automations/switch/' + encodeURIComponent(item.id), null, 'POST')
+    await setDeviceRule(request, item)
     await load(true)
   } catch (cause) {
     emit('notify', cause.message)
@@ -62,13 +55,13 @@ async function toggle(item) {
     <article v-for="item in items" :key="item.id" class="mp-rule-row">
       <div class="mp-row-heading">
         <strong>{{ item.name }}</strong>
-        <small>{{ enabled(item.enabled) ? '已启用' : '已停用' }}</small>
+        <small>{{ item.enabled ? '已启用' : '已停用' }}</small>
       </div>
-      <p class="mp-muted">{{ item.description || '暂无描述' }}</p>
+      <p class="mp-muted">{{ item.definition?.description || '暂无描述' }}</p>
       <div class="mp-actions">
         <button @click="edit(item)">编辑</button>
         <button :disabled="!!pending" @click="toggle(item)">
-          {{ pending === item.id ? '处理中' : enabled(item.enabled) ? '停用' : '启用' }}
+          {{ pending === item.id ? '处理中' : item.enabled ? '停用' : '启用' }}
         </button>
       </div>
     </article>

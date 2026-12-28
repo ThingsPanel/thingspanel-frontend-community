@@ -423,7 +423,7 @@ onMounted(async () => {
     return
   }
   if (isEdit.value) await loadRule()
-  if (hasLoaded.value) void getAlarmList('')
+  if (hasLoaded.value) void getAlarmList()
 })
 </script>
 

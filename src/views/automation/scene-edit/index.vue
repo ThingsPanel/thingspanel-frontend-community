@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { collectActionGroups, groupActions } from '@/service/api/automation-form-mapping'
 import { loadPickerDevices, loadPickerGroupOptions, pickerFailure } from '@/service/api/device-picker'
 import { actionKey, useRuleNotifications } from '@/views/notification-live/rule-notification'
 import NotificationActionFields from '@/views/automation/modules/notification-action-fields.vue'
@@ -121,7 +122,7 @@ const actionChange = (actionGroupItem: any, actionGroupIndex: any, data: any) =>
   actionGroupItem.actionInstructList = []
   actionGroupItem.action_type = null
   actionGroupItem.action_target = null
-  actionGroupItem.action_value = null
+  actionGroupItem.actionValue = null
   if (data === '1') {
     // eslint-disable-next-line array-callback-return
     actionOptions.value.map(item => {
@@ -151,7 +152,7 @@ const actionTypeChange = (instructItem: any, data: any) => {
   instructItem.action_param_type = null
   instructItem.action_param = null
   instructItem.action_param_key = null
-  instructItem.action_value = null
+  instructItem.actionValue = null
 
   if (data === '10') {
     getDevice(null, null)
@@ -333,7 +334,7 @@ const actionValueChange = (instructItem: any) => {
 //   instructItem.action_param_type = pathValues[0].value;
 //   instructItem.action_param = pathValues[1].key;
 //   // instructItem.action_param_type = pathValues[0].value;
-//   instructItem.action_value = null;
+//   instructItem.actionValue = null;
 // };
 
 // 场景列表
@@ -357,8 +358,7 @@ const getSceneList = async (name: string) => {
   loadingSelect.value = false
 }
 
-const { popUpVisible, openAlarm, onCreated, newEdit, nativeAlarm, alarmLoading, getAlarmList, alarmOptions } =
-  useAlarmOptions()
+const { popUpVisible, openAlarm, onCreated, newEdit, alarmLoading, getAlarmList, alarmOptions } = useAlarmOptions()
 
 // 操作设备类型的数据Item
 const instructListItem = ref({
@@ -367,7 +367,7 @@ const instructListItem = ref({
   action_param_type: null, // 动作标识符类型
   action_param: null, // 动作标识符类型
   action_param_key: null,
-  action_value: null, // 参数值
+  actionValue: null, // 参数值
   deviceGroupId: null, // 设备分组ID
   actionParamOptions: [], // 动作标识属性下拉列表数据选项
   actionParamOptionsData: [], // 动作标识菜单下拉列表数据选项
@@ -379,7 +379,7 @@ const instructListItem = ref({
 //   action_type: string;
 //   action_param_type: string;
 //   action_param: string; // 动作标识符类型
-//   action_value: string; // 参数值
+//   actionValue: string; // 参数值
 //   deviceGroupId: string;
 //   actionParamType: object | any;
 // }
@@ -430,40 +430,6 @@ const deleteIfGroupsSubItem = (actionGroupIndex: any, ifIndex: any) => {
 const tabStore = useTabStore()
 // 表单提交
 const prepareNotifications = useRuleNotifications()
-const collectActions = () =>
-  configForm.value.actions.flatMap((item: any) => {
-    if (item.actionType === '1') {
-      return item.actionInstructList.map((instructItem: any) => {
-        const actionItem = { ...instructItem }
-        // 如果是c_telemetry/c_attribute,那么action_value示例格式：{"c_telemetry":2}
-        // 如果是c_command,那么action_value示例格式：{"method":"switch1","params":{"false":0}}
-        if (
-          actionItem.action_param_type === 'c_telemetry' ||
-          actionItem.action_param_type === 'c_attribute' ||
-          actionItem.action_param_type === 'c_command'
-        ) {
-          actionItem.action_value = actionItem.actionValue
-        }
-        // 如果是telemetry/attribute，那么 action_value示例格式：{"humidity":2}
-        if (actionItem.action_param_type === 'telemetry' || actionItem.action_param_type === 'attributes') {
-          const action_value = {}
-          action_value[actionItem.action_param] = actionItem.actionValue
-          actionItem.action_value = JSON.stringify(action_value)
-        }
-        // 如果是command/c_command，那么 action_value示例格式:	{"method":"ReSet","params":{"switch":1,"light":"close"}}
-        if (actionItem.action_param_type === 'command') {
-          const action_value = {
-            method: actionItem.action_param,
-            params: JSON.stringify(JSON.parse(actionItem.actionValue))
-          }
-          actionItem.action_value = JSON.stringify(action_value)
-        }
-        return actionItem
-      })
-    }
-    return [{ ...item, action_type: item.actionType }]
-  })
-
 const submitData = async () => {
   await configFormRef.value?.validate()
   dialog.warning({
@@ -479,7 +445,7 @@ const submitData = async () => {
         return
       }
       const configFormData = JSON.parse(JSON.stringify(configForm.value))
-      configFormData.actions = collectActions()
+      configFormData.actions = collectActionGroups(configForm.value.actions)
       if (configId.value) {
         const res = await sceneEdit(configFormData)
         if (!res.error) {
@@ -505,48 +471,14 @@ const getSceneInfo = async () => {
   dataEcho(configForm.value.actions)
 }
 
-// 处理页面回去回显
 const dataEcho = actionsData => {
-  const actionGroupsData = [] as any
-  // eslint-disable-next-line array-callback-return
-  actionsData.map((item: any) => {
-    if (item.action_type === '10' || item.action_type === '11') {
-      item.actionParamOptions = []
-      const actionValueObj = JSON.parse(item.action_value)
-      if (
-        item.action_param_type === 'c_telemetry' ||
-        item.action_param_type === 'c_attribute' ||
-        item.action_param_type === 'c_command'
-      ) {
-        item.actionValue = item.action_value
-      }
-      // 如果是telemetry/attribute，那么 action_value示例格式：{"humidity":2}
-      if (item.action_param_type === 'telemetry' || item.action_param_type === 'attributes') {
-        // item.action_value = JSON.stringify(action_value);
-        item.actionValue = actionValueObj[item.action_param]
-      }
-      // 如果是command/c_command，那么 action_value示例格式:	{"method":"ReSet","params":{"switch":1,"light":"close"}}
-      if (item.action_param_type === 'command') {
-        item.actionValue = actionValueObj.params
-      }
-      item.actionParamOptions = []
-      actionParamShow(item)
-      const previous = actionGroupsData[actionGroupsData.length - 1]
-      if (previous?.actionType === '1') previous.actionInstructList.push(item)
-      else actionGroupsData.push({ actionType: '1', actionInstructList: [item] })
-    } else {
-      item.actionType = item.action_type
-      actionGroupsData.push(item)
-    }
-  })
-
-  configForm.value.actions = actionGroupsData
+  configForm.value.actions = groupActions(actionsData, actionParamShow)
 }
 
 onMounted(() => {
   getGroup()
   getDevice(null, null)
-  getAlarmList('')
+  getAlarmList()
   getSceneList('')
   getDeviceConfig('')
   if (configId.value) {
@@ -878,7 +810,7 @@ onMounted(() => {
               <NotificationActionFields
                 v-if="actionGroupItem.actionType === 'notify'"
                 v-model:policy="actionGroupItem.action_target"
-                v-model:content="actionGroupItem.action_value"
+                v-model:content="actionGroupItem.actionValue"
                 :path="`actions[${actionGroupIndex}].action_target`"
               />
               <template v-if="actionGroupItem.actionType === '30'">
@@ -898,16 +830,14 @@ onMounted(() => {
                       :placeholder="$t('common.select')"
                       class="max-w-50"
                       filterable
-                      :remote="!nativeAlarm"
                       :loading="alarmLoading"
-                      @search="!nativeAlarm && getAlarmList($event)"
                     />
                   </NFormItem>
                   <NButton class="w-20" dashed type="info" @click="openAlarm(actionGroupItem)">
                     {{ $t('generate.create-alarm') }}
                   </NButton>
                 </NFlex>
-                <small v-if="nativeAlarm" class="ml-6">
+                <small class="ml-6">
                   仅可选择已启用且允许场景联动触发的事件告警。执行此动作时直接触发，无需在告警中重复设置条件。
                 </small>
               </template>

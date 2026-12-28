@@ -15,7 +15,6 @@ import {
   sceneAutomationsSwitch
 } from '@/service/api/automation-native'
 import { $t } from '@/locales'
-import { deviceAlarmList } from '@/service/api'
 import { demoAutomationLogs, demoAutomations, isDeviceDetailDemo } from '@/utils/device-detail-demo-data'
 import { automationNative, type AutomationBinding, type AutomationRule } from '@/service/api/automation-native-client'
 import { summarizeDefinition } from '@/utils/automation/summary'
@@ -32,7 +31,6 @@ interface Props {
   detached?: AutomationBinding[]
   catalog?: AutomationRule[]
   canManage?: boolean
-  isAlarm?: boolean
   // eslint-disable-next-line vue/no-unused-properties
   backType?: string
 }
@@ -41,7 +39,6 @@ const props = withDefaults(defineProps<Props>(), {
   // eslint-disable-next-line vue/require-valid-default-prop
   device_id: '',
   device_config_id: '',
-  isAlarm: false,
   backType: 'automation'
 })
 
@@ -143,12 +140,7 @@ const getData = async () => {
   if (props.bindings) return loadDirect()
   queryData.value.device_id = props.device_id
   queryData.value.device_config_id = props.device_config_id
-  let res: any = null
-  if (props.isAlarm) {
-    res = await deviceAlarmList(queryData.value)
-  } else {
-    res = await sceneAutomationsGet(queryData.value)
-  }
+  const res = await sceneAutomationsGet(queryData.value)
   listError.value = res?.error?.message || (!res?.data ? '加载列表失败，请重试' : '')
   if (res?.data && !res.error) {
     const list = res.data?.list || []
@@ -304,12 +296,12 @@ else getData()
     <NAlert v-if="listError" type="error" class="mb-12px">{{ listError }}</NAlert>
     <div class="content-header mb-5">
       <div class="content-header__title">
-        <h2>{{ isAlarm ? '告警记录' : $t('route.automation_scene-linkage') }}</h2>
-        <span>{{ dataTotal }} {{ isAlarm ? '条记录' : '个场景联动' }}</span>
+        <h2>{{ $t('route.automation_scene-linkage') }}</h2>
+        <span>{{ dataTotal }} 个场景联动</span>
       </div>
       <div class="content-header__toolbar">
         <div class="content-header__leading">
-          <NButton v-if="!isAlarm" type="primary" @click="linkAdd()">
+          <NButton type="primary" @click="linkAdd()">
             {{ $t('generate.+add-scene-linkage') }}
           </NButton>
         </div>

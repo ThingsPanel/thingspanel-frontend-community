@@ -1,5 +1,6 @@
 import { type Ref } from 'vue'
-import { deviceAlarmStatus } from '@/service/api/device'
+import { automationNative } from '@/service/api/automation-native-client'
+import { createEventAlarmReader } from '@/utils/thingsvis/event-alarms'
 import type { PlatformField } from '@/utils/thingsvis/types'
 
 export function useAlarmPush(
@@ -7,6 +8,7 @@ export function useAlarmPush(
   platformFields: Ref<PlatformField[]>,
   pushData: (fields: Record<string, unknown>) => void
 ) {
+  let eventAlarms = createEventAlarmReader()
   let alarmTimer: ReturnType<typeof setInterval> | null = null
 
   const eventFields = () => platformFields.value.filter(field => field.dataType === 'event')
@@ -16,32 +18,22 @@ export function useAlarmPush(
     if (!fields.length || !deviceId.value) return
 
     try {
-      const res = await deviceAlarmStatus({ device_id: deviceId.value })
-      if (!Array.isArray(res?.data)) return
-
-      const alarmFields: Record<string, unknown> = {}
-      fields.forEach(field => {
-        const alarm = res.data.find((item: any) => item.alarm_name === field.id || item.key === field.id)
-        if (!alarm) return
-
-        alarmFields[field.id] = {
-          active: alarm.is_active ?? false,
-          level: alarm.alarm_level,
-          message: alarm.alarm_description,
-          time: alarm.last_trigger_time
-        }
-      })
-
-      if (Object.keys(alarmFields).length > 0) {
-        pushData(alarmFields)
-      }
+      const id = deviceId.value
+      const read = eventAlarms
+      const values = await read(
+        id,
+        fields.map(field => field.id),
+        offset => automationNative.alarms(id, 'active', 200, offset),
+        async () => (await automationNative.rules({ kind: 'alarm_policy', limit: 200, offset: 0 })).rules
+      )
+      if (alarmTimer && read === eventAlarms && id === deviceId.value && Object.keys(values).length) pushData(values)
     } catch (error) {
       console.warn('[useAlarmPush] Failed to fetch alarm status:', error)
     }
   }
 
   const start = () => {
-    if (!eventFields().length) return
+    if (alarmTimer || !eventFields().length) return
     void fetchAlarmStatus()
     alarmTimer = setInterval(fetchAlarmStatus, 30000)
   }
@@ -50,6 +42,7 @@ export function useAlarmPush(
     if (!alarmTimer) return
     clearInterval(alarmTimer)
     alarmTimer = null
+    eventAlarms = createEventAlarmReader()
   }
 
   return { start, stop }

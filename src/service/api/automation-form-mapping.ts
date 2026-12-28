@@ -1,17 +1,5 @@
-/**
- * 旧表单 ⇄ 新规则定义 的翻译。
- *
- * 页面（场景管理、场景编辑、场景联动、联动编辑）是围绕旧数据结构长出来的：
- * 一组「触发条件」（同组 AND、组间 OR）加一串「动作」。新引擎要的是
- * `definition`：目标集 + 触发组 + 步骤。两者的差别不是字段改名，而是
- * 「一条规则作用在哪些设备上」这件事从隐式变成了显式。
- *
- * 页面使用当前自动化引擎的契约。回归用例见 src/__tests__/automation/check-automation-mapping.ts。
- *
- * 转不了的情况一律返回 issue，不猜。猜出来的规则会安静地做错事，而报出来的
- * 问题用户当场就能改。
- */
-
+// 场景和联动编辑器共用有序动作列表。设备值和命令参数直接对应 step.value。
+// 目标范围无法由当前表单无损表示时，返回具体错误并阻止保存。
 import type { Condition, ConditionGroup, RuleDefinition, Step, TimeWindow } from './automation-rules'
 
 export interface MappingIssue {
@@ -25,12 +13,7 @@ export interface MappingResult<T> {
   issues: MappingIssue[]
 }
 
-// ---------------------------------------------------------------------------
-// 旧结构
-// ---------------------------------------------------------------------------
-
-/** 旧动作类型，取值与 scene_action_info.action_type 一致。 */
-export const LegacyActionType = {
+export const FormActionType = {
   singleDevice: '10',
   deviceConfig: '11',
   activateScene: '20',
@@ -39,26 +22,56 @@ export const LegacyActionType = {
   service: '40'
 } as const
 
-/** 旧触发条件类型，取值与 device_trigger_condition.trigger_condition_type 一致。 */
-export const LegacyConditionType = {
+export const FormConditionType = {
   singleDevice: '10',
   deviceConfig: '11',
   timeRange: '22'
 } as const
 
-/** 一条旧动作。页面提交前已经把 action_value 编码成 JSON 字符串。 */
-export interface LegacyAction {
+export interface FormAction {
   action_type: string
   action_target: string
   action_param_type?: string | null
   action_param?: string | null
-  action_value?: string | null
+  actionValue?: string | null
   remark?: string | null
   continue_on_failure?: boolean
 }
 
-/** 一条旧触发条件。 */
-export interface LegacyCondition {
+interface ActionGroup {
+  actionType: string
+  actionInstructList?: FormAction[]
+  action_target?: string
+  actionValue?: string | null
+  continue_on_failure?: boolean
+}
+
+export function collectActionGroups(groups: ActionGroup[]): FormAction[] {
+  return groups.flatMap(group => {
+    if (group.actionType === '1') return (group.actionInstructList ?? []).map(item => ({ ...item }))
+    const { actionType, action_target, actionValue, continue_on_failure } = group
+    return [{ action_type: actionType, action_target: action_target ?? '', actionValue, continue_on_failure }]
+  })
+}
+
+// Combine only adjacent device instructions so notifications and scene actions keep their position.
+export function groupActions(actions: FormAction[], prepare?: (action: FormAction) => void): ActionGroup[] {
+  const groups: ActionGroup[] = []
+  for (const action of actions) {
+    if (action.action_type === FormActionType.singleDevice || action.action_type === FormActionType.deviceConfig) {
+      const item = { ...action, actionParamOptions: [] }
+      prepare?.(item)
+      const previous = groups.at(-1)
+      if (previous?.actionType === '1') previous.actionInstructList!.push(item)
+      else groups.push({ actionType: '1', actionInstructList: [item] })
+    } else {
+      groups.push({ ...action, actionType: action.action_type })
+    }
+  }
+  return groups
+}
+
+export interface FormCondition {
   trigger_conditions_type: string
   trigger_source: string
   trigger_param_type: string
@@ -74,7 +87,7 @@ export interface SceneForm {
   id?: string
   name: string | null
   description?: string | null
-  actions: LegacyAction[]
+  actions: FormAction[]
 }
 
 /** 联动编辑页的表单。 */
@@ -85,17 +98,17 @@ export interface LinkageForm {
   id?: string
   name: string | null
   description?: string | null
-  /** 'Y' / 'N'，旧控制台的开关写法。 */
+  /** 表单开关取值 Y 或 N。 */
   enabled?: string | null
-  trigger_condition_groups: LegacyCondition[][]
-  actions: LegacyAction[]
+  trigger_condition_groups: FormCondition[][]
+  actions: FormAction[]
 }
 
 // ---------------------------------------------------------------------------
 // 小工具
 // ---------------------------------------------------------------------------
 
-/** 新引擎的默认新鲜度窗口，与后端 legacy 映射保持一致。 */
+/** 规则默认新鲜度窗口。 */
 const FRESHNESS = { max_age: '10m', max_gap: '10m' }
 
 function issue(field: string, code: string, message: string): MappingIssue {
@@ -118,90 +131,23 @@ function uniqueSorted(ids: Iterable<string>): string[] {
   return Array.from(new Set(Array.from(ids).filter(Boolean))).sort()
 }
 
-/**
- * 把旧的动作参数类型折成新引擎的三种写法。
- *
- * 页面里同一个概念有三套写法：`telemetry`、`c_telemetry`、数据库里的 `TEL`。
- * 这里一次收干净，下游只认 `telemetry` / `attribute` / `command`。
- */
 export function normaliseActionKind(raw: unknown): 'telemetry' | 'attribute' | 'command' | null {
   switch (text(raw).toLowerCase()) {
     case 'telemetry':
     case 'c_telemetry':
-    case 'tel':
       return 'telemetry'
     case 'attribute':
     case 'attributes':
     case 'c_attribute':
-    case 'attr':
       return 'attribute'
     case 'command':
     case 'c_command':
-    case 'cmd':
       return 'command'
     default:
       return null
   }
 }
 
-/**
- * 从旧 action_value 里取出「真正要写下去的那个值」。
- *
- * 旧结构把值和标识符一起编码进了 JSON：遥测/属性是 `{"humidity":2}`，命令是
- * `{"method":"...","params":{...}}`，而 `c_` 开头的那几种直接就是裸值。新引擎
- * 的 `value` 只放值本身，标识符单独一个字段，所以这里要把它们拆开。
- */
-export function legacyActionValue(action: LegacyAction): string {
-  const raw = action.action_value
-  if (raw === null || raw === undefined || raw === '') return ''
-  const rawText = String(raw)
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(rawText)
-  } catch {
-    // 裸值：c_telemetry / c_attribute / c_command 就是这么存的。
-    return rawText
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return String(parsed)
-  }
-  const obj = parsed as Record<string, unknown>
-  const kind = normaliseActionKind(action.action_param_type)
-  if (kind === 'command') {
-    const params = obj.params
-    if (typeof params === 'string') return params
-    if (params === undefined) return ''
-    return JSON.stringify(params)
-  }
-  const identifier = text(action.action_param)
-  if (identifier && Object.prototype.hasOwnProperty.call(obj, identifier)) {
-    return String(obj[identifier])
-  }
-  if (Object.prototype.hasOwnProperty.call(obj, 'value')) {
-    return String(obj.value)
-  }
-  // 只有一层键、且键名与标识符对不上：旧数据里出现过这种，取唯一的值。
-  const keys = Object.keys(obj)
-  if (keys.length === 1) return String(obj[keys[0]])
-  return rawText
-}
-
-/**
- * `legacyActionValue` 的逆过程：把标识符和值重新编码成旧结构的样子。
- *
- * 回显时必须和页面里 `dataEcho` / `echoActionData` 的解析方式对上，否则打开
- * 一条老规则会看到空值。
- */
-export function encodeLegacyActionValue(action: LegacyAction, value: string): string {
-  const kind = normaliseActionKind(action.action_param_type)
-  if (kind === 'command') {
-    return JSON.stringify({ method: text(action.action_param), params: value })
-  }
-  const identifier = text(action.action_param)
-  return JSON.stringify({ [identifier || 'value']: value })
-}
-
-// ---------------------------------------------------------------------------
 // 场景：只有动作，没有触发条件
 // ---------------------------------------------------------------------------
 
@@ -215,92 +161,7 @@ const CONFIG_FANOUT_REF = 'target'
  * 由「手动执行」入口跑。顺序就是用户排的顺序，不做排序。
  */
 export function sceneFormToDefinition(form: SceneForm): MappingResult<RuleDefinition> {
-  const issues: MappingIssue[] = []
-  const steps: Step[] = []
-  const deviceIDs: string[] = []
-  const configIDs: string[] = []
-
-  form.actions.forEach((action, index) => {
-    const field = `actions[${index}]`
-    const target = text(action.action_target)
-
-    switch (text(action.action_type)) {
-      case LegacyActionType.singleDevice:
-      case LegacyActionType.deviceConfig: {
-        const kind = normaliseActionKind(action.action_param_type)
-        if (!target) {
-          issues.push(issue(field, 'action_target_missing', `第 ${index + 1} 个动作没有选择设备`))
-          return
-        }
-        if (!text(action.action_param)) {
-          issues.push(issue(field, 'action_param_missing', `第 ${index + 1} 个动作没有选择要下发的数据/命令`))
-          return
-        }
-        if (!kind) {
-          issues.push(issue(field, 'action_param_type_unknown', `第 ${index + 1} 个动作的类型无法识别，请重新选择`))
-          return
-        }
-        const isConfig = text(action.action_type) === LegacyActionType.deviceConfig
-        if (isConfig) {
-          configIDs.push(target)
-        } else {
-          deviceIDs.push(target)
-        }
-        steps.push({
-          kind: 'action',
-          // 单台设备写死自己的 id：一个场景里「A 开阀、B 启泵」是常态，
-          // 不写死就会把两条命令发给两台设备。
-          device_ref: isConfig ? CONFIG_FANOUT_REF : target,
-          action: kind,
-          identifier: text(action.action_param),
-          value: legacyActionValue(action),
-          ...(action.continue_on_failure ? { continue_on_failure: true } : {})
-        })
-        return
-      }
-
-      case LegacyActionType.activateScene: {
-        if (!target) {
-          issues.push(issue(field, 'activate_scene_missing', `第 ${index + 1} 个动作没有选择要激活的场景`))
-          return
-        }
-        steps.push({ kind: 'activate_scene', value: target })
-        return
-      }
-
-      case LegacyActionType.notify:
-        if (!target) issues.push(issue(field, 'notification_policy_missing', '请选择通知策略'))
-        else
-          steps.push({
-            kind: 'notify',
-            notification_policy_id: target,
-            value: action.action_value ?? '',
-            ...(action.continue_on_failure ? { continue_on_failure: true } : {})
-          })
-        return
-      case LegacyActionType.raiseAlarm: {
-        if (!target) {
-          issues.push(issue(field, 'alarm_policy_missing', `第 ${index + 1} 个动作没有选择要触发的告警`))
-          return
-        }
-        steps.push({ kind: 'alarm', alarm_policy_id: target, device_ref: 'target', value: 'qualified' })
-        return
-      }
-
-      case LegacyActionType.service:
-        issues.push(
-          issue(
-            field,
-            'service_action_unsupported',
-            `第 ${index + 1} 个动作是「服务」（调用外部接口），本次没有承接方；请改用通知策略或外部执行器`
-          )
-        )
-        return
-
-      default:
-        issues.push(issue(field, 'action_type_unknown', `第 ${index + 1} 个动作的类型无法识别`))
-    }
-  })
+  const { steps, deviceIDs, configIDs, issues } = buildSteps(form.actions)
 
   if (!deviceIDs.length && !configIDs.length && steps.some(step => step.kind === 'notify')) {
     deviceIDs.push(...(form.notification_device_ids ?? []))
@@ -344,40 +205,38 @@ export function sceneFormToDefinition(form: SceneForm): MappingResult<RuleDefini
 function formActionTarget(definition: RuleDefinition, step: Step) {
   const ref = text(step.device_ref)
   if (ref && ref !== CONFIG_FANOUT_REF && ref !== 'self') {
-    return { action_type: LegacyActionType.singleDevice, action_target: ref }
+    return { action_type: FormActionType.singleDevice, action_target: ref }
   }
   const { device_ids: devices = [], device_config_ids: configs = [] } = definition.targets ?? {}
   if (configs.length === 1 && !devices.length) {
-    return { action_type: LegacyActionType.deviceConfig, action_target: configs[0] }
+    return { action_type: FormActionType.deviceConfig, action_target: configs[0] }
   }
   return {
-    action_type: LegacyActionType.singleDevice,
+    action_type: FormActionType.singleDevice,
     action_target: devices.length === 1 && !configs.length ? devices[0] : ''
   }
 }
 
-function notificationAction(step: Step): LegacyAction {
+function notificationAction(step: Step): FormAction {
   return {
-    action_type: LegacyActionType.notify,
+    action_type: FormActionType.notify,
     action_target: text(step.notification_policy_id),
-    action_value: step.value ?? '',
+    actionValue: step.value ?? '',
     continue_on_failure: step.continue_on_failure
   }
 }
 
-/** 规则定义 → 场景表单，用于编辑页回显。 */
-export function definitionToSceneForm(definition: RuleDefinition, name: string, id = ''): SceneForm {
-  const actions: LegacyAction[] = []
+function actionsFromDefinition(definition: RuleDefinition) {
+  const actions: FormAction[] = []
 
   ;(definition.steps ?? []).forEach(step => {
     if (step.kind === 'action') {
-      const action: LegacyAction = {
+      const action: FormAction = {
         ...formActionTarget(definition, step),
         action_param_type: step.action ?? 'telemetry',
         action_param: step.identifier ?? '',
-        action_value: ''
+        actionValue: step.value ?? ''
       }
-      action.action_value = encodeLegacyActionValue(action, step.value ?? '')
       if (step.continue_on_failure) action.continue_on_failure = true
       actions.push(action)
       return
@@ -388,37 +247,43 @@ export function definitionToSceneForm(definition: RuleDefinition, name: string, 
     }
     if (step.kind === 'activate_scene') {
       actions.push({
-        action_type: LegacyActionType.activateScene,
+        action_type: FormActionType.activateScene,
         action_target: text(step.value),
         action_param_type: null,
         action_param: null,
-        action_value: null
+        actionValue: null
       })
       return
     }
     if (step.kind === 'alarm') {
       actions.push({
-        action_type: LegacyActionType.raiseAlarm,
+        action_type: FormActionType.raiseAlarm,
         action_target: text(step.alarm_policy_id),
         action_param_type: null,
         action_param: null,
-        action_value: null
+        actionValue: null
       })
       return
     }
-    // 新模型里比旧场景多的步骤（等待、通知、分支）在旧表单里没有位置。
+    // 新模型里比场景多的步骤（等待、通知、分支）在编辑器里没有位置。
     // 打开这类场景时页面会提示「这条场景含有页面不支持编辑的步骤」，而不是
     // 悄悄把步骤丢掉再保存 —— 丢一次就等于删掉用户配的东西。
   })
+
+  return actions
+}
+
+/** 规则定义 → 场景表单，用于编辑页回显。 */
+export function definitionToSceneForm(definition: RuleDefinition, name: string, id = ''): SceneForm {
+  const actions = actionsFromDefinition(definition)
 
   return {
     id,
     name,
     description: definition.description ?? '',
-    ...(actions.some(action => action.action_type === LegacyActionType.notify) &&
+    ...(actions.some(action => action.action_type === FormActionType.notify) &&
     !actions.some(
-      action =>
-        action.action_type === LegacyActionType.singleDevice || action.action_type === LegacyActionType.deviceConfig
+      action => action.action_type === FormActionType.singleDevice || action.action_type === FormActionType.deviceConfig
     )
       ? { notification_device_ids: definition.targets?.device_ids ?? [] }
       : {}),
@@ -426,7 +291,7 @@ export function definitionToSceneForm(definition: RuleDefinition, name: string, 
   }
 }
 
-/** 这条规则里是否有旧场景表单表达不了的步骤。 */
+/** 这条规则里是否有场景表单表达不了的步骤。 */
 export function sceneStepsBeyondForm(definition: RuleDefinition): string[] {
   const extra: string[] = []
   ;(definition.steps ?? []).forEach((step, index) => {
@@ -449,11 +314,9 @@ export function sceneStepsBeyondForm(definition: RuleDefinition): string[] {
 function conditionSignal(paramType: unknown): Condition['signal'] | null {
   switch (text(paramType).toLowerCase()) {
     case 'telemetry':
-    case 'tel':
       return 'telemetry'
     case 'attribute':
     case 'attributes':
-    case 'attr':
       return 'attribute'
     case 'event':
     case 'evt':
@@ -482,13 +345,13 @@ function parseWindow(value: string): TimeWindow | null {
   }
 }
 
-function windowCondition(window: TimeWindow): LegacyCondition {
+function windowCondition(window: TimeWindow): FormCondition {
   const pad = (n: number) => String(Math.floor(n)).padStart(2, '0')
   const minutes = Math.abs(window.utc_offset_minutes)
   const offset = (window.utc_offset_minutes < 0 ? '-' : '+') + pad(minutes / 60) + ':' + pad(minutes % 60)
   const clock = (s: number) => [s / 3600, (s / 60) % 60, s % 60].map(pad).join(':') + offset
   return {
-    trigger_conditions_type: LegacyConditionType.timeRange,
+    trigger_conditions_type: FormConditionType.timeRange,
     trigger_source: '',
     trigger_param: '',
     trigger_param_type: '',
@@ -497,14 +360,14 @@ function windowCondition(window: TimeWindow): LegacyCondition {
 }
 
 function buildCondition(
-  raw: LegacyCondition,
+  raw: FormCondition,
   index: number,
   groupIndex: number
 ): { condition?: Condition; issue?: MappingIssue } {
   const field = `trigger_condition_groups[${groupIndex}][${index}]`
   const type = text(raw.trigger_conditions_type)
 
-  if (type !== LegacyConditionType.singleDevice && type !== LegacyConditionType.deviceConfig) {
+  if (type !== FormConditionType.singleDevice && type !== FormConditionType.deviceConfig) {
     return { issue: issue(field, 'unknown_condition_type', `触发条件类型 ${type} 无法识别`) }
   }
 
@@ -519,7 +382,7 @@ function buildCondition(
   }
 
   const base: Condition = {
-    source: type === LegacyConditionType.singleDevice ? 'device' : 'self',
+    source: type === FormConditionType.singleDevice ? 'device' : 'self',
     signal,
     key: '',
     operator: '',
@@ -607,65 +470,80 @@ function buildCondition(
   return { condition: base }
 }
 
-function buildSteps(
-  actions: LegacyAction[],
-  fieldPrefix: string
-): { steps: Step[]; deviceIDs: string[]; configIDs: string[]; issues: MappingIssue[] } {
+function buildSteps(actions: FormAction[]) {
+  const issues: MappingIssue[] = []
   const steps: Step[] = []
   const deviceIDs: string[] = []
   const configIDs: string[] = []
-  const issues: MappingIssue[] = []
 
   actions.forEach((action, index) => {
-    const field = `${fieldPrefix}[${index}]`
+    const field = `actions[${index}]`
     const target = text(action.action_target)
 
     switch (text(action.action_type)) {
-      case LegacyActionType.singleDevice:
-      case LegacyActionType.deviceConfig: {
+      case FormActionType.singleDevice:
+      case FormActionType.deviceConfig: {
         const kind = normaliseActionKind(action.action_param_type)
-        if (!target || !text(action.action_param) || !kind) {
-          issues.push(issue(field, 'action_incomplete', `第 ${index + 1} 个动作填写不完整`))
+        if (!target) {
+          issues.push(issue(field, 'action_target_missing', `第 ${index + 1} 个动作没有选择设备`))
           return
         }
-        const isConfig = text(action.action_type) === LegacyActionType.deviceConfig
-        if (isConfig) configIDs.push(target)
-        else deviceIDs.push(target)
+        if (!text(action.action_param)) {
+          issues.push(issue(field, 'action_param_missing', `第 ${index + 1} 个动作没有选择要下发的数据/命令`))
+          return
+        }
+        if (!kind) {
+          issues.push(issue(field, 'action_param_type_unknown', `第 ${index + 1} 个动作的类型无法识别，请重新选择`))
+          return
+        }
+        const isConfig = text(action.action_type) === FormActionType.deviceConfig
+        if (isConfig) {
+          configIDs.push(target)
+        } else {
+          deviceIDs.push(target)
+        }
         steps.push({
           kind: 'action',
+          // 单台设备写死自己的 id：一个场景里「A 开阀、B 启泵」是常态，
+          // 不写死就会把两条命令发给两台设备。
           device_ref: isConfig ? CONFIG_FANOUT_REF : target,
           action: kind,
           identifier: text(action.action_param),
-          value: legacyActionValue(action),
+          value: String(action.actionValue ?? ''),
           ...(action.continue_on_failure ? { continue_on_failure: true } : {})
         })
         return
       }
-      case LegacyActionType.activateScene:
+
+      case FormActionType.activateScene: {
         if (!target) {
-          issues.push(issue(field, 'activate_scene_missing', `第 ${index + 1} 个动作没有选择场景`))
+          issues.push(issue(field, 'activate_scene_missing', `第 ${index + 1} 个动作没有选择要激活的场景`))
           return
         }
         steps.push({ kind: 'activate_scene', value: target })
         return
-      case LegacyActionType.notify:
+      }
+
+      case FormActionType.notify:
         if (!target) issues.push(issue(field, 'notification_policy_missing', '请选择通知策略'))
         else
           steps.push({
             kind: 'notify',
             notification_policy_id: target,
-            value: action.action_value ?? '',
+            value: action.actionValue ?? '',
             ...(action.continue_on_failure ? { continue_on_failure: true } : {})
           })
         return
-      case LegacyActionType.raiseAlarm:
+      case FormActionType.raiseAlarm: {
         if (!target) {
-          issues.push(issue(field, 'alarm_policy_missing', `第 ${index + 1} 个动作没有选择告警`))
+          issues.push(issue(field, 'alarm_policy_missing', `第 ${index + 1} 个动作没有选择要触发的告警`))
           return
         }
         steps.push({ kind: 'alarm', alarm_policy_id: target, device_ref: 'target', value: 'qualified' })
         return
-      case LegacyActionType.service:
+      }
+
+      case FormActionType.service:
         issues.push(
           issue(
             field,
@@ -674,6 +552,7 @@ function buildSteps(
           )
         )
         return
+
       default:
         issues.push(issue(field, 'action_type_unknown', `第 ${index + 1} 个动作的类型无法识别`))
     }
@@ -704,7 +583,7 @@ function numeric(value: unknown) {
   return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(String(value).trim()) && Number.isFinite(Number(value))
 }
 
-export function recoveryOperator(groups: LegacyCondition[][], actions: LegacyAction[]) {
+export function recoveryOperator(groups: FormCondition[][], actions: FormAction[]) {
   const row = groups[0]?.[0]
   if (
     groups.length !== 1 ||
@@ -743,7 +622,7 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
     const conditions: Condition[] = []
     const windows: TimeWindow[] = []
     group.forEach((raw, index) => {
-      if (raw.trigger_conditions_type === LegacyConditionType.timeRange) {
+      if (raw.trigger_conditions_type === FormConditionType.timeRange) {
         const window = parseWindow(text(raw.trigger_value))
         if (window) windows.push(window)
         else
@@ -764,7 +643,7 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
       if (!built.condition) return
       conditions.push(built.condition)
       const type = text(raw.trigger_conditions_type)
-      if (type === LegacyConditionType.deviceConfig) conditionConfigs.push(text(raw.trigger_source))
+      if (type === FormConditionType.deviceConfig) conditionConfigs.push(text(raw.trigger_source))
       else conditionDevices.push(text(raw.trigger_source))
     })
     // 整组都转不了就不留空组：空组会被当成「无条件通过」。
@@ -777,7 +656,7 @@ export function linkageFormToDefinition(form: LinkageForm): MappingResult<RuleDe
     issues.push(issue('trigger_condition_groups', 'empty_trigger', '联动至少要有一个触发条件'))
   }
 
-  const actionPart = buildSteps(form.actions, 'actions')
+  const actionPart = buildSteps(form.actions)
   issues.push(...actionPart.issues)
   if (actionPart.steps.length === 0) {
     issues.push(issue('actions', 'empty_steps', '联动至少要有一个动作'))
@@ -895,14 +774,14 @@ export function definitionToLinkageForm(
   const subject = definition.trigger_scope
   const triggerConfigID = subject ? subject.device_config_ids?.[0] : configID
   const triggerDeviceID = subject?.device_ids?.length === 1 ? subject.device_ids[0] : ''
-  const groups: LegacyCondition[][] = (definition.trigger?.groups ?? []).map(group =>
+  const groups: FormCondition[][] = (definition.trigger?.groups ?? []).map(group =>
     (group.conditions ?? [])
       .map(condition => {
-        const raw: LegacyCondition = {
+        const raw: FormCondition = {
           trigger_conditions_type:
             condition.source === 'self' && triggerConfigID
-              ? LegacyConditionType.deviceConfig
-              : LegacyConditionType.singleDevice,
+              ? FormConditionType.deviceConfig
+              : FormConditionType.singleDevice,
           trigger_source: condition.source === 'self' ? triggerConfigID || triggerDeviceID : text(condition.device_id),
           trigger_param_type: condition.signal,
           trigger_param: condition.key,
@@ -937,44 +816,7 @@ export function definitionToLinkageForm(
       .concat((group.time_windows ?? []).map(windowCondition))
   )
 
-  const actions: LegacyAction[] = (definition.steps ?? []).flatMap(step => {
-    if (step.kind === 'action') {
-      const action: LegacyAction = {
-        ...formActionTarget(definition, step),
-        action_param_type: step.action ?? 'telemetry',
-        action_param: step.identifier ?? '',
-        action_value: ''
-      }
-      action.action_value = encodeLegacyActionValue(action, step.value ?? '')
-      if (step.continue_on_failure) action.continue_on_failure = true
-      return [action]
-    }
-    if (step.kind === 'notify') return [notificationAction(step)]
-    if (step.kind === 'activate_scene') {
-      return [
-        {
-          action_type: LegacyActionType.activateScene,
-          action_target: text(step.value),
-          action_param_type: null,
-          action_param: null,
-          action_value: null
-        }
-      ]
-    }
-    if (step.kind === 'alarm') {
-      return [
-        {
-          action_type: LegacyActionType.raiseAlarm,
-          action_target: text(step.alarm_policy_id),
-          action_param_type: null,
-          action_param: null,
-          action_value: null
-        }
-      ]
-    }
-    return []
-  })
-
+  const actions = actionsFromDefinition(definition)
   const recovery = definition.recovery
   const condition = recovery?.groups?.[0]?.conditions?.[0]
   const trigger = definition.trigger?.groups?.[0]?.conditions?.[0]
@@ -1004,7 +846,7 @@ export function definitionToLinkageForm(
   }
 }
 
-/** 这条联动里是否有旧表单表达不了的步骤或条件。 */
+/** 这条联动里是否有编辑器表达不了的步骤或条件。 */
 export function linkageBeyondForm(definition: RuleDefinition): string[] {
   const extra: string[] = []
   ;(definition.steps ?? []).forEach((step, index) => {

@@ -1,5 +1,5 @@
 /**
- * 旧表单 ⇄ 新规则定义 的翻译自检。
+ * 编辑器 ⇄ 原生规则定义 的翻译自检。
  *
  * 运行：npx tsx src/__tests__/automation/check-automation-mapping.ts
  *      （或 npm run check:automation-mapping）
@@ -13,8 +13,8 @@ import {
   definitionToSceneForm,
   linkageFormToDefinition,
   sceneFormToDefinition
-} from '../../service/api/automation-legacy-mapping'
-import type { LegacyAction, LinkageForm, SceneForm } from '../../service/api/automation-legacy-mapping'
+} from '../../service/api/automation-form-mapping'
+import type { FormAction, LinkageForm, SceneForm } from '../../service/api/automation-form-mapping'
 
 let passed = 0
 const failures: string[] = []
@@ -28,17 +28,17 @@ function check(name: string, fn: () => void) {
   }
 }
 
-function deviceAction(target: string, param: string, value: string, kind = 'telemetry'): LegacyAction {
+function deviceAction(target: string, param: string, value: string, kind = 'telemetry'): FormAction {
   return {
     action_type: '10',
     action_target: target,
     action_param_type: kind,
     action_param: param,
-    action_value: JSON.stringify({ [param]: value })
+    actionValue: value
   }
 }
 
-function configAction(target: string, param: string, value: string): LegacyAction {
+function configAction(target: string, param: string, value: string): FormAction {
   return { ...deviceAction(target, param, value), action_type: '11' }
 }
 
@@ -122,12 +122,12 @@ check('场景：单台设备和整类设备混在一个场景里，报错而不�
 })
 
 check('场景：命令的值从 {method, params} 里取出来', () => {
-  const action: LegacyAction = {
+  const action: FormAction = {
     action_type: '10',
     action_target: 'dev-1',
     action_param_type: 'command',
     action_param: 'ReSet',
-    action_value: JSON.stringify({ method: 'ReSet', params: '{"switch":1}' })
+    actionValue: '{"switch":1}'
   }
   const { value } = sceneFormToDefinition({ name: '命令', actions: [action] })
   assert.equal(value.steps[0].action, 'command')
@@ -136,7 +136,7 @@ check('场景：命令的值从 {method, params} 里取出来', () => {
 })
 
 check('场景：服务型动作没有承接方，报错', () => {
-  const action: LegacyAction = { action_type: '40', action_target: 'svc-1' }
+  const action: FormAction = { action_type: '40', action_target: 'svc-1' }
   const { issues } = sceneFormToDefinition({ name: '服务', actions: [action] })
   assert.ok(issues.some(item => item.code === 'service_action_unsupported'))
 })
@@ -160,7 +160,7 @@ check('场景：表单 → 定义 → 表单，值和标识符都还在', () => 
   assert.equal(back.actions.length, 2)
   assert.equal(back.actions[0].action_target, 'dev-1')
   assert.equal(back.actions[0].action_param, 'switch')
-  assert.equal(back.actions[0].action_value, JSON.stringify({ switch: '1' }))
+  assert.equal(back.actions[0].actionValue, '1')
   assert.equal(back.actions[1].action_param_type, 'attribute')
 
   const second = sceneFormToDefinition(back)
@@ -425,7 +425,7 @@ check('通知策略 ID、正文及动作顺序可在场景和联动中往返', (
   const notification = {
     action_type: 'notify',
     action_target: 'native-group',
-    action_value: '温度超限'
+    actionValue: '温度超限'
   }
   const form = { name: '邮件通知', actions: [notification, deviceAction('device-a', 'switch', '1'), notification] }
   const scene = sceneFormToDefinition(form)

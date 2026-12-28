@@ -1,18 +1,4 @@
-/**
- * 自动化页面的数据入口：名字和以前一样，背后是新引擎。
- *
- * 这四个页面（场景管理 / 场景编辑 / 场景联动 / 联动编辑）以前直接调旧控制台的
- * `/scene`、`/scene_automations`。本次改版把场景和联动收进了自动化引擎，旧地址
- * 不再存在，所以页面的调用改到这里。
- *
- * 为什么保留旧函数名和旧的 `{ data, error }` 返回形状：页面里有两千多行交互
- * 逻辑（表单校验、回显、按钮状态）围着这个形状写的。换形状意味着四个页面都要
- * 重写一遍，而重写期间没有任何东西是经过验证的。把翻译收敛在这一层，页面只改
- * 一行 import，行为是可控的。
- *
- * 真正的翻译在 `automation-legacy-mapping.ts`，这里只负责发请求和兜错。
- */
-
+// 场景和联动通过同一组原生规则接口读写。表单转换集中在 automation-form-mapping。
 import {
   AutomationApiError,
   createRule,
@@ -32,8 +18,8 @@ import {
   definitionToSceneForm,
   linkageFormToDefinition,
   sceneFormToDefinition
-} from './automation-legacy-mapping'
-import type { LinkageForm, MappingIssue, SceneForm } from './automation-legacy-mapping'
+} from './automation-form-mapping'
+import type { LinkageForm, MappingIssue, SceneForm } from './automation-form-mapping'
 
 // 设备/设备配置的下拉数据仍然由设备模块提供，不在这里重写。
 export {

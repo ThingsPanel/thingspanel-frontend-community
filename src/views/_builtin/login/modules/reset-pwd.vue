@@ -98,8 +98,7 @@ async function handleSubmit() {
     const { error } = await editUserPassWord({
       email: model.email,
       verify_code: model.verify_code,
-      password: model.password,
-      is_register: 2
+      password: model.password
     })
 
     if (!error) {

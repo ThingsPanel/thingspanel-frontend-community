@@ -17,11 +17,15 @@ export function createViteProxy(env: Env.ImportMeta) {
 
   const proxy: Record<string, ProxyOptions> = {}
   const authTarget = env.VITE_AUTH_DEV_PROXY_TARGET?.trim()
-  if (authTarget) {
-    const target = new URL(authTarget)
+  const service = /^https?:\/\//.test(baseURL) ? new URL(baseURL) : undefined
+  if (authTarget || service) {
+    const target = new URL(authTarget || service!.origin)
+    if (!authTarget && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) && target.port === '9999') {
+      target.port = '14000'
+    }
     const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)
     if (
-      (!loopback && target.protocol !== 'https:') ||
+      (authTarget && !loopback && target.protocol !== 'https:') ||
       !['http:', 'https:'].includes(target.protocol) ||
       target.username ||
       target.password ||
@@ -33,10 +37,19 @@ export function createViteProxy(env: Env.ImportMeta) {
     }
     // Match before the generic business proxy; retain one authentication owner.
     proxy[
-      `^${defaultProxyPattern}/(?:auth/|login(?:$|\\?)|user/(?:detail|logout|refresh|transform)(?:$|\\?)|tenant/(?:setup-state|has-admin|super-admin/init|market-register|email/register)(?:$|\\?))`
+      `^${defaultProxyPattern}/(?:auth/|(?:login|verification/code|reset/password|board/user/update(?:/password)?)(?:$|\\?)|user/(?:detail|logout|refresh|transform|update)(?:$|\\?)|tenant/(?:setup-state|has-admin|super-admin/init|email/register)(?:$|\\?))`
     ] = {
       target: target.origin,
       changeOrigin: true,
+      configure(server) {
+        server.on('proxyReq', (outgoing, req) => {
+          const origin = req.headers.origin
+          const host = req.headers.host
+          if (host && (origin === 'http://' + host || origin === 'https://' + host)) {
+            outgoing.setHeader('Origin', target.origin)
+          }
+        })
+      },
       rewrite: path => path.replace(new RegExp(`^${defaultProxyPattern}`), '/api/v1')
     }
   }
@@ -107,6 +120,7 @@ export function createViteProxy(env: Env.ImportMeta) {
     proxy['/api/v1/northbound/'] = {
       target: target.origin,
       changeOrigin: true,
+      headers: { Origin: target.origin },
       rewrite: path => path.replace(/^\/api\/v1\/northbound\//, '/v1/')
     }
   }
@@ -134,6 +148,7 @@ export function createViteProxy(env: Env.ImportMeta) {
     proxy['/notification-core'] = {
       target: target.origin,
       changeOrigin: true,
+      headers: { Origin: target.origin },
       // Only browser-facing v2 endpoints belong on this proxy.
       bypass(req) {
         try {
@@ -177,6 +192,7 @@ export function createViteProxy(env: Env.ImportMeta) {
     proxy['/automation-core'] = {
       target: target.origin,
       changeOrigin: true,
+      headers: { Origin: target.origin },
       rewrite: path => (businessGateway ? path : path.replace(/^\/automation-core/, ''))
     }
   }

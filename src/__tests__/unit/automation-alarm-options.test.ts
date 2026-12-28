@@ -1,17 +1,17 @@
 import { expect, it, vi } from 'vitest'
 import { useAlarmOptions } from '../../views/automation/modules/use-alarm-options'
 
-vi.mock('@/service/api/alarm', () => ({ warningMessageList: vi.fn() }))
-vi.mock('@/service/api/automation-runtime', () => ({ getAutomationMode: async () => 'native' }))
 vi.mock('@/service/api/automation-rules', () => ({
   listRules: async ({ offset }: { offset: number }) => ({
     total: 2,
-    rules: [{
-      id: offset ? 'created' : 'old',
-      name: '同名',
-      enabled: Boolean(offset),
-      definition: { alarm: { sources: ['event'], allowed_sources: ['automation'] } }
-    }]
+    rules: [
+      {
+        id: offset ? 'created' : 'old',
+        name: '同名',
+        enabled: Boolean(offset),
+        definition: { alarm: { sources: ['event'], allowed_sources: ['automation'] } }
+      }
+    ]
   })
 }))
 

@@ -12,6 +12,7 @@ import { templateNative } from '@/service/api/template-native'
 import type { DeviceConfigNativeBinding } from '@/service/api/native-template-binding'
 import { localStg } from '@/utils/storage'
 import { useRouterPush } from '@/hooks/common/router'
+import { deviceStatusPath, readDeviceStatus } from '@/utils/device-status-frame'
 import { getWebsocketServerUrl } from '@/utils/common/tool'
 import { hasThingsVisChartContent } from '@/utils/thingsvis/template-presets'
 import { resolveDeviceNativeModel } from '@/views/device/native-model-consumption'
@@ -223,24 +224,11 @@ const structuredLabels = computed(() => Object.entries((deviceData.value?.labels
 const device_type = ref('')
 const name = ref('')
 const device_is_online = ref<number | null>(null)
-let wsUrl = getWebsocketServerUrl()
+const wsUrl = getWebsocketServerUrl() + deviceStatusPath
 const DEVICE_STATUS_INACTIVE_COLOR = 'var(--n-text-color)'
 const runtimeUnregistered = ref(false)
 const runtimeStateError = ref('')
 let onlineFrameVersion = 0
-
-wsUrl += `/device/online/status/ws`
-// Legacy websocket flags only invalidate the authoritative native runtime state.
-function isDeviceStatusFrame(payload: unknown, inheritedDeviceId?: unknown): boolean {
-  if (Array.isArray(payload)) return payload.some(item => isDeviceStatusFrame(item, inheritedDeviceId))
-  if (!payload || typeof payload !== 'object') return false
-  const info = payload as Record<string, unknown>
-  const frameDeviceId = info.device_id ?? info.deviceId ?? inheritedDeviceId
-  if (frameDeviceId && String(frameDeviceId) !== String(getDeviceId())) return false
-  if (info.data !== undefined) return isDeviceStatusFrame(info.data, frameDeviceId)
-  if (info.payload !== undefined) return isDeviceStatusFrame(info.payload, frameDeviceId)
-  return Boolean(frameDeviceId) && (info.is_online !== undefined || info.isOnline !== undefined)
-}
 
 async function refreshRuntimeState(id: string, currentRequestId = detailRequestId) {
   const stateFrameVersion = ++onlineFrameVersion
@@ -257,7 +245,15 @@ async function refreshRuntimeState(id: string, currentRequestId = detailRequestI
     runtimeStateError.value = error instanceof Error ? error.message : '设备状态读取失败'
   }
 }
-const { send } = useWebSocket(wsUrl, {
+const { open: subscribeStatus, close: closeStatus } = useWebSocket(wsUrl, {
+  immediate: false,
+  autoReconnect: { retries: 5, delay: 3000 },
+  onConnected(socket) {
+    const id = getDeviceId()
+    const token = localStg.get('token')
+    if (id && token) socket.send(JSON.stringify({ device_ids: [id], token }))
+    else socket.close()
+  },
   heartbeat: {
     message: 'ping',
     interval: 8000,
@@ -266,7 +262,7 @@ const { send } = useWebSocket(wsUrl, {
   onMessage(_ws: WebSocket, event: MessageEvent) {
     if (event.data && event.data !== 'pong') {
       try {
-        if (isDeviceStatusFrame(JSON.parse(event.data))) {
+        if (readDeviceStatus(JSON.parse(event.data), getDeviceId())) {
           void refreshRuntimeState(getDeviceId())
         }
       } catch {
@@ -391,7 +387,7 @@ const getDeviceDetail = async () => {
       lastConfigId = currentConfigId
     }
 
-    send(JSON.stringify({ device_id: id, token: localStg.get('token') }))
+    if (currentRequestId === detailRequestId) subscribeStatus()
   } catch (error) {
     if (currentRequestId === detailRequestId) {
       detailError.value = error instanceof Error ? error.message : '设备详情加载失败。'
@@ -441,6 +437,7 @@ watch(
   () => [route.query.d_id, route.query.tab],
   async ([newId], [oldId]) => {
     if (newId !== oldId) {
+      closeStatus()
       d_id = newId
       components.value = []
       tabValue.value = ''

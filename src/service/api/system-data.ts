@@ -125,12 +125,6 @@ export const getOnlineDeviceTrend = async () => {
   return data
 }
 
-/** 获取告警数量 */
-export const getAlarmCount = async () => {
-  const data = await request.get<Api.BaseApi.Data | null>('/alarm/device/counts')
-  return data
-}
-
 /** 获取当前系统指标 */
 export const getSystemMetricsCurrent = async (params?: any): Promise<any> => {
   // Assuming the endpoint returns a generic structure or the exact structure is unknown

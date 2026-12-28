@@ -7,7 +7,7 @@ const api = vi.hoisted(() => ({
   addWarningMessage: vi.fn(async () => ({ data: { id: 'new-id' } })),
   editInfo: vi.fn(async () => ({ data: { id: 'old-id' } }))
 }))
-vi.mock('@/service/api/alarm-api', () => api)
+vi.mock('@/service/api/alarm-native', () => api)
 vi.mock('@/locales', () => ({ $t: (key: string) => key }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'zh-cn' } }) }))
 vi.mock('@/hooks/common/form', async () => {

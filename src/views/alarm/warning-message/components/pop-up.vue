@@ -4,7 +4,7 @@ import RuleNotification from '@/views/notification-live/RuleNotification.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMessage } from 'naive-ui'
-import { addWarningMessage, editInfo } from '@/service/api/alarm-api'
+import { addWarningMessage, editInfo } from '@/service/api/alarm-native'
 import { useNaiveForm } from '@/hooks/common/form'
 import { $t } from '@/locales'
 export interface Props {

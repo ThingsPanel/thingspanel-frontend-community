@@ -7,7 +7,7 @@
 - Publish the full frontend build, including `mp-device/index.html` and its generated assets.
 - `pnpm build` builds the administrator UI first, then builds the mobile entry independently into `dist/mp-device/assets`. This prevents administrator chart/editor chunks from entering the mobile startup download. A 128 KiB gzip budget covers the entry's static JS/CSS imports; history charts remain lazy-loaded.
 - Deploy ThingsVis with `main/miniViewer.html` to enable its viewer-only entry. The host checks the HTML capability marker without credentials while device/board metadata loads. Missing files, SPA fallbacks, network errors and a 1.2-second timeout retain the original `/main/` entry, so either deployment order is supported. Native App entry URLs are unchanged.
-- Serve the page, `/api/v1`, `/api/v2`, `/thingsvis-api`, and the existing ThingsVis `/main/` and widget resources on the same HTTPS origin. Keep the HTML route ahead of any SPA fallback.
+- Serve the page, `/automation-core/v1`, `/api/v1`, `/api/v2`, `/thingsvis-api`, and the existing ThingsVis `/main/` and widget resources on the same HTTPS origin. Keep the HTML route ahead of any SPA fallback.
 - Register the HTTPS origin as the mini-program business domain. Exported documents also require the existing server in the mini-program download domains.
 - The App's existing service configuration determines the H5 origin. Do not commit localhost addresses into production settings.
 - Native model bindings use the pinned model/snapshot/revision and permit writes only through commands; enterprise legacy templates keep their existing APIs.

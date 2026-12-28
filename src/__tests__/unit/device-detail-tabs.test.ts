@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DeviceDetail from '@/views/device/details/index.vue'
 
 const { detail, resolveModel, routeState, runtimeState, websocket, readBinding } = vi.hoisted(() => ({
-  websocket: { onMessage: null as any },
+  websocket: { onMessage: null as any, onConnected: null as any },
   detail: vi.fn(),
   readBinding: vi.fn(),
   runtimeState: vi.fn(),
@@ -20,14 +20,15 @@ vi.mock('@/service/api/device-runtime-native', () => ({ deviceRuntimeNative: { r
 vi.mock('@/service/api/template-native', () => ({ templateNative: { get: vi.fn() } }))
 vi.mock('@/views/device/native-model-consumption', () => ({ resolveDeviceNativeModel: resolveModel }))
 vi.mock('@/locales', () => ({ $t: (key: string) => key }))
-vi.mock('@/utils/storage', () => ({ localStg: { get: vi.fn() } }))
+vi.mock('@/utils/storage', () => ({ localStg: { get: () => 'session' } }))
 vi.mock('@/hooks/common/router', () => ({ useRouterPush: () => ({ routerPushByKey: vi.fn() }) }))
 vi.mock('@/utils/common/tool', () => ({ getWebsocketServerUrl: () => 'ws://localhost' }))
 vi.mock('@/utils/common/discrete', () => ({ message: { error: vi.fn() } }))
 vi.mock('@vueuse/core', () => ({
   useWebSocket: (_url: string, options: any) => {
     websocket.onMessage = options.onMessage
-    return { send: vi.fn() }
+    websocket.onConnected = options.onConnected
+    return { open: vi.fn(), close: vi.fn() }
   }
 }))
 vi.mock('@/views/device/details/modules/device-status.vue', () => ({ default: { render: () => null } }))
@@ -127,12 +128,15 @@ describe('device detail initial tab', () => {
     expect((wrapper.vm as any).device_is_online).toBe(1)
   })
 
-  it('uses legacy online frames only to refresh native unknown state', async () => {
+  it('uses batch online frames only to refresh native unknown state', async () => {
     resolveModel.mockResolvedValue(null)
     mountPage()
     await flushPromises()
+    const send = vi.fn()
+    websocket.onConnected({ send })
+    expect(JSON.parse(send.mock.calls[0][0])).toEqual({ device_ids: ['device-a'], token: 'session' })
     runtimeState.mockResolvedValue({ connectivity: 'unknown' })
-    websocket.onMessage(null, { data: JSON.stringify({ device_id: 'device-a', is_online: 1 }) })
+    websocket.onMessage(null, { data: JSON.stringify([{ device_id: 'device-a', is_online: 1 }]) })
     await flushPromises()
     expect(runtimeState).toHaveBeenCalledTimes(2)
     expect((wrapper.vm as any).device_is_online).toBeNull()

@@ -1,12 +1,9 @@
 import { ref } from 'vue'
-import { warningMessageList } from '@/service/api/alarm'
-import { getAutomationMode } from '@/service/api/automation-runtime'
 import { listRules } from '@/service/api/automation-rules'
 import { alarmOption, selectableAlarms, type AlarmOption } from './alarm-options'
 
 export function useAlarmOptions() {
   const rows = ref<AlarmOption[]>([])
-  const nativeAlarm = ref(false)
   const alarmLoading = ref(false)
   const popUpVisible = ref(false)
   let pending: { action_target: string | null } | undefined
@@ -24,33 +21,26 @@ export function useAlarmOptions() {
     const id = createdId
     pending = undefined
     createdId = ''
-    await getAlarmList('')
-    if (target && id && nativeAlarm.value && rows.value.some(row => row.id === id && !row.disabled)) {
+    await getAlarmList()
+    if (target && id && rows.value.some(row => row.id === id && !row.disabled)) {
       target.action_target = id
     }
   }
   let sequence = 0
-  async function getAlarmList(name: string) {
+  async function getAlarmList() {
     const request = ++sequence
     alarmLoading.value = true
     try {
-      const native = (await getAutomationMode()) === 'native'
       const options: AlarmOption[] = []
-      if (native) {
-        do {
-          const page = await listRules({ kind: 'alarm_policy', limit: 100, offset: options.length })
-          options.push(...page.rules.map(alarmOption))
-          if (!page.rules.length || options.length >= page.total) break
-        } while (request === sequence)
-      } else {
-        const result = await warningMessageList({ page: 1, page_size: 10, name })
-        if (result.error) throw result.error
-        options.push(...(result.data?.list || []))
-      }
-      if (request === sequence) {
-        nativeAlarm.value = native
-        rows.value = options
-      }
+      let total: number
+      do {
+        const page = await listRules({ kind: 'alarm_policy', limit: 100, offset: options.length })
+        if (request !== sequence) return
+        options.push(...page.rules.map(alarmOption))
+        total = page.total
+        if (!page.rules.length && options.length < total) throw new Error('告警列表未完整加载')
+      } while (options.length < total)
+      rows.value = options
     } catch {
       if (request === sequence) {
         rows.value = []
@@ -61,7 +51,7 @@ export function useAlarmOptions() {
     }
   }
   function alarmOptions(current?: string) {
-    return nativeAlarm.value ? selectableAlarms(rows.value, current) : rows.value
+    return selectableAlarms(rows.value, current)
   }
-  return { popUpVisible, openAlarm, onCreated, newEdit, nativeAlarm, alarmLoading, getAlarmList, alarmOptions }
+  return { popUpVisible, openAlarm, onCreated, newEdit, alarmLoading, getAlarmList, alarmOptions }
 }

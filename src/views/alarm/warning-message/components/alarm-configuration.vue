@@ -16,15 +16,12 @@ import { NButton, NCard, NEmpty, NFlex, NInput } from 'naive-ui'
 import type { DataTableColumns, PaginationProps } from 'naive-ui'
 import dayjs from 'dayjs'
 import moment from 'moment'
-import { alarmHistory, alarmTransitions, processingOperation } from '@/service/api/alarm-api'
+import { alarmHistory, alarmTransitions, processingOperation } from '@/service/api/alarm-native'
 import { $t } from '@/locales'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import { useAuthStore } from '@/store/modules/auth'
-import { deviceAlarmHistoryPut } from '@/service/api'
-import { getAutomationMode } from '@/service/api/automation-runtime'
 
 const authStore = useAuthStore()
-const nativeEnabled = ref(false)
 const loading = ref(false)
 const rowKey = (row: DeviceManagement.DeviceData) => row.id
 
@@ -112,12 +109,12 @@ const columns: Ref<DataTableColumns<ColumnsData>> = ref([
           </NButton>
           {/* eslint-disable-next-line @typescript-eslint/no-use-before-define */}
           <NButton
-            disabled={nativeEnabled.value && !canAcknowledgeAlarm(row as any)}
+            disabled={!canAcknowledgeAlarm(row as any)}
             type="warning"
             size={'small'}
             onClick={() => maintenance(row)}
           >
-            {nativeEnabled.value ? '确认处理' : $t('common.maintenance')}
+            确认处理
           </NButton>
         </div>
       )
@@ -158,7 +155,6 @@ const getAlarmHistory = async () => {
   queryData.value.page_size = pagination.pageSize as number
   const { data } = await alarmHistory(queryData.value)
   if (data) {
-    nativeEnabled.value = data.list.some((row: any) => typeof row.state === 'string')
     // eslint-disable-next-line require-atomic-updates
     pagination.itemCount = data.total
     tableData.value = data.list
@@ -280,22 +276,14 @@ const cancelCallback = () => {
 const submitCallback = async () => {
   // 处理人取当前登录用户；说明可以留空——确认处理是「我知道这条告警了」，
   // 不应该因为没写备注就点不动。
-  const mode = await getAutomationMode()
-  if ((mode === 'native') !== Boolean(infoData.value.state)) {
-    window.$message?.error('自动化服务已切换，请刷新列表后重试')
-    return
-  }
-  if (mode === 'legacy' && !description.value) {
-    window.$message?.error($t('common.enterAlarmDesc'))
+  if (!canAcknowledgeAlarm(infoData.value)) {
+    window.$message?.error('该告警不可确认，请刷新列表后重试')
     return
   }
   const actor = authStore.userInfo?.userName || ''
-  const res =
-    mode === 'native'
-      ? await processingOperation({ id: infoData.value.id, actor })
-      : await deviceAlarmHistoryPut({ id: infoData.value.id, description: description.value })
+  const res = await processingOperation({ id: infoData.value.id, actor })
   if (res.error) return
-  window.$message?.success(mode === 'native' ? '已确认处理' : $t('common.editSuccess'))
+  window.$message?.success('已确认处理')
   cancelCallback()
   await getAlarmHistory()
 }
@@ -468,10 +456,7 @@ const submitCallback = async () => {
     </n-modal>
     <n-modal v-model:show="showModal" class="max-w-[600px]">
       <NCard>
-        <n-form-item
-          :show-feedback="false"
-          :label="nativeEnabled ? '处理说明（可选）' : $t('generate.alarm-description')"
-        >
+        <n-form-item :show-feedback="false" label="处理说明（可选）">
           <NInput v-model:value="description" type="textarea" />
         </n-form-item>
         <NFlex justify="flex-end" class="mt-4">

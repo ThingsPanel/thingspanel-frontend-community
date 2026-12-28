@@ -94,10 +94,10 @@ async function loadFailures(page: number) {
     failures.value = result.items
     failureTotal.value = result.total
     failurePage.value = page
-  } catch (error) {
+  } catch {
     if (generation !== failureGeneration) return
     resetFailures()
-    failureError.value = (error as { detail?: { code?: string } })?.detail?.code !== 'native_engine_disabled'
+    failureError.value = true
   }
 }
 
