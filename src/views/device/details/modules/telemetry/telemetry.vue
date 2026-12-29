@@ -61,14 +61,18 @@ const { close, open } = useWebSocket(wsUrl, {
           return item.key === 'systime' ? false : item.key
         })
         .filter(item => Boolean(item))
+      const hasTelemetryValue = (key: string) =>
+        Object.prototype.hasOwnProperty.call(info, key) &&
+        info[key] !== null &&
+        info[key] !== undefined &&
+        info[key] !== ''
+      const hasSystemTime = info.systime !== null && info.systime !== undefined && info.systime !== ''
       const newData = telemetryData.value.map(item => {
+        const hasValue = hasTelemetryValue(item.key)
         return {
           ...item,
-          value:
-            info[item.key] === null || info[item.key] === undefined || info[item.key] === ''
-              ? item.value
-              : info[item.key],
-          ts: info[item.key] && info.systime ? info.systime : item.ts || ''
+          value: hasValue ? info[item.key] : item.value,
+          ts: hasValue && hasSystemTime ? info.systime : item.ts || ''
         }
       })
       const newTelemetry: any[] = []
