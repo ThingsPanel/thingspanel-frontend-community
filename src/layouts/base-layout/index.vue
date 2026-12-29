@@ -38,16 +38,16 @@ const routeStore = useRouteStore()
 const route = useRoute()
 const appRouter = useRouter()
 watch(
-  () => [route.fullPath, routeStore.nodeRed?.canManage],
+  () => route.fullPath,
   () => {
     if (
       route.path !== '/home' ||
       route.query.category !== 'application-integration' ||
-      route.query.plugin !== 'node-red' ||
-      !routeStore.nodeRed?.canManage
+      route.query.plugin !== 'node-red'
     )
       return
-    routeStore.handleNodeRed('resource-hub_node-red')
+    routeStore.managingNodeRed = true
+    void routeStore.syncNodeRed()
     const query = { ...route.query }
     delete query.category
     delete query.plugin

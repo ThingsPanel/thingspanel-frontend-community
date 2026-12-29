@@ -49,7 +49,27 @@ const labels = computed(() =>
         {{ zh ? '刷新状态' : 'Refresh status' }}
       </NButton>
     </div>
-    <div v-else-if="state && routes.nodeRed?.canManage">
+    <p v-else-if="routes.updatingNodeRed" role="status">
+      {{ zh ? '正在检查 Node-RED 状态和管理权限…' : 'Checking Node-RED status and access…' }}
+    </p>
+    <div v-else-if="!state || !routes.nodeRed?.canManage">
+      <p v-if="!state" role="alert">
+        {{
+          zh
+            ? '无法读取 Node-RED 状态。请检查网络和登录状态后重试。若仍然失败，请联系平台管理员检查服务和版本。'
+            : 'Cannot load Node-RED status. Check your connection and sign-in, then retry. If this persists, ask your administrator to check the service and version.'
+        }}
+      </p>
+      <p v-else role="alert">
+        {{
+          zh
+            ? '当前账号或租户没有 Node-RED 管理权限。请用平台指定租户的管理员账号直接登录。若已使用该账号，请联系平台管理员确认该租户已开通 Node-RED。'
+            : 'This account or tenant cannot manage Node-RED. Sign in directly as the designated tenant administrator or ask the platform administrator to check tenant access.'
+        }}
+      </p>
+      <NButton class="mt-4" @click="routes.syncNodeRed()">{{ zh ? '重新检查' : 'Check again' }}</NButton>
+    </div>
+    <div v-else>
       <strong>Node-RED · {{ labels[state] }}</strong>
       <span v-if="routes.nodeRed.version" class="ml-2">v{{ routes.nodeRed.version }}</span>
       <a v-if="detail" :href="detail" class="ml-3 text-primary" target="_blank" rel="noopener noreferrer">
@@ -106,8 +126,8 @@ const labels = computed(() =>
       <p v-else>
         {{
           zh
-            ? '请联系运维人员检查后端的 Node-RED 实例地址。'
-            : 'Ask your operator to check the Node-RED URL on the server.'
+            ? '此平台未提供一键安装。请联系平台管理员配置 Node-RED 实例或启用安装代理。'
+            : 'Ask your administrator to configure the Node-RED instance or enable the installation agent.'
         }}
       </p>
       <template v-if="managed && state !== 'uninstalled'">

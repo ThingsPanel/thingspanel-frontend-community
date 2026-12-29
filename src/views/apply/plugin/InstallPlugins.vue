@@ -363,6 +363,19 @@ onBeforeUnmount(() => {
       {{ notice }}
       <NButton text class="ml-8px" :disabled="loading || locked" @click="load">{{ tx('重试', 'Retry') }}</NButton>
     </NAlert>
+    <NAlert
+      v-else-if="requestedPlugin && !loading && !catalogOnly && !items.some(item => item.id === requestedPlugin)"
+      type="warning"
+      class="mb-3"
+    >
+      {{
+        tx(
+          '当前安装目录中找不到该插件，请联系管理员检查平台版本和签名安装包。',
+          'Plugin not found. Ask the administrator to check the platform version and signed package.'
+        )
+      }}
+      <NButton text class="ml-2" :disabled="locked" @click="load">{{ tx('刷新目录', 'Refresh catalog') }}</NButton>
+    </NAlert>
     <NSpin :show="loading">
       <NEmpty
         v-if="!visibleItems.length && !loading && !notice"
