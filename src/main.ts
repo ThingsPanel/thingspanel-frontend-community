@@ -20,6 +20,7 @@ import { i18n, setupI18n } from './locales'
 import { initEChartsComponents } from '@/utils/echarts/echarts-manager'
 
 import App from './App.vue'
+import { consumeReturnQuery } from './components/netatmo/connection'
 const RECENTLY_VISITED_ROUTES_KEY = 'RECENTLY_VISITED_ROUTES'
 const MAX_RECENT_ROUTES = 8
 
@@ -192,4 +193,11 @@ async function setupApp() {
   finishLoading()
 }
 
-setupApp().catch(showLoadingError)
+if (window.location.pathname === '/service-access/netatmo-return') {
+  // Remove code/state before triggering any router or other application initialization.
+  // The dedicated entry immediately scrubs the URL and uses only the existing native token.
+  const callback = consumeReturnQuery(window.location.href, path => window.history.replaceState(null, '', path))
+  import('./components/netatmo/return-entry').then(({ mountNetatmoReturn }) => mountNetatmoReturn(import.meta.env.VITE_NETATMO_NATIVE_CONNECT === 'Y' ? callback : null)).catch(showLoadingError)
+} else {
+  setupApp().catch(showLoadingError)
+}
