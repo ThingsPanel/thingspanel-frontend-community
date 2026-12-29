@@ -53,3 +53,8 @@ test('authorized station discovery and native import use only exact opaque ident
   const f:typeof fetch=async(url,init)=>{assert.equal(url,'/api/v1/service/access/netatmo/import');assert.deepEqual(JSON.parse(String(init?.body)),{access_id:'access-a',device_number:external});return new Response(JSON.stringify({device_id:nativeID,created:true}),{status:200})}
   assert.deepEqual(parseImport(await postNetatmo('import',{access_id:'access-a',device_number:external},'native-token',f)),{device_id:nativeID,created:true})
 })
+
+test('disconnect only submits access and accepts local reauthorization status, not a token or hardware claim', async () => {
+  const f:typeof fetch = async (url,init) => {assert.equal(url,'/api/v1/service/access/netatmo/disconnect');assert.deepEqual(JSON.parse(String(init?.body)),{access_id:'access-a'});assert.equal(init?.credentials,'omit');return new Response(JSON.stringify({status:'reauthorization_required',action:'reconnect',telemetry_may_be_stale:true}),{status:200})}
+  assert.equal(parseStatus(await postNetatmo('disconnect',{access_id:'access-a'},'native-token',f)).action,'reconnect')
+})

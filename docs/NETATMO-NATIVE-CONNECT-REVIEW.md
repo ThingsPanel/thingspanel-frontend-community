@@ -5,3 +5,5 @@
 - Unit regression covers strict callback/query scrubbing, scope/open redirects/unknown parameters, return path, same-origin requests, exact token/no ambient cookies/no retries and status semantics. Real vendor account/physical station or full reviewed platform acceptance still required.
 
 - After explicit authorization the same service row shows **Add weather station**. The UI takes only the exact opaque number from owner-scoped discovery; import reuses the native device creation transaction and then re-reads discovery, never claims online. No user-supplied vendor device credentials. A failed import offers Refresh rather than automatic retry. The new routes are also unmounted candidate-only.
+
+- Disconnect authorization explicitly stops ThingsPanel collection and preserves the existing device/history even when the managed plugin is unhealthy. It clears local credential material and rejects late results; it is not a claim of remote vendor account revocation. Reconnect is explicit.

@@ -54,7 +54,7 @@ export function consumeReturnQuery(url: string, scrub: (path: string) => void) {
   if (!/^[0-9a-f]{64}$/.test(state) || !code || code.length > 2048 || /[\x00-\x20\x7f]/.test(code)) return null
   return { state, code }
 }
-export async function postNetatmo(path: 'status' | 'connect' | 'finish' | 'discover' | 'import', payload: unknown, token: string, requester = fetch): Promise<unknown> {
+export async function postNetatmo(path: 'status' | 'connect' | 'finish' | 'discover' | 'import' | 'disconnect', payload: unknown, token: string, requester = fetch): Promise<unknown> {
   if (!token) throw new Error('connection unavailable')
   const response = await requester(endpoint + path, {
     method: 'POST',

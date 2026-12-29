@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { NButton, NText, NSpace } from 'naive-ui'
+import { NButton, NText, NSpace, NPopconfirm } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { getToken } from '@/store/modules/auth/shared'
 import { parseStatus, parseDiscovery, parseImport, postNetatmo, rememberServiceReturn, validateAuthorizeURL, type ConnectionState, type NetatmoStation } from './connection'
@@ -22,7 +22,12 @@ const { t } = useI18n({
       refresh: '刷新状态',
       import: '添加气象站',
       imported: '设备已添加（等待实际遥测）',
-      importFailed: '添加失败，请刷新状态后再试'
+      importFailed: '添加失败，请刷新状态后再试',
+      disconnect: '断开授权',
+      disconnectConfirm: '停止从 Netatmo 采集，保留已有设备及历史数据？',
+      disconnectDone: '已停止本平台采集。可重新连接；厂商账号授权可在 Netatmo 设置中管理。',
+      disconnectFailed: '断开结果未确认，请刷新状态后检查',
+      confirm: '确认', cancel: '取消'
     },
     'en-US': {
       unavailable: 'Connection not configured or unavailable',
@@ -37,7 +42,12 @@ const { t } = useI18n({
       refresh: 'Refresh status',
       import: 'Add weather station',
       imported: 'Device added (awaiting telemetry)',
-      importFailed: 'Could not add device. Refresh status before trying again.'
+      importFailed: 'Could not add device. Refresh status before trying again.',
+      disconnect: 'Disconnect authorization',
+      disconnectConfirm: 'Stop collecting Netatmo data while retaining the existing device and history?',
+      disconnectDone: 'Platform collection stopped. Reconnect or manage vendor authorization in Netatmo settings.',
+      disconnectFailed: 'Disconnect outcome unconfirmed. Refresh status to check.',
+      confirm: 'Confirm', cancel: 'Cancel'
     }
   }
 })
@@ -46,12 +56,14 @@ const state = ref<ConnectionState>()
 const failed = ref(false)
 const station = ref<NetatmoStation>()
 const importFailed = ref(false)
+const disconnectMessage = ref("")
 async function refresh() {
   if (busy.value) return
   busy.value = true
   failed.value = false
   station.value = undefined
   importFailed.value = false
+  disconnectMessage.value = ""
   try {
     const token = getToken()
     state.value = parseStatus(await postNetatmo('status', { access_id: props.accessId }, token))
@@ -88,6 +100,22 @@ async function importStation() {
   } catch { station.value = undefined; importFailed.value = true }
   finally { busy.value = false }
 }
+async function disconnect() {
+  if (busy.value) return
+  busy.value = true
+  disconnectMessage.value = ""
+  try {
+    const result = parseStatus(await postNetatmo('disconnect', { access_id: props.accessId }, getToken()))
+    if (result.status !== 'reauthorization_required' || result.action !== 'reconnect') throw new Error('disconnect unavailable')
+    state.value = result
+    station.value = undefined
+    disconnectMessage.value = 'disconnectDone'
+  } catch {
+    state.value = undefined
+    station.value = undefined
+    disconnectMessage.value = 'disconnectFailed'
+  } finally { busy.value = false }
+}
 onMounted(refresh)
 </script>
 <template>
@@ -96,9 +124,14 @@ onMounted(refresh)
     <NText v-if="state?.telemetry_may_be_stale" type="warning">{{ t('stale') }}</NText>
     <NText v-if="station?.is_bind && state?.status === 'authorized'" depth="3">{{ t('imported') }}</NText>
     <NText v-if="importFailed" type="warning">{{ t('importFailed') }}</NText>
+    <NText v-if="disconnectMessage" depth="3">{{ t(disconnectMessage) }}</NText>
     <NSpace size="small">
       <NButton v-if="state?.status === 'authorized' && station && !station.is_bind" size="small" type="primary" :loading="busy" @click="importStation">{{ t('import') }}</NButton>
       <NButton v-if="state?.action" size="small" type="primary" :loading="busy" @click="connect">{{ t(state.action) }}</NButton>
+      <NPopconfirm :positive-text="t('confirm')" :negative-text="t('cancel')" @positive-click="disconnect">
+        <template #trigger><NButton size="small" :disabled="busy">{{ t('disconnect') }}</NButton></template>
+        {{ t('disconnectConfirm') }}
+      </NPopconfirm>
       <NButton size="small" :loading="busy" @click="refresh">{{ t('refresh') }}</NButton>
     </NSpace>
   </NSpace>
