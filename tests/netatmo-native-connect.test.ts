@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { consumeReturnQuery, consumeServiceReturn, parseStatus, postNetatmo, rememberServiceReturn, returnPath, safeServiceReturn, validateAuthorizeURL } from '../src/components/netatmo/connection'
+import { consumeReturnQuery, consumeServiceReturn, parseStatus, parseDiscovery, parseImport, postNetatmo, rememberServiceReturn, returnPath, safeServiceReturn, validateAuthorizeURL } from '../src/components/netatmo/connection'
 const origin = 'https://panel.example.test'
 const state = 'a'.repeat(64)
 function providerURL() {
@@ -41,4 +41,15 @@ test('credential status is not device online state and stale needs explicit acti
   assert.equal(parseStatus({status:'authorized',telemetry_may_be_stale:false}).action,undefined)
   assert.throws(()=>parseStatus({status:'online',telemetry_may_be_stale:false}))
   assert.throws(()=>parseStatus({status:'reauthorization_required',telemetry_may_be_stale:false}))
+})
+
+test('authorized station discovery and native import use only exact opaque identifier, no manual voucher', async () => {
+  const external='netatmo-'+'a'.repeat(32)
+  const station={device_name:'Netatmo Weather Station',device_number:external,is_bind:false,protocol_config:JSON.stringify({device_number:external})}
+  assert.deepEqual(parseDiscovery({total:1,list:[station]}),{device_name:station.device_name,device_number:external,is_bind:false})
+  for(const bad of [{total:0,list:[]},{total:2,list:[station,station]},{total:1,list:[{...station,device_number:'forged'}]},{total:1,list:[{...station,protocol_config:'{"token":"secret"}'}]}]) assert.throws(()=>parseDiscovery(bad))
+  assert.throws(()=>parseImport({device_id:'bad',created:true}))
+  const nativeID='cbaa8a85-3a45-4363-8a0c-8ad3202cf63e'
+  const f:typeof fetch=async(url,init)=>{assert.equal(url,'/api/v1/service/access/netatmo/import');assert.deepEqual(JSON.parse(String(init?.body)),{access_id:'access-a',device_number:external});return new Response(JSON.stringify({device_id:nativeID,created:true}),{status:200})}
+  assert.deepEqual(parseImport(await postNetatmo('import',{access_id:'access-a',device_number:external},'native-token',f)),{device_id:nativeID,created:true})
 })

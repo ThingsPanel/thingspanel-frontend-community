@@ -54,7 +54,7 @@ export function consumeReturnQuery(url: string, scrub: (path: string) => void) {
   if (!/^[0-9a-f]{64}$/.test(state) || !code || code.length > 2048 || /[\x00-\x20\x7f]/.test(code)) return null
   return { state, code }
 }
-export async function postNetatmo(path: 'status' | 'connect' | 'finish', payload: unknown, token: string, requester = fetch): Promise<unknown> {
+export async function postNetatmo(path: 'status' | 'connect' | 'finish' | 'discover' | 'import', payload: unknown, token: string, requester = fetch): Promise<unknown> {
   if (!token) throw new Error('connection unavailable')
   const response = await requester(endpoint + path, {
     method: 'POST',
@@ -75,4 +75,26 @@ export function parseStatus(value: unknown): ConnectionState {
   const action = v.status === 'not_connected' ? 'connect' : v.status === 'reauthorization_required' ? 'reconnect' : undefined
   if (v.action !== action || v.telemetry_may_be_stale !== (v.status !== 'authorized')) throw new Error('connection unavailable')
   return { status: v.status, action, telemetry_may_be_stale: v.telemetry_may_be_stale }
+}
+
+export interface NetatmoStation {
+  device_name: string
+  device_number: string
+  is_bind: boolean
+}
+export function parseDiscovery(value: unknown): NetatmoStation {
+  if (!value || typeof value !== 'object') throw new Error('connection unavailable')
+  const v = value as { total?: unknown; list?: unknown }
+  if (v.total !== 1 || !Array.isArray(v.list) || v.list.length !== 1) throw new Error('connection unavailable')
+  const row = v.list[0]
+  if (!row || typeof row !== 'object' || row.device_name !== 'Netatmo Weather Station' ||
+      typeof row.device_number !== 'string' || !/^netatmo-[0-9a-f]{32}$/.test(row.device_number) ||
+      typeof row.is_bind !== 'boolean' || row.protocol_config !== JSON.stringify({ device_number: row.device_number })) throw new Error('connection unavailable')
+  return { device_name: row.device_name, device_number: row.device_number, is_bind: row.is_bind }
+}
+export function parseImport(value: unknown) {
+  if (!value || typeof value !== 'object') throw new Error('device import unavailable')
+  const v = value as { device_id?: unknown; created?: unknown }
+  if (typeof v.device_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v.device_id) || typeof v.created !== 'boolean') throw new Error('device import unavailable')
+  return { device_id: v.device_id, created: v.created }
 }
