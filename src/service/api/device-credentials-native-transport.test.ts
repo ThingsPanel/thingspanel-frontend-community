@@ -77,9 +77,29 @@ test('credential list uses generated page schema, query, auth, and rejects redir
   assert.equal(String(seen[0].input), `${path}?page=2&pageSize=5`)
   assert.equal(seen[0].init?.method, 'GET')
   assert.equal(seen[0].init?.redirect, 'error')
+  assert.equal(seen[0].init?.cache, 'no-store')
   const headers = new Headers(seen[0].init?.headers)
   assert.equal(headers.get('Authorization'), 'Bearer credential-native-token')
   assert.equal(headers.get('Accept-Language'), 'zh-CN')
+})
+
+test('keeps revocation runtime evidence scoped to the requested device', async () => {
+  const item = summary({
+    status: 'revoked',
+    revokedAt: '2026-10-27T01:00:00Z',
+    runtimeConfirmation: 'pending',
+    runtimeFailureCode: 'RUNTIME_UNAVAILABLE',
+    secret: null
+  })
+  const page = { items: [item], page: 1, pageSize: 20, total: 1 }
+  const { client } = makeClient(async () =>
+    new Response(JSON.stringify({ data: page, meta: { requestId: 'list-revocation' } }))
+  )
+  const result = await client.list(deviceId)
+  assert.equal(result.items[0].runtimeConfirmation, 'pending')
+  assert.equal(result.items[0].runtimeFailureCode, 'RUNTIME_UNAVAILABLE')
+  item.deviceId = credentialId
+  await assert.rejects(client.list(deviceId), /another device/)
 })
 
 test('credential create uses one request, same key, no-store, and verifies owner and Location', async () => {

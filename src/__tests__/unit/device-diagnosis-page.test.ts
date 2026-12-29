@@ -92,7 +92,11 @@ describe('device diagnosis page (native diagnostics)', () => {
 
   it.each([
     ['NO_CREDENTIAL', '尚未创建接入凭据', 'No access credential created'],
-    ['CREDENTIAL_REVOKED', '接入凭据已全部撤销', 'All access credentials revoked'],
+    [
+      'CREDENTIAL_REVOKED',
+      '已登记全部凭据撤销，请在连接配置核实运行状态',
+      'Revocations recorded for all credentials. Check runtime confirmation in connection settings.'
+    ],
     ['CREDENTIAL_EXPIRED', '接入凭据已全部过期', 'All access credentials expired'],
     ['CREDENTIAL_UNAVAILABLE', '暂无可用接入凭据', 'No usable access credential']
   ])('localizes %s without confusing absent and unusable credentials', async (code, zh, en) => {

@@ -51,16 +51,64 @@ const importedSecret = ref('')
 const certificatePem = ref('')
 let listRequestGeneration = 0
 let credentialSessionGeneration = 0
+const changingCredentialId = ref('')
+let changeAttempt: { fingerprint: string; key: string } | null = null
+// A 202 can arrive before the next list read sees the recorded revocation.
+const submittedRevocations = ref(new Set<string>())
+
+function revoking(item: DeviceCredentialSummary) {
+  return item.status === 'revoked' || submittedRevocations.value.has(item.id)
+}
+
+function revocationLabel(item: DeviceCredentialSummary) {
+  if (item.status !== 'revoked') return '撤销中'
+  if (item.runtimeConfirmation === 'confirmed') return '已撤销'
+  if (item.runtimeConfirmation === 'failed') return '撤销失败，请联系管理员核查'
+  return item.runtimeConfirmation === 'pending' ? '撤销中' : '撤销中，运行状态待核实'
+}
+
+const runtimeFailures = new Set([
+  'RUNTIME_UNAVAILABLE',
+  'RUNTIME_REGISTRATION_UNCONFIRMED',
+  'RUNTIME_OWNERSHIP_UNAVAILABLE',
+  'RUNTIME_IDENTITY_UNKNOWN',
+  'RUNTIME_REJECTED',
+  'RUNTIME_NOT_OWNED',
+  'CREDENTIAL_PROTECTION_UNAVAILABLE',
+  'CREDENTIAL_UNSUPPORTED',
+  'CREDENTIAL_NOT_FOUND',
+  'DESIRED_INVALID',
+  'RUNTIME_FAILED'
+])
+
+function revocationDiagnostic(item: DeviceCredentialSummary) {
+  if (item.status !== 'revoked' || !item.runtimeFailureCode) return ''
+  const code = runtimeFailures.has(item.runtimeFailureCode) ? item.runtimeFailureCode : 'RUNTIME_FAILED'
+  if (item.runtimeConfirmation === 'pending') return `派发未确认，系统将自动重试（${code}）`
+  return item.runtimeConfirmation === 'failed' ? `派发错误（${code}）` : ''
+}
+
+const awaitingRevocation = computed(() =>
+  summaries.value.some(item =>
+    submittedRevocations.value.has(item.id) || (item.status === 'revoked' && item.runtimeConfirmation === 'pending')
+  )
+)
+
+function resetCredentialChanges() {
+  changingCredentialId.value = ''
+  changeAttempt = null
+  submittedRevocations.value.clear()
+}
 
 const hasPendingWrite = computed(() => Boolean(createAttempt.value))
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
-const currentLogin = computed(() => summaries.value.find(item => item.status === 'active'))
+const currentLogin = computed(() => summaries.value.find(item => item.status === 'active' && !revoking(item)))
 const hasCurrentLogin = computed(() => Boolean(currentLogin.value))
 const awaitingFirstActivation = computed(
   () =>
     page.value === 1 &&
     !hasCurrentLogin.value &&
-    summaries.value.some(item => item.status === 'pending' && item.kind !== 'x509') &&
+    summaries.value.some(item => item.status === 'pending' && item.kind !== 'x509' && !revoking(item)) &&
     connectionInfo.value?.protocol.toLowerCase() === 'mqtt' &&
     !importedAccess.value
 )
@@ -111,6 +159,9 @@ async function loadCredentialPage(deviceId: string, requestedPage = page.value, 
   try {
     const result = await deviceCredentialsNative.list(deviceId, { page: requestedPage, pageSize })
     if (requestGeneration !== listRequestGeneration || deviceId !== props.id) return
+    for (const item of result.items) {
+      if (item.status === 'revoked') submittedRevocations.value.delete(item.id)
+    }
     summaries.value = result.items
     total.value = result.total
     page.value = result.page
@@ -118,7 +169,7 @@ async function loadCredentialPage(deviceId: string, requestedPage = page.value, 
     if (
       requestedPage === 1 &&
       wasAwaitingActivation &&
-      result.items.some(item => item.status === 'active' && item.kind !== 'x509')
+      result.items.some(item => item.status === 'active' && item.kind !== 'x509' && !revoking(item))
     ) {
       void loadConnectionInfo(deviceId, true)
       emit('credentialActivated', deviceId)
@@ -138,6 +189,9 @@ watch(
   deviceId => {
     credentialSessionGeneration += 1
     listRequestGeneration += 1
+    resetCredentialChanges()
+    listLoading.value = false
+    summaries.value = []
     resetCreateForm()
     createdResult.value = null
     showCreatedResult.value = false
@@ -147,12 +201,11 @@ watch(
       listError.value = `设备切换前仍有未确认的凭据请求，所属设备 ID：${createAttempt.value.deviceId}。请先重试原请求。`
       return
     }
-    summaries.value = []
     total.value = 0
     page.value = 1
     importedAccess.value = false
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 watch(credentialKind, kind => {
@@ -172,6 +225,7 @@ watch(
   () => {
     credentialSessionGeneration += 1
     listRequestGeneration += 1
+    resetCredentialChanges()
     createdResult.value = null
     showCreatedResult.value = false
     createAttempt.value = null
@@ -303,21 +357,20 @@ async function changePage(nextPage: number) {
   await loadCredentialPage(props.id, nextPage).catch(() => undefined)
 }
 
-// 轮换/撤销：结果未知（无 HTTP 状态）后重试同一动作，沿用同一幂等键；有明确答复后换新键。
-const changingCredentialId = ref('')
-let changeAttempt: { fingerprint: string; key: string } | null = null
-
 async function changeCredential(
   credential: DeviceCredentialSummary,
   action: 'rotate' | 'revoke',
   replacement?: DeviceCredentialSummary
 ) {
-  if (changingCredentialId.value) return
+  if (changingCredentialId.value || !authStore.token || revoking(credential)) return
   changingCredentialId.value = credential.id
   const deviceId = props.id
+  const generation = credentialSessionGeneration
+  const current = () => generation === credentialSessionGeneration && deviceId === props.id
   try {
     // 版本取自操作发起前一刻的设备读取；设备已变化时服务端返回 412/409，不覆盖。
     const { device } = await deviceNative.get(deviceId)
+    if (!current()) return
     const version = Number(device.resourceVersion)
     const reason = '用户在设备详情页撤销'
     const fingerprint = JSON.stringify([deviceId, credential.id, action, replacement?.id ?? null, version])
@@ -325,6 +378,9 @@ async function changeCredential(
     changeAttempt = { fingerprint, key }
     if (action === 'revoke') {
       await deviceCredentialsNative.revoke(deviceId, credential.id, { expectedDeviceVersion: version, reason }, key)
+      if (!current()) return
+      submittedRevocations.value.add(credential.id)
+      message.info('撤销中，正在等待运行时确认。')
     } else {
       await deviceCredentialsNative.rotate(
         deviceId,
@@ -332,17 +388,19 @@ async function changeCredential(
         { replacementCredentialId: replacement!.id, overlapSeconds: 0, expectedDeviceVersion: version },
         key
       )
+      if (!current()) return
+      message.success('已提交更换，等待设备平台确认。')
     }
     changeAttempt = null
-    message.success(action === 'revoke' ? '已提交撤销，等待设备平台确认。' : '已提交更换，等待设备平台确认。')
   } catch (error) {
-    if (typeof (error as { status?: unknown }).status === 'number' && (error as { status: number }).status > 0)
-      changeAttempt = null
-    message.error(error instanceof Error ? error.message : '凭据变更失败')
+    if (!current()) return
+    const failure = error as { status?: number; outcomeUnknown?: boolean }
+    if (failure?.status && !failure.outcomeUnknown && failure.status < 500) changeAttempt = null
+    message.error(changeAttempt ? '结果未确认，请刷新状态后重试原请求。' : '凭据变更失败，请刷新状态。')
   } finally {
-    changingCredentialId.value = ''
+    if (current()) changingCredentialId.value = ''
   }
-  if (deviceId === props.id) await loadCredentialPage(deviceId, page.value).catch(() => undefined)
+  if (current()) await loadCredentialPage(deviceId, page.value).catch(() => undefined)
 }
 
 const connectionInfoError = ref('')
@@ -390,23 +448,25 @@ watch(
 )
 
 watch(
-  [() => props.id, awaitingFirstActivation, () => Boolean(authStore.token)],
-  ([deviceId, pending, authenticated], _, onCleanup) => {
-    if (!pending || !authenticated) return
+  [() => props.id, page, awaitingFirstActivation, awaitingRevocation, () => Boolean(authStore.token)],
+  ([deviceId, currentPage, activating, revocationPending, authenticated], _, onCleanup) => {
+    if ((!activating && !revocationPending) || !authenticated) return
     const deadline = Date.now() + 75_000
     const sessionGeneration = credentialSessionGeneration
     let timer: ReturnType<typeof setTimeout>
     let stopped = false
-    activationPolling.value = true
+    activationPolling.value = activating
     onCleanup(() => {
       stopped = true
       clearTimeout(timer)
       activationPolling.value = false
     })
     async function poll() {
-      if (stopped || sessionGeneration !== credentialSessionGeneration || !awaitingFirstActivation.value) return
-      if (!listLoading.value && !creating.value) await loadCredentialPage(deviceId, 1, true)
-      if (stopped || !awaitingFirstActivation.value) return
+      if (stopped || sessionGeneration !== credentialSessionGeneration) return
+      if (!listLoading.value && !creating.value && !changingCredentialId.value) {
+        await loadCredentialPage(deviceId, currentPage, true)
+      }
+      if (stopped || sessionGeneration !== credentialSessionGeneration) return
       if (Date.now() < deadline) timer = setTimeout(poll, 1500)
       else activationPolling.value = false
     }
@@ -513,20 +573,30 @@ onBeforeUnmount(() => {
               <div>
                 <strong>{{ loginMethodLabels[credential.kind] }}</strong>
                 <MqttLoginFields
-                  v-if="credential.status !== 'revoked'"
+                  v-if="!revoking(credential)"
                   :kind="credential.kind"
                   :public-identifier="credential.publicIdentifier"
                   :secret="credential.secret"
                 />
               </div>
-              <n-tag
-                :type="
-                  credential.status === 'active' ? 'success' : credential.status === 'revoked' ? 'default' : 'warning'
-                "
-              >
-                {{ credential.status === 'active' ? '已生效' : credential.status === 'revoked' ? '已撤销' : '待生效' }}
+              <div v-if="revoking(credential)" role="status">
+                <n-tag
+                  :type="
+                    credential.runtimeConfirmation === 'failed'
+                      ? 'error'
+                      : credential.runtimeConfirmation === 'confirmed'
+                        ? 'default'
+                        : 'warning'
+                  "
+                >
+                  {{ revocationLabel(credential) }}
+                </n-tag>
+                <div v-if="revocationDiagnostic(credential)">{{ revocationDiagnostic(credential) }}</div>
+              </div>
+              <n-tag v-else :type="credential.status === 'active' ? 'success' : 'warning'">
+                {{ credential.status === 'active' ? '已生效' : '待生效' }}
               </n-tag>
-              <n-space v-if="credential.status !== 'revoked'" :size="8">
+              <n-space v-if="!revoking(credential)" :size="8">
                 <n-popconfirm
                   v-if="credential.status === 'pending' && currentLogin && credential.kind !== 'x509'"
                   @positive-click="currentLogin && changeCredential(currentLogin, 'rotate', credential)"
@@ -544,7 +614,7 @@ onBeforeUnmount(() => {
                       撤销
                     </n-button>
                   </template>
-                  撤销后，设备将无法再用这组登录信息连接。确认撤销？
+                  运行时确认后，设备将无法再用这组登录信息连接。确认撤销？
                 </n-popconfirm>
               </n-space>
             </div>

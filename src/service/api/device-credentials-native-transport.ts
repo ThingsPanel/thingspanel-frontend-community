@@ -5,8 +5,13 @@ import {
   type MetadataNativeHttpOptions
 } from './metadata-native-http'
 
-export type DeviceCredentialSummary = components['schemas']['CredentialDetail']
-export type DeviceCredentialSummaryPage = components['schemas']['CredentialSummaryPage']
+export type DeviceCredentialSummary = components['schemas']['CredentialDetail'] & {
+  runtimeConfirmation?: 'pending' | 'confirmed' | 'failed' | 'unknown'
+  runtimeFailureCode?: string
+}
+export type DeviceCredentialSummaryPage = Omit<components['schemas']['CredentialSummaryPage'], 'items'> & {
+  items: DeviceCredentialSummary[]
+}
 export type CreateDeviceCredential = components['schemas']['CreateCredential']
 export type DeviceCredentialSecret = components['schemas']['CredentialSecret']
 export type DeviceCredentialListQuery = NonNullable<operations['listDeviceCredentials']['parameters']['query']>
@@ -258,7 +263,7 @@ export function createDeviceCredentialNativeClient(options: MetadataNativeHttpOp
         `/api/v2/devices/${encodeURIComponent(normalizedID)}/credentials${queryString(query)}`,
         200,
         (status, body) => new DeviceCredentialNativeError(status, body),
-        { method: 'GET', redirect: 'error' }
+        { method: 'GET', redirect: 'error', cache: 'no-store' }
       )
       if (!isCredentialSummaryPage(data)) throw new Error('Device credential service returned an invalid summary page')
       if (data.items.some(item => item.deviceId.toLowerCase() !== normalizedID)) {

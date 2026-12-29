@@ -12,7 +12,7 @@ const { credentials, devices, runtime, toast } = vi.hoisted(() => ({
   credentials: { list: vi.fn(), create: vi.fn(), revoke: vi.fn(), rotate: vi.fn() },
   devices: { get: vi.fn() },
   runtime: { readConnectionInfo: vi.fn() },
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() }
+  toast: { info: vi.fn(), success: vi.fn(), error: vi.fn(), warning: vi.fn() }
 }))
 
 vi.mock('@/service/api/device-credentials-native', () => ({
@@ -97,7 +97,7 @@ describe('device credentials page: rotation, revocation and connection info', ()
       items: [
         summary(activeId, 'active'),
         summary(pendingId, 'pending'),
-        summary('33333333-3333-3333-3333-333333333333', 'revoked')
+        summary('33333333-3333-3333-3333-333333333333', 'revoked', { runtimeConfirmation: 'confirmed' })
       ],
       page: 1,
       pageSize: 20,
@@ -156,8 +156,87 @@ describe('device credentials page: rotation, revocation and connection info', ()
     expect(body.expectedDeviceVersion).toBe(5)
     expect(body.reason).toBeTruthy()
     expect(key).toMatch(/^[A-Za-z0-9._:-]{8,128}$/)
-    expect(toast.success).toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(toast.info).toHaveBeenCalled()
+    expect(wrapper.text()).toContain('撤销中')
     expect(credentials.list.mock.calls.length).toBeGreaterThanOrEqual(2)
+    wrapper.unmount()
+  })
+
+  it('waits for runtime confirmation on reload, polls the same page and stops at confirmation', async () => {
+    vi.useFakeTimers()
+    const row = (runtimeConfirmation: string, runtimeFailureCode?: string) => ({
+      items: [summary(activeId, 'revoked', { runtimeConfirmation, runtimeFailureCode })],
+      page: 1,
+      total: 1
+    })
+    credentials.list.mockResolvedValueOnce(row('pending', 'RUNTIME_UNAVAILABLE')).mockResolvedValueOnce(row('confirmed'))
+    const wrapper = await mountPage()
+    try {
+      expect(wrapper.text()).toContain('撤销中')
+      expect(wrapper.text()).toContain('自动重试')
+      expect(wrapper.text()).not.toContain('已撤销')
+      expect(buttons(wrapper, '撤销')).toHaveLength(0)
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(wrapper.text()).toContain('已撤销')
+      expect(wrapper.text()).not.toContain('撤销中')
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(credentials.list).toHaveBeenCalledTimes(2)
+      expect(credentials.revoke).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('never infers completion or renders arbitrary runtime error messages', async () => {
+    credentials.list.mockResolvedValue({
+      items: [
+        summary(activeId, 'revoked'),
+        summary(pendingId, 'revoked', { runtimeConfirmation: 'failed', runtimeFailureCode: 'private detail' })
+      ],
+      page: 1,
+      total: 2
+    })
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain('撤销中')
+    expect(wrapper.text()).toContain('撤销失败')
+    expect(wrapper.text()).not.toContain('已撤销')
+    expect(wrapper.text()).not.toContain('private detail')
+    wrapper.unmount()
+  })
+
+  it('keeps a pending first credential in revocation when the list is stale after acceptance', async () => {
+    credentials.list.mockResolvedValue({ items: [summary(pendingId, 'pending')], page: 1, total: 1 })
+    credentials.revoke.mockResolvedValue(accepted)
+    const wrapper = await mountPage()
+    try {
+      await buttons(wrapper, '撤销')[0].element.parentElement!.click()
+      await flushPromises()
+      expect(wrapper.text()).toContain('撤销中')
+      expect(wrapper.text()).not.toContain('正在激活设备凭据')
+      expect(buttons(wrapper, '撤销')).toHaveLength(0)
+      expect(wrapper.emitted('credentialActivated')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('drops a credential action if the selected device changed while reading its version', async () => {
+    let resolve!: (response: unknown) => void
+    devices.get.mockReturnValueOnce(
+      new Promise(done => {
+        resolve = done
+      })
+    )
+    const wrapper = await mountPage()
+    await buttons(wrapper, '撤销')[0].element.parentElement!.click()
+    await wrapper.setProps({ id: '22222222-2222-4222-b222-222222222222' })
+    resolve({ device: { resourceVersion: 5 } })
+    await flushPromises()
+    expect(credentials.revoke).not.toHaveBeenCalled()
+    expect(toast.info).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('rotates the active credential onto the pending one', async () => {
