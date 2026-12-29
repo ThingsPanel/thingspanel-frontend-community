@@ -1,0 +1,53 @@
+name: Netatmo native Connect frontend review (no deployment)
+on:
+  push:
+    branches: [review/netatmo-native-connect-20261229]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.19.0'
+      - name: Pinned workspace dependencies
+        run: |
+          corepack enable
+          corepack prepare pnpm@10.8.0 --activate
+          pnpm install --frozen-lockfile
+      - name: Native connection and callback regression
+        run: pnpm exec tsx --test tests/netatmo-native-connect.test.ts
+      - name: Typecheck and compare exact current baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/netatmo-review"
+          git worktree add --detach "$RUNNER_TEMP/netatmo-baseline" b1bcfc10de00d9c92b68a83880818394afbd7fd8
+          ln -s "$GITHUB_WORKSPACE/node_modules" "$RUNNER_TEMP/netatmo-baseline/node_modules"
+          rc1=0; rc2=0
+          (cd "$RUNNER_TEMP/netatmo-baseline" && ./node_modules/.bin/vue-tsc --noEmit --skipLibCheck) > "$RUNNER_TEMP/netatmo-review/baseline.log" 2>&1 || rc1=$?
+          ./node_modules/.bin/vue-tsc --noEmit --skipLibCheck > "$RUNNER_TEMP/netatmo-review/candidate.log" 2>&1 || rc2=$?
+          python3 - "$RUNNER_TEMP/netatmo-review" "$rc1" "$rc2" <<'PY'
+          import pathlib,re,sys,json
+          p=pathlib.Path(sys.argv[1]); pattern=re.compile(r'\berror TS\d+\b'); a=[s for s in (p/'baseline.log').read_text(errors='replace').splitlines() if pattern.search(s)]; b=[s for s in (p/'candidate.log').read_text(errors='replace').splitlines() if pattern.search(s)]
+          added=[s for s in b if s not in a];print('baseline diagnostics',len(a),'candidate',len(b),'new',len(added));(p/'summary.json').write_text(json.dumps({'baseline_exit':sys.argv[2],'candidate_exit':sys.argv[3],'baseline_errors':len(a),'candidate_errors':len(b),'new_diagnostics':added},indent=2))
+          assert not added, 'new TypeScript diagnostics'
+          assert sys.argv[3]=='0' or (sys.argv[2]!='0' and a and b), 'unexplained candidate failure'
+          PY
+      - name: Production-shape review build (no release)
+        env:
+          VITE_NETATMO_NATIVE_CONNECT: 'Y'
+        run: pnpm exec vite build
+      - name: Typecheck evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: netatmo-frontend-review
+          path: ${{ runner.temp }}/netatmo-review/summary.json
+          if-no-files-found: warn

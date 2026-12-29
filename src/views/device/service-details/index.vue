@@ -8,6 +8,8 @@ import dayjs from 'dayjs'
 import { delServiceAccess, getServiceAccess } from '@/service/api/plugin'
 import { $t } from '@/locales'
 import serviceModal from './components/serviceModal.vue'
+import NetatmoConnection from '@/components/netatmo/NetatmoConnection.vue'
+import { getUserInfo } from '@/store/modules/auth/shared'
 import serviceConfigModal from './components/serviceConfigModal.vue'
 
 const route: any = useRoute()
@@ -21,6 +23,7 @@ const pageData = ref<any>({
 })
 
 const serviceAccessRowKey = (row: any) => row.id
+const netatmoPilot = import.meta.env.VITE_NETATMO_NATIVE_CONNECT === 'Y' && route.query.service_identifier === 'netatmo-weather' && getUserInfo().authority === 'TENANT_ADMIN'
 
 const queryInfo = ref<any>({
   service_plugin_id: service_plugin_id.value,
@@ -87,6 +90,7 @@ const columns: any = ref([
     render: row => {
       return (
         <NSpace justify={'start'}>
+          {netatmoPilot && typeof row.id === 'string' ? <NetatmoConnection key={row.id} accessId={row.id} /> : null}
           {
             <NButton size={'small'} type="primary" onClick={() => see(row)}>
               {$t('card.viewDevice')}

@@ -18,6 +18,8 @@ declare namespace Env {
     readonly VITE_MARKET_URL?: string
     /** Development-only smart gateway UI. Requires the same-origin edge API. */
     readonly VITE_EDGE_ENABLED?: string
+    /** Review-only Netatmo native Connect; requires separately reviewed same-origin API. */
+    readonly VITE_NETATMO_NATIVE_CONNECT?: 'Y' | 'N'
     /** The title of the application */
     readonly VITE_APP_TITLE: string
     /** The description of the application */
