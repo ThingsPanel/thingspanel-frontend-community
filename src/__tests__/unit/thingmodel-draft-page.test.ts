@@ -101,6 +101,7 @@ vi.mock('naive-ui', async () => {
     NAlert: Slot,
     NForm: Slot,
     NFormItem: Slot,
+    NUpload: Slot,
     NSpace: Slot,
     NSpin: Slot,
     NTabPane: Slot,

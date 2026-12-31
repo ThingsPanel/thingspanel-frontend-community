@@ -19,18 +19,21 @@ const input = {
 
 function renderEditor(parent = '', edit = false) {
   let finishTree!: () => void
-  const tree = vi.fn(
-    () =>
-      new Promise(resolve => {
-        finishTree = () => resolve({ nodes: [] })
-      })
-  )
-  const create = vi.fn().mockResolvedValue({})
-  const get = vi.fn().mockResolvedValue({ group: { id: 'g', name: '已有分组', parentId: null }, etag: '1' })
+  const tree = vi.fn(() => new Promise(resolve => {
+    finishTree = () => resolve({ nodes: parent ? [{ group: { id: parent, name: 'parent' }, children: [] }] : [], truncated: false })
+  }))
+  const create = vi.fn().mockResolvedValue({ id: 'new', resourceVersion: 1 })
   const host = {
-    useAuthStore: () => ({ userInfo: { roles: ['TENANT_ADMIN'] } }),
-    deviceGroupNative: { tree, get, create },
-    createDeviceGroupOperationKey: () => 'key',
+    access: { sessionKey: () => 'session', permissionsFor: () => ({
+      canRead: true, canEdit: true, canCreate: true, canMove: true, canMoveHere: true
+    }) },
+    request: async (path: string, init: RequestInit) => {
+      const data = path.includes('device-group-tree') ? await tree()
+        : init.method === 'POST' ? await create(JSON.parse(String(init.body)), new Headers(init.headers).get('Idempotency-Key'))
+        : { id: 'g', name: '已有分组', resourceVersion: 1, parentId: null, path: [], pathComplete: true }
+      return Response.json({ data, meta: { requestId: 'r1' } }, { headers: { ETag: '"sha256-' + 'a'.repeat(64) + '"' } })
+    },
+    createDeviceGroupOperationKey: () => 'editor-key',
     $t: (key: string) => key
   } as unknown as GroupManagementHost
   const editor = ref<{ showModal: boolean }>()
@@ -42,7 +45,7 @@ function renderEditor(parent = '', edit = false) {
           ref: editor,
           isEdit: edit,
           refreshData: vi.fn(),
-          editData: { id: 'g', parent_id: parent, name: '', description: '' }
+          groupId: edit ? 'g' : undefined, parentId: parent || undefined
         })
     }
   })
@@ -96,7 +99,7 @@ describe('opening the group editor', () => {
       await flushPromises()
       expect(create).toHaveBeenCalledWith(
         { name: '一车间', description: '北侧', parentId: parent || null, sortOrder: 0 },
-        'key'
+        'editor-key'
       )
     } finally {
       wrapper.unmount()

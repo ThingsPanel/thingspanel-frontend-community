@@ -1,32 +1,42 @@
+import { createGroupClient } from '@tp/device-foundation/group-management/client'
+import type { GroupAccess } from '@tp/device-foundation/group-management/access'
+import { useAuthStore } from '@/store/modules/auth'
 import { localStg } from '@/utils/storage'
-import { createDeviceGroupNativeClient } from './device-group-native-transport'
+import { groupRequest } from './device-group-native-transport'
 
-/** Encore v2 device groups; credentials continue to come from the existing Community auth store. */
-export const deviceGroupNative = createDeviceGroupNativeClient({
-  fetch: (input, init) => globalThis.fetch(input, init),
-  getToken: () => localStg.get('token') as string | undefined,
-  getLanguage: () => localStg.get('lang') as string | undefined
-})
+export { createDeviceGroupOperationKey } from '@tp/device-foundation/group-management/contracts'
+export type { DeviceGroup, GroupTree, GroupTreeNode, GroupMember } from '@tp/device-foundation/group-management/contracts'
+export { DeviceGroupNativeError } from '@tp/device-foundation/group-management/client'
 
-export {
-  createDeviceGroupNativeClient,
-  createDeviceGroupOperationKey,
-  DeviceGroupNativeError
-} from './device-group-native-transport'
-export type {
-  CreateDeviceGroup,
-  DeviceGroup,
-  GroupMember,
-  GroupMemberListQuery,
-  GroupMemberPage,
-  DeviceGroupListQuery,
-  DeviceGroupNativeClient,
-  DeviceGroupNativeOptions,
-  EncoreAuthError,
-  GroupTree,
-  GroupTreeNode,
-  MoveDeviceGroup,
-  SetGroupMembers,
-  Problem,
-  UpdateDeviceGroup
-} from './device-group-native-transport'
+let generation = 0
+let lastIdentity = ''
+
+// Never pass a credential to the shared component as its session key.
+function sessionKey() {
+  const { token, userInfo } = useAuthStore()
+  const subject = userInfo.id || userInfo.userId
+  const tenant = userInfo.tenantId || userInfo.tenant_id
+  const identity = token && subject && tenant ? JSON.stringify([subject, tenant, userInfo.roles, userInfo.authority]) : ''
+  if (identity !== lastIdentity) {
+    lastIdentity = identity
+    generation++
+  }
+  return identity ? `device-groups-${generation}` : null
+}
+
+export const groupAccess: GroupAccess = {
+  sessionKey,
+  permissionsFor() {
+    const { userInfo } = useAuthStore()
+    const admin = userInfo.roles?.includes('TENANT_ADMIN') === true
+    return {
+      canRead: admin, canReadMembers: admin, canCreate: admin, canEdit: admin,
+      canMove: admin, canMoveHere: admin, canDelete: admin, canAssignOnCreate: admin,
+      canAddMembers: admin, canRemoveMembers: admin,
+      canReadCalculations: admin, canSaveCalculations: admin
+    }
+  }
+}
+
+export const requestGroup = groupRequest('/api/v2', () => useAuthStore().token, () => localStg.get('lang') || undefined)
+export const deviceGroupNative = createGroupClient({ request: requestGroup, sessionKey })

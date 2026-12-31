@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { modelBindingChanged, readModelImpact } from '../../../../packages/device-foundation/src/model-impact'
+import { modelBindingChanged, readModelImpact } from '@tp/device-foundation/model-impact'
 const v1 = { modelId: 'model-a', publishedRevision: 1 }
 const v2 = { modelId: 'model-a', publishedRevision: 2 }
 test('published versions stay pinned until an explicit model binding change', () => {
