@@ -11,14 +11,14 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/service/request', () => ({ request: {} }))
-vi.mock('@/service/api/plugin-install', async importOriginal => ({
-  ...(await importOriginal<typeof import('@/service/api/plugin-install')>()),
+vi.mock('@tp/resource-integration/api', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tp/resource-integration/api')>()),
   ...api
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ hasRoute: () => true, push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ locale: { value: 'en-us' } }) }))
 
-import InstallPlugins from '@/views/apply/plugin/InstallPlugins.vue'
+import InstallPlugins from '@tp/resource-integration/install'
 import { NDropdown } from 'naive-ui'
 
 const field = { required: true, secret: false, description: 'Home Assistant URL', validate: 'url' }
