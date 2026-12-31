@@ -54,29 +54,29 @@ importers:
         specifier: 0.2.0
         version: 0.2.0(vue@3.5.17(typescript@5.8.3))
       '@tp/alarm-notification':
-        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/alarm-notification
-        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/alarm-notification(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))
+        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/alarm-notification
+        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/alarm-notification(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))
       '@tp/device-foundation':
         specifier: workspace:0.4.0
         version: link:packages/device-foundation
       '@tp/device-management':
-        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/device-management
-        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/device-management(@vicons/carbon@0.12.0)(@vicons/ionicons5@0.12.0)(@vueuse/core@10.9.0(vue@3.5.17(typescript@5.8.3)))(dayjs@1.11.10)(moment@2.30.1)(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue-router@4.5.1(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))
+        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/device-management
+        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/device-management(@vicons/carbon@0.12.0)(@vicons/ionicons5@0.12.0)(@vueuse/core@10.9.0(vue@3.5.17(typescript@5.8.3)))(dayjs@1.11.10)(moment@2.30.1)(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue-router@4.5.1(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))
       '@tp/platform-access-ui':
-        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-access-ui
-        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-access-ui
+        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-access-ui
+        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-access-ui
       '@tp/platform-management-ui':
-        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-management-ui
-        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-management-ui
+        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-management-ui
+        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-management-ui
       '@tp/resource-integration':
-        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/resource-integration
-        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/resource-integration
+        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/resource-integration
+        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/resource-integration
       '@tp/scene-automation':
-        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/scene-automation
-        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/scene-automation(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))
+        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/scene-automation
+        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/scene-automation(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))
       '@tp/thingsvis-ui':
-        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/thingsvis-ui
-        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/thingsvis-ui
+        specifier: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/thingsvis-ui
+        version: git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/thingsvis-ui
       '@vexip-ui/hooks':
         specifier: ^2.4.0
         version: 2.8.0(vue@3.5.17(typescript@5.8.3))
@@ -2288,15 +2288,15 @@ packages:
     resolution: {integrity: sha512-XCuKFP5PS55gnMVu3dty8KPatLqUoy/ZYzDzAGCQ8JNFCkLXzmI7vNHCR+XpbZaMWQK/vQubr7PkYq8g470J/A==}
     engines: {node: '>= 10'}
 
-  '@tp/alarm-notification@git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/alarm-notification':
-    resolution: {commit: 75a2609792c5c882b20b080b40e10018b31471a0, path: /packages/alarm-notification, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
+  '@tp/alarm-notification@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/alarm-notification':
+    resolution: {commit: 121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8, path: /packages/alarm-notification, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
     version: 0.5.0
     peerDependencies:
       naive-ui: ^2.42.0
       vue: ^3.4.27
 
-  '@tp/device-management@git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/device-management':
-    resolution: {commit: 75a2609792c5c882b20b080b40e10018b31471a0, path: /packages/device-management, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
+  '@tp/device-management@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/device-management':
+    resolution: {commit: 121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8, path: /packages/device-management, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
     version: 0.16.2
     peerDependencies:
       '@vicons/carbon': '>=0.12.0 <1'
@@ -2308,27 +2308,27 @@ packages:
       vue: ^3.4.27
       vue-router: ^4.3.2
 
-  '@tp/platform-access-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-access-ui':
-    resolution: {commit: edde41dfe498c975a1e028d9e3d46a0611d9f632, path: /packages/platform-access-ui, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
+  '@tp/platform-access-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-access-ui':
+    resolution: {commit: 121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8, path: /packages/platform-access-ui, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
     version: 0.1.0
 
-  '@tp/platform-management-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-management-ui':
-    resolution: {commit: edde41dfe498c975a1e028d9e3d46a0611d9f632, path: /packages/platform-management-ui, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
+  '@tp/platform-management-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-management-ui':
+    resolution: {commit: 121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8, path: /packages/platform-management-ui, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
     version: 0.1.0
 
-  '@tp/resource-integration@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/resource-integration':
-    resolution: {commit: edde41dfe498c975a1e028d9e3d46a0611d9f632, path: /packages/resource-integration, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
+  '@tp/resource-integration@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/resource-integration':
+    resolution: {commit: 121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8, path: /packages/resource-integration, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
     version: 0.2.0
 
-  '@tp/scene-automation@git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/scene-automation':
-    resolution: {commit: 75a2609792c5c882b20b080b40e10018b31471a0, path: /packages/scene-automation, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
+  '@tp/scene-automation@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/scene-automation':
+    resolution: {commit: 121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8, path: /packages/scene-automation, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
     version: 0.7.0
     peerDependencies:
       naive-ui: ^2.42.0
       vue: ^3.4.27
 
-  '@tp/thingsvis-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/thingsvis-ui':
-    resolution: {commit: edde41dfe498c975a1e028d9e3d46a0611d9f632, path: /packages/thingsvis-ui, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
+  '@tp/thingsvis-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/thingsvis-ui':
+    resolution: {commit: 121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8, path: /packages/thingsvis-ui, repo: https://github.com/ThingsPanel/thingspanel-common-components.git, type: git}
     version: 0.1.0
 
   '@trysound/sax@0.2.0':
@@ -10165,12 +10165,12 @@ snapshots:
 
   '@tootallnate/once@2.0.0': {}
 
-  '@tp/alarm-notification@git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/alarm-notification(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))':
+  '@tp/alarm-notification@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/alarm-notification(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))':
     dependencies:
       naive-ui: 2.42.0(vue@3.5.17(typescript@5.8.3))
       vue: 3.5.17(typescript@5.8.3)
 
-  '@tp/device-management@git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/device-management(@vicons/carbon@0.12.0)(@vicons/ionicons5@0.12.0)(@vueuse/core@10.9.0(vue@3.5.17(typescript@5.8.3)))(dayjs@1.11.10)(moment@2.30.1)(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue-router@4.5.1(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))':
+  '@tp/device-management@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/device-management(@vicons/carbon@0.12.0)(@vicons/ionicons5@0.12.0)(@vueuse/core@10.9.0(vue@3.5.17(typescript@5.8.3)))(dayjs@1.11.10)(moment@2.30.1)(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue-router@4.5.1(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))':
     dependencies:
       '@vicons/carbon': 0.12.0
       '@vicons/ionicons5': 0.12.0
@@ -10181,18 +10181,18 @@ snapshots:
       vue: 3.5.17(typescript@5.8.3)
       vue-router: 4.5.1(vue@3.5.17(typescript@5.8.3))
 
-  '@tp/platform-access-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-access-ui': {}
+  '@tp/platform-access-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-access-ui': {}
 
-  '@tp/platform-management-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-management-ui': {}
+  '@tp/platform-management-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-management-ui': {}
 
-  '@tp/resource-integration@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/resource-integration': {}
+  '@tp/resource-integration@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/resource-integration': {}
 
-  '@tp/scene-automation@git+https://github.com/ThingsPanel/thingspanel-common-components.git#75a2609792c5c882b20b080b40e10018b31471a0&path:/packages/scene-automation(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))':
+  '@tp/scene-automation@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/scene-automation(naive-ui@2.42.0(vue@3.5.17(typescript@5.8.3)))(vue@3.5.17(typescript@5.8.3))':
     dependencies:
       naive-ui: 2.42.0(vue@3.5.17(typescript@5.8.3))
       vue: 3.5.17(typescript@5.8.3)
 
-  '@tp/thingsvis-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/thingsvis-ui': {}
+  '@tp/thingsvis-ui@git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/thingsvis-ui': {}
 
   '@trysound/sax@0.2.0': {}
 
