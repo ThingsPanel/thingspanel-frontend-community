@@ -6,7 +6,7 @@ import {
   missingFields,
   stateView,
   stepProgress
-} from '@/views/apply/plugin/install-state'
+} from '@tp/resource-integration'
 import type { Installation } from '@/service/api/plugin-install'
 
 const tx = (zh: string) => zh

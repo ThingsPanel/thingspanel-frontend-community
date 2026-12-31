@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { rememberSystemFunctions } from '~/packages/platform-management-ui/src/management'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { editFunction, getFunction } from '@/service/api/setting'
@@ -123,7 +124,7 @@ async function refresh(change?: Flag) {
     const { data, error: failure } = await getFunction('authentication')
     if (failure || !Array.isArray(data)) throw new Error()
     flags.value = data
-    localStorage.setItem('enableZcAndYzm', JSON.stringify(data))
+    rememberSystemFunctions(localStorage, data)
     if (
       change &&
       !error.value &&

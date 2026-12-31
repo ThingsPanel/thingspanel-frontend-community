@@ -3,6 +3,7 @@
 </template>
 
 <script setup lang="ts">
+import { fitViewerCanvas } from '~/packages/thingsvis-ui/src/viewer'
 import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ThingsVisClient } from '@/utils/thingsvis/sdk/client'
@@ -513,52 +514,7 @@ function normalizeViewerConfig(config: any) {
     ensureEzuikitPlaybackEvents(ensureInteractiveWriteEvents(config))
   )
 
-  const canvas = platformNormalizedConfig.canvas || platformNormalizedConfig.canvasConfig
-  if (!canvas || canvas.mode !== 'infinite') return platformNormalizedConfig
-
-  const nodes = Array.isArray(platformNormalizedConfig.nodes) ? platformNormalizedConfig.nodes : []
-  const positionedNodes = nodes.filter((node: any) => {
-    return [node?.x, node?.y, node?.width, node?.height].every(value => typeof value === 'number')
-  })
-
-  if (positionedNodes.length === 0) {
-    return {
-      ...platformNormalizedConfig,
-      canvas: {
-        ...canvas,
-        scaleMode: canvas.scaleMode || 'fit-min'
-      }
-    }
-  }
-
-  const padding = 48
-  const minX = Math.min(...positionedNodes.map((node: any) => node.x))
-  const minY = Math.min(...positionedNodes.map((node: any) => node.y))
-  const maxX = Math.max(...positionedNodes.map((node: any) => node.x + node.width))
-  const maxY = Math.max(...positionedNodes.map((node: any) => node.y + node.height))
-
-  const offsetX = padding - minX
-  const offsetY = padding - minY
-
-  return {
-    ...platformNormalizedConfig,
-    canvas: {
-      ...canvas,
-      width: Math.max(canvas.width || 0, Math.ceil(maxX - minX + padding * 2)),
-      height: Math.max(canvas.height || 0, Math.ceil(maxY - minY + padding * 2)),
-      scaleMode: canvas.scaleMode || 'fit-min'
-    },
-    nodes: nodes.map((node: any) => {
-      if ([node?.x, node?.y].every(value => typeof value === 'number')) {
-        return {
-          ...node,
-          x: node.x + offsetX,
-          y: node.y + offsetY
-        }
-      }
-      return node
-    })
-  }
+  return fitViewerCanvas(platformNormalizedConfig)
 }
 
 const getLoadOptions = () => ({

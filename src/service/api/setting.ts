@@ -6,12 +6,6 @@ export const fetchThemeSetting = async () => {
   return data
 }
 
-/** 获取常规设置 - 主题编辑 */
-export const editThemeSetting = async (params: any) => {
-  const data = await request.put<Api.BaseApi.Data>('/logo', params)
-  return data
-}
-
 /** 获取常规设置 - 数据清理设置列表 */
 export const fetchDataClearList = async (params: any) => {
   const data = await request.get<Api.GeneralSetting.DataClear | null>('/datapolicy', {

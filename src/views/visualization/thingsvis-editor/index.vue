@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { fetchDashboardWithRetry } from '~/packages/thingsvis-ui/src/dashboards'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'
@@ -23,11 +24,7 @@ const loadDashboardInfo = async () => {
   }
 
   try {
-    let result = await getThingsVisDashboard(dashboardId.value)
-
-    if (result.error?.status === 401) {
-      result = await getThingsVisDashboard(dashboardId.value)
-    }
+    const result = await fetchDashboardWithRetry(dashboardId.value, getThingsVisDashboard)
 
     const { data } = result
     if (data) {

@@ -13,6 +13,8 @@ import SvgIcon from '@/components/custom/svg-icon.vue'
 import { resolveRouteLabel } from '@/utils/router/resolve-route-label'
 import MenuOperateDrawer, { type OperateType } from './modules/menu-operate-drawer.vue'
 
+import { menuPage } from '~/packages/platform-management-ui/src/management'
+
 const appStore = useAppStore()
 const { bool: drawerVisible, setTrue: openDrawer } = useBoolean()
 
@@ -24,16 +26,7 @@ const { columns, filteredColumns, data, loading, pagination, getData } = useTabl
   'index' | 'operate'
 >({
   apiFn: fetchGetMenuList,
-  transformer: res => {
-    const menus = res.data || []
-
-    return {
-      data: menus,
-      pageNum: 1,
-      pageSize: 10,
-      total: menus.length
-    }
-  },
+  transformer: res => menuPage(res.data),
   columns: () => [
     {
       type: 'selection',

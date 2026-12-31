@@ -50,7 +50,7 @@ import {
   stateView,
   stepLabel,
   stepProgress
-} from './install-state'
+} from '@tp/resource-integration'
 
 const { locale } = useI18n()
 const deviceMarketUrl = (pluginId: string) =>

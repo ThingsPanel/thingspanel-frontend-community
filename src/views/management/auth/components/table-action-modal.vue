@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import type { FormInst } from 'naive-ui'
 import { routeSysFlagOptions, routeTypeOptions } from '@/constants/business'
 import { addElement, editElement, fetchElementList } from '@/service/api/route'
+import { menuPayload } from '~/packages/platform-management-ui/src/management'
 import { deepClone } from '@/utils/common/tool'
 import { createRequiredFormRule } from '@/utils/form/rule'
 import { icons } from '@/plugins/icon/icons'
@@ -146,9 +147,7 @@ function handleUpdateFormModelByModalType() {
 
 async function handleSubmit() {
   await formRef.value?.validate()
-  const formData = deepClone(formModel)
-  formData.parent_id = formData.parent_id || '0'
-  formData.authority = JSON.stringify(formData.authority)
+  const formData = menuPayload(deepClone(formModel))
   let data: any
   if (props.type === 'add') {
     data = await addElement(formData)

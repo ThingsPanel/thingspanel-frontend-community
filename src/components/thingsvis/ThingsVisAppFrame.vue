@@ -35,6 +35,8 @@
 </template>
 
 <script setup lang="ts">
+import { fetchDashboardWithRetry } from '~/packages/thingsvis-ui/src/dashboards'
+import { extractWsFields, mapFieldIds, sanitizeDataSourcesForHostSave } from '~/packages/thingsvis-ui/src/frame'
 import { loadPickerGroups } from '@/service/api/device-picker'
 import { telemetryDataCurrent } from '@/service/api/device'
 import { fetchLatestReadings } from '@/service/api/latest-readings'
@@ -78,8 +80,6 @@ import { getWebsocketServerUrl } from '@/utils/common/tool'
 import { resolveHostPreviewUrl } from '@/utils/thingsvis/share-url'
 
 const DEFAULT_PLATFORM_BUFFER_SIZE = 100
-const GENERATED_HOST_DATA_SOURCE_ID_RE = /^(?:__platform_.+__|thingspanel_.+)$/
-const DATA_SOURCE_EXPRESSION_RE = /ds\.([^\s.}]+)\./g
 const PLATFORM_DEVICE_DATA_SOURCE_ID_RE = /^__platform_(.+)__$/
 
 const props = defineProps<{
@@ -236,54 +236,12 @@ function resolvePlatformBufferSize(dataSources: unknown): number {
 }
 
 /** Extract flat key-value map from various WS response shapes. */
-function extractWsFields(payload: unknown): Record<string, unknown> {
-  if (!payload || typeof payload !== 'object') return {}
-  const obj = payload as Record<string, unknown>
-
-  // Unwrap envelope formats
-  if (obj.fields && typeof obj.fields === 'object' && !Array.isArray(obj.fields)) {
-    return extractWsFields(obj.fields)
-  }
-  if (obj.data !== undefined) return extractWsFields(obj.data)
-  if (obj.payload !== undefined) return extractWsFields(obj.payload)
-
-  // Array of { key, value } items
-  if (Array.isArray(payload)) {
-    const fields: Record<string, unknown> = {}
-    ;(payload as Array<{ key?: string; label?: string; value?: unknown }>).forEach(item => {
-      if (!item) return
-      const k = item.key ?? item.label
-      if (!k || k === 'systime') return
-      if (item.value !== undefined) fields[k] = item.value
-    })
-    return fields
-  }
-
-  // Flat object
-  const fields: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(obj)) {
-    if (k !== 'systime') fields[k] = v
-  }
-  return fields
-}
 
 /**
  * Map raw WS field keys to canonical platform field IDs.
  * Tries field.id first, then field.name as fallback.
  * Retains raw keys so fields absent from the thing model remain available.
  */
-function mapFieldIds(rawFields: Record<string, unknown>, deviceFields: PlatformDeviceField[]): Record<string, unknown> {
-  if (deviceFields.length === 0) return rawFields
-  const mapped: Record<string, unknown> = { ...rawFields }
-  for (const field of deviceFields) {
-    if (!field.id) continue
-    const byId = rawFields[field.id]
-    const byName = field.name !== undefined ? rawFields[field.name] : undefined
-    if (byId !== undefined) mapped[field.id] = byId
-    else if (byName !== undefined) mapped[field.id] = byName
-  }
-  return mapped
-}
 
 /** Open (or re-open) a telemetry WebSocket for one device. */
 function connectDeviceWs(device: { deviceId: string; fields: PlatformDeviceField[] }) {
@@ -566,16 +524,6 @@ let viewerDashboardConfigCache: Record<string, unknown> | null = null
 let viewerDashboardConfigPromise: Promise<Record<string, unknown> | null> | null = null
 let viewerDashboardConfigCacheId: string | null = null
 
-async function fetchDashboardWithRetry(id: string) {
-  let result = await getThingsVisDashboard(id)
-
-  if (result.error?.status === 401) {
-    clearThingsVisToken()
-    result = await getThingsVisDashboard(id)
-  }
-
-  return result
-}
 
 function cloneDashboardConfig<T>(config: T): T {
   if (!config || typeof config !== 'object') return config
@@ -875,7 +823,7 @@ async function loadViewerDashboardConfig(): Promise<Record<string, unknown> | nu
 
   viewerDashboardConfigPromise = (async () => {
     try {
-      const { data, error } = await fetchDashboardWithRetry(props.id)
+      const { data, error } = await fetchDashboardWithRetry(props.id, getThingsVisDashboard, clearThingsVisToken)
       if (error || !data) return null
 
       viewerDashboardConfigCacheId = props.id
@@ -1298,49 +1246,7 @@ function postPlatformWriteResult(requestId: string | undefined, payload: Record<
   )
 }
 
-function collectReferencedDataSourceIds(value: unknown, referencedIds = new Set<string>()): Set<string> {
-  if (typeof value === 'string') {
-    DATA_SOURCE_EXPRESSION_RE.lastIndex = 0
-    let match: RegExpExecArray | null
-    while ((match = DATA_SOURCE_EXPRESSION_RE.exec(value))) {
-      if (match[1]) referencedIds.add(match[1])
-    }
-    return referencedIds
-  }
 
-  if (Array.isArray(value)) {
-    value.forEach(item => collectReferencedDataSourceIds(item, referencedIds))
-    return referencedIds
-  }
-
-  if (value && typeof value === 'object') {
-    Object.entries(value as Record<string, unknown>).forEach(([key, item]) => {
-      if (key === 'dataSourceId' && typeof item === 'string') {
-        referencedIds.add(item)
-      }
-      collectReferencedDataSourceIds(item, referencedIds)
-    })
-  }
-
-  return referencedIds
-}
-
-function sanitizeDataSourcesForHostSave(nodes: unknown, dataSources: unknown): unknown[] {
-  if (!Array.isArray(dataSources)) return []
-
-  const referencedIds = collectReferencedDataSourceIds(nodes)
-  return dataSources
-    .filter((dataSource: any) => {
-      const id = typeof dataSource?.id === 'string' ? dataSource.id : ''
-      if (props.mode === 'editor' && /^thingspanel_.+$/.test(id)) return true
-      if (!GENERATED_HOST_DATA_SOURCE_ID_RE.test(id)) return true
-      return referencedIds.has(id)
-    })
-    .map((dataSource: any) => {
-      const { __editorAutoManual: _editorMetadata, ...persistedDataSource } = dataSource
-      return persistedDataSource
-    })
-}
 
 const writeNativeCommand = nativeChartCommandWriter()
 
@@ -1407,7 +1313,7 @@ async function handleHostSave(payload: Record<string, unknown>) {
     updatePayload.nodes = config.nodes
   }
   if (Array.isArray(config.dataSources)) {
-    updatePayload.dataSources = sanitizeDataSourcesForHostSave(config.nodes, config.dataSources)
+    updatePayload.dataSources = sanitizeDataSourcesForHostSave(config.nodes, config.dataSources, props.mode)
   }
   if (config.variables !== undefined) {
     updatePayload.variables = config.variables as unknown[]
@@ -1859,7 +1765,7 @@ async function doInit(): Promise<boolean> {
             variables: props.schema.variables
           }
         : null
-    const fetched = dashboardData ? { data: dashboardData, error: null } : await fetchDashboardWithRetry(props.id)
+    const fetched = dashboardData ? { data: dashboardData, error: null } : await fetchDashboardWithRetry(props.id, getThingsVisDashboard, clearThingsVisToken)
     const { data, error } = fetched
     if (!error && data) {
       const nodes = Array.isArray(data.nodes) ? data.nodes : []
@@ -1871,7 +1777,7 @@ async function doInit(): Promise<boolean> {
         },
         canvas: data.canvasConfig,
         nodes,
-        dataSources: sanitizeDataSourcesForHostSave(nodes, data.dataSources),
+        dataSources: sanitizeDataSourcesForHostSave(nodes, data.dataSources, props.mode),
         variables: Array.isArray(data.variables) ? data.variables : []
       })
     } else if (!dashboardData) {

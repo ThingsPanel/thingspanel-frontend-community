@@ -116,7 +116,11 @@
     "vue3-grid-layout": "^1.0.0",
     "vuedraggable": "4.1.0",
     "wangeditor": "4.7.15",
-    "xgplayer": "3.0.9"
+    "xgplayer": "3.0.9",
+    "@tp/platform-management-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-management-ui",
+    "@tp/resource-integration": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/resource-integration",
+    "@tp/thingsvis-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/thingsvis-ui",
+    "@tp/platform-access-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#edde41dfe498c975a1e028d9e3d46a0611d9f632&path:/packages/platform-access-ui"
   },
   "devDependencies": {
     "@amap/amap-jsapi-types": "0.0.13",

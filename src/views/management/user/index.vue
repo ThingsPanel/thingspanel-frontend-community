@@ -1,5 +1,6 @@
 <script setup lang="tsx">
 import { tableThemeOverrides as baseTableTheme } from '@/utils/table-theme'
+import { canManageTenantAccounts } from '@tp/platform-access-ui'
 import { computed, reactive, ref } from 'vue'
 import type { Ref } from 'vue'
 import { NButton, NPopconfirm, NSpace, NTag } from 'naive-ui'
@@ -18,6 +19,7 @@ import pwData from './components/pw.json'
 // import ColumnSetting from './components/column-setting.vue'
 
 const authStore = useAuthStore()
+const canManageAccounts = computed(() => canManageTenantAccounts([authStore.userInfo.authority]))
 const { loading, startLoading, endLoading } = useLoading(false)
 const {
   loading: statisticsLoading,
@@ -188,18 +190,14 @@ function setTableData(data: UserManagement.User[]) {
   }
 }
 
+import { loadManagementPage } from '~/packages/platform-management-ui/src/management'
+
 async function getTableData() {
   startLoading()
-  try {
-    const { data } = await fetchUserList(queryParams)
-    if (data) {
-      const list: UserManagement.User[] = data.list
-      pagination.itemCount = data.total
-      setTableData(list)
-    }
-  } finally {
-    endLoading()
-  }
+  await loadManagementPage<UserManagement.User>(() => fetchUserList(queryParams), (rows, total) => {
+    pagination.itemCount = total
+    setTableData(rows)
+  }, endLoading)
 }
 
 async function getTenantStatistics() {
@@ -295,6 +293,7 @@ const columns: Ref<DataTableColumns<UserManagement.User>> = ref([
     title: () => $t('common.actions'),
     align: 'left',
     render: row => {
+      if (!canManageAccounts.value) return null
       return (
         <NSpace justify={'start'} size={8} wrap={false}>
           <NPopconfirm
@@ -350,6 +349,7 @@ function setEditData(data: UserManagement.User | null) {
 }
 
 function handleAddTable() {
+  if (!canManageAccounts.value) return
   setModalType('add')
   openModal()
 }
@@ -438,7 +438,7 @@ init()
   <div class="tenant-page">
     <NCard :title="$t('route.management_user')" :bordered="false" class="h-full tp-panel">
       <template #header-extra>
-        <NButton type="primary" @click="handleAddTable">{{ $t('generate.create') }}</NButton>
+        <NButton v-if="canManageAccounts" type="primary" @click="handleAddTable">{{ $t('generate.create') }}</NButton>
       </template>
       <div class="h-full flex-col">
         <TenantStatisticsOverview

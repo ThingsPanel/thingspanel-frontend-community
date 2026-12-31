@@ -12,6 +12,7 @@ import { resolveThingsVisSpaceId } from './space'
  * ThingsVis SSO 认证服务类
  */
 export class ThingsVisAuthService {
+  private boundSession: string | null = null
   private cachedToken: string | null = null
   private tokenExpiry: number = 0
   private cachedIdentityKey: string | null = null
@@ -107,6 +108,7 @@ export class ThingsVisAuthService {
       // 需要等待 userInfo 就绪
       const tpToken = localStg.get('token')
       const userInfo = await this.waitForUserInfo()
+      if (tpToken !== localStg.get('token')) throw new Error('Platform session changed')
 
       if (!tpToken) {
         throw new Error('ThingsPanel token not found')
@@ -179,6 +181,8 @@ export class ThingsVisAuthService {
       const data: SSOExchangeResponse = await response.json()
       this.clearNetworkFailure()
 
+      if (tpToken !== localStg.get('token')) throw new Error('Platform session changed')
+      this.boundSession = tpToken
       // 4. 缓存 Token
       this.cachedToken = data.accessToken
       this.tokenExpiry = Date.now() + (data.expiresIn || 7200) * 1000 // 默认 2 小时
@@ -214,7 +218,13 @@ export class ThingsVisAuthService {
       ? `${userInfo.userId || userInfo.id || ''}::${resolveThingsVisSpaceId(userInfo)}`
       : null
 
-    if (this.cachedIdentityKey && identityKey && this.cachedIdentityKey !== identityKey) {
+    const current = localStg.get('token')
+    if (!current || !identityKey) {
+      this.clearToken()
+      throw new Error('Platform session unavailable')
+    }
+    if ((this.boundSession && this.boundSession !== current) ||
+        (this.cachedIdentityKey && this.cachedIdentityKey !== identityKey)) {
       this.clearToken()
     }
 
@@ -241,6 +251,7 @@ export class ThingsVisAuthService {
    * 清除缓存的 Token
    */
   clearToken(): void {
+    this.boundSession = null
     this.cachedToken = null
     this.tokenExpiry = 0
     this.cachedIdentityKey = null
@@ -251,7 +262,7 @@ export class ThingsVisAuthService {
    * 检查 Token 是否有效
    */
   isTokenValid(): boolean {
-    return Boolean(this.cachedToken && Date.now() < this.tokenExpiry)
+    return Boolean(this.boundSession && this.boundSession === localStg.get('token') && this.cachedToken && Date.now() < this.tokenExpiry)
   }
 
   /**

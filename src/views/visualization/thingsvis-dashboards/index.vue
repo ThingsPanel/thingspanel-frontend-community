@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { createDashboardLoader } from '~/packages/thingsvis-ui/src/dashboards'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { gatewayLink, installations } from '@/views/resource-hub/device/edge-install'
 import DashboardViewer from '../thingsvis-menu-dashboard/index.vue'
@@ -103,38 +104,17 @@ const resetSearch = () => {
 }
 
 /** Query all dashboards in the current tenant; never filter by a legacy project URL. */
-const fetchDashboards = async () => {
-  const request = ++listRequest
-  clearTimeout(searchTimer)
-  loading.value = true
-  loadError.value = ''
-  try {
-    const { data, error } = await getThingsVisDashboards({
-      keyword: searchKeyword.value.trim() || undefined,
-      page: page.value,
-      limit: pageSize
-    })
-    if (disposed || request !== listRequest) return
-    if (error || !data) throw new Error(error?.message || '加载看板失败')
-
-    total.value = data.meta.total
-    const lastPage = Math.max(1, data.meta.totalPages)
-    if (page.value > lastPage) {
-      page.value = lastPage
-      await fetchDashboards()
-      return
-    }
-    allDashboards.value = data.data
-    void loadThumbnails(data.data, request)
-    void loadMenuConfigs(data.data)
-  } catch (error) {
-    if (disposed || request !== listRequest) return
-    allDashboards.value = []
-    loadError.value = error instanceof Error ? error.message : '加载看板失败'
-  } finally {
-    if (!disposed && request === listRequest) loading.value = false
-  }
-}
+const fetchDashboards = createDashboardLoader({
+  read: getThingsVisDashboards,
+  begin() {
+    clearTimeout(searchTimer)
+    return ++listRequest
+  },
+  current: request => !disposed && request === listRequest,
+  loading, loadError, searchKeyword, page, pageSize, total, allDashboards,
+  loadMenuConfigs: list => loadMenuConfigs(list),
+  loadThumbnails: (list, request) => loadThumbnails(list, request)
+})
 
 watch(searchKeyword, () => {
   ++listRequest

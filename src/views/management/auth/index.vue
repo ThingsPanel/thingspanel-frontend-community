@@ -51,15 +51,14 @@ const pagination: PaginationProps = reactive({
   }
 })
 
+import { loadManagementPage } from '~/packages/platform-management-ui/src/management'
+
 async function getTableData() {
   startLoading()
-  const { data } = await fetchElementList(queryParams)
-  if (data) {
-    const list: Api.Route.MenuRoute[] = data.list
-    pagination.itemCount = data.total
-    setTableData(list)
-    endLoading()
-  }
+  await loadManagementPage<Api.Route.MenuRoute>(() => fetchElementList(queryParams), (rows, total) => {
+    pagination.itemCount = total
+    setTableData(rows)
+  }, endLoading)
 }
 
 const rowKey = (row: CustomRoute.Route) => {

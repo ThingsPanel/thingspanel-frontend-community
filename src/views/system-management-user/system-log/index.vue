@@ -57,6 +57,8 @@ const pagination: PaginationProps = reactive({
   pageSizes: [10, 15, 20, 25, 30]
 })
 
+import { loadOperationLogs } from '~/packages/platform-management-ui/src/management'
+
 const getTableData = async () => {
   const currentRequestId = ++requestId.value
   startLoading()
@@ -66,17 +68,15 @@ const getTableData = async () => {
     ...queryParams
   }
 
-  try {
-    const res = await getSystemLogList(params)
-    // 翻页连续点击时，旧请求不能覆盖最后一次请求的结果。
-    if (currentRequestId !== requestId.value) return
-
-    const data = res?.data
-    setTableData(Array.isArray(data?.list) ? data.list : [])
-    total.value = Number(data?.total) || 0
-  } finally {
-    if (currentRequestId === requestId.value) endLoading()
-  }
+  await loadOperationLogs<Api.SystemManage.SystemLogList>(
+    () => getSystemLogList(params),
+    () => currentRequestId === requestId.value,
+    (rows, count) => {
+      setTableData(rows)
+      total.value = count
+    },
+    endLoading
+  )
 }
 
 function handlePageChange(page: number) {
