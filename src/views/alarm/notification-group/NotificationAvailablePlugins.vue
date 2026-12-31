@@ -5,6 +5,7 @@ import HubCards from '@/components/HubCards.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DataTableColumns } from 'naive-ui'
+import { createPluginList } from '@tp/alarm-notification/workflow'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   getNotificationUiCapabilities,
@@ -27,14 +28,12 @@ const visibleRows = computed(() =>
 )
 const loading = ref(false)
 const errorText = ref('')
-let generation = 0
-
-function clearSession() {
-  generation += 1
-  rows.value = []
-  loading.value = false
-  errorText.value = ''
-}
+const { clearSession, load } = createPluginList<NotificationPlugin>({
+  rows, loading, errorText, canRead, tx,
+  listPlugins: () => notificationV2.listPlugins(),
+  sessionChanged: error => error instanceof NotificationSessionChangedError,
+  statusOf: error => error instanceof NotificationClientError ? error.httpStatus ?? undefined : undefined
+})
 
 const unregisterCleanup = registerNotificationSessionCleanup(clearSession)
 watch(
@@ -42,35 +41,6 @@ watch(
   () => invalidateNotificationSession()
 )
 onBeforeUnmount(unregisterCleanup)
-
-async function load() {
-  const current = ++generation
-  rows.value = []
-  errorText.value = ''
-  if (!canRead.value) {
-    errorText.value = tx('当前账号无权查看可用通知插件。', 'This account cannot view available notification plugins.')
-    return
-  }
-  loading.value = true
-  try {
-    const response = await notificationV2.listPlugins()
-    if (current === generation) rows.value = response.data.items.filter(plugin => plugin.enabled)
-  } catch (error) {
-    if (current !== generation || error instanceof NotificationSessionChangedError) return
-    if (error instanceof NotificationClientError && error.httpStatus === 401) {
-      errorText.value = tx('登录状态已失效，请重新登录。', 'Your session has expired. Sign in again.')
-    } else if (error instanceof NotificationClientError && error.httpStatus === 403) {
-      errorText.value = tx('当前账号无权查看可用通知插件。', 'This account cannot view available notification plugins.')
-    } else {
-      errorText.value = tx(
-        '暂时无法读取可用通知插件，请稍后重试。',
-        'Available notification plugins could not be loaded. Try again later.'
-      )
-    }
-  } finally {
-    if (current === generation) loading.value = false
-  }
-}
 
 const columns = computed<DataTableColumns<NotificationPlugin>>(() => [
   { title: tx('插件名称', 'Plugin'), key: 'name', render: row => row.manifest.name, minWidth: 180 },

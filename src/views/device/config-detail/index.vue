@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { administrativeStateLabel } from '@/utils/administrative-state'
+import { useTemplateDetail } from '@tp/device-management/template-detail'
 import { h, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NDataTable, NDescriptions, NDescriptionsItem, NEmpty, NPagination, NSpin } from 'naive-ui'
@@ -18,17 +19,14 @@ import NativeTemplateSettings from './modules/native-template-settings.vue'
 const { routerPushByKey } = useRouterPush()
 const route = useRoute()
 const configId = ref(typeof route.query.id === 'string' ? route.query.id : '')
-const template = ref<DeviceAccessTemplate | null>(null)
-const templateLoading = ref(false)
-const templateError = ref('')
-const deviceRows = ref<Device[]>([])
-const deviceTotal = ref(0)
-const devicePage = ref(1)
-const devicePageSize = ref(20)
-const devicesLoading = ref(false)
-const devicesError = ref('')
-let templateRequestSeq = 0
-let devicesRequestSeq = 0
+const {
+  template, templateLoading, templateError, deviceRows, deviceTotal, devicePage, devicePageSize,
+  devicesLoading, devicesError, getTemplate, getAssociatedDevices, changeDevicePage
+} = useTemplateDetail<DeviceAccessTemplate, Device>(configId, {
+  get: id => templateNative.get(id),
+  references: (templateId, page, pageSize) => deviceNative.list({ templateId, page, pageSize }),
+  loadError: '关联设备加载失败。'
+})
 
 const tabKeys = {
   associatedDevices: 'associatedDevices',
@@ -52,65 +50,6 @@ const deviceKindLabel = (kind?: string) => {
   if (kind === 'gateway') return $t('generate.gateway')
   if (kind === 'subdevice') return $t('generate.gateway-sub-device')
   return kind || '—'
-}
-
-async function getTemplate() {
-  const sequence = ++templateRequestSeq
-  templateLoading.value = true
-  templateError.value = ''
-  template.value = null
-  if (!configId.value) {
-    templateError.value = '缺少设备模板 ID。'
-    templateLoading.value = false
-    return
-  }
-  try {
-    const result = await templateNative.get(configId.value)
-    if (sequence === templateRequestSeq) template.value = result.template
-  } catch (error) {
-    if (sequence === templateRequestSeq) {
-      templateError.value = error instanceof Error ? error.message : '设备模板加载失败。'
-    }
-  } finally {
-    if (sequence === templateRequestSeq) templateLoading.value = false
-  }
-}
-
-async function getAssociatedDevices() {
-  const sequence = ++devicesRequestSeq
-  devicesLoading.value = true
-  devicesError.value = ''
-  if (!configId.value) {
-    deviceRows.value = []
-    deviceTotal.value = 0
-    devicesError.value = '缺少设备模板 ID。'
-    devicesLoading.value = false
-    return
-  }
-  try {
-    const result = await deviceNative.list({
-      templateId: configId.value,
-      page: devicePage.value,
-      pageSize: devicePageSize.value
-    })
-    if (sequence === devicesRequestSeq) {
-      deviceRows.value = result.items
-      deviceTotal.value = result.total
-    }
-  } catch (error) {
-    if (sequence === devicesRequestSeq) {
-      deviceRows.value = []
-      deviceTotal.value = 0
-      devicesError.value = error instanceof Error ? error.message : '关联设备加载失败。'
-    }
-  } finally {
-    if (sequence === devicesRequestSeq) devicesLoading.value = false
-  }
-}
-
-function changeDevicePage(page: number) {
-  devicePage.value = page
-  void getAssociatedDevices()
 }
 
 function openDevice(id: string) {

@@ -1,12 +1,9 @@
+import { nativeHttpOptions } from '@tp/device-management/metadata-http'
 import { localStg } from '@/utils/storage'
 import { createDeviceCredentialNativeClient } from './device-credentials-native-transport'
 
 /** Native credential reads and audited one-time creation using Community auth. */
-export const deviceCredentialsNative = createDeviceCredentialNativeClient({
-  fetch: (input, init) => globalThis.fetch(input, init),
-  getToken: () => localStg.get('token') as string | undefined,
-  getLanguage: () => localStg.get('lang') as string | undefined
-})
+export const deviceCredentialsNative = createDeviceCredentialNativeClient(nativeHttpOptions(localStg))
 
 export { DeviceCredentialNativeError } from './device-credentials-native-transport'
 export type {

@@ -1,3 +1,4 @@
+import { nativeHttpOptions } from '@tp/device-management/metadata-http'
 import { localStg } from '@/utils/storage'
 import {
   createThingModelNativeClient,
@@ -5,11 +6,7 @@ import {
 } from './thingmodel-native-transport'
 
 /** Native Encore v2 API. Idempotency keys are generated and retained by the caller. */
-export const thingModelNative: ThingModelNativeClient = createThingModelNativeClient({
-  fetch: (input, init) => globalThis.fetch(input, init),
-  getToken: () => localStg.get('token') as string | undefined,
-  getLanguage: () => localStg.get('lang') as string | undefined,
-})
+export const thingModelNative: ThingModelNativeClient = createThingModelNativeClient(nativeHttpOptions(localStg))
 
 export { createThingModelNativeClient, createOperationKey } from './thingmodel-native-transport'
 export { ThingModelNativeError } from './thingmodel-native-transport'

@@ -1,12 +1,9 @@
+import { nativeHttpOptions } from '@tp/device-management/metadata-http'
 import { localStg } from '@/utils/storage'
 import { createDeviceNativeClient } from './device-native-transport'
 
 /** Native Encore device queries using the existing Community auth store. */
-export const deviceNative = createDeviceNativeClient({
-  fetch: (input, init) => globalThis.fetch(input, init),
-  getToken: () => localStg.get('token') as string | undefined,
-  getLanguage: () => localStg.get('lang') as string | undefined
-})
+export const deviceNative = createDeviceNativeClient(nativeHttpOptions(localStg))
 
 export { DeviceNativeError } from './device-native-transport'
 export type {

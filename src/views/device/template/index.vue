@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ModelCalculations from '@tp/device-foundation/calculated/ModelCalculations.vue'
 import DeviceActions from '../shared/DeviceActions.vue'
-import { computed, h, onActivated, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, h, ref } from 'vue'
 import { useDelayedListLoading } from '@/hooks/common/delayed-list-loading'
 import { useRouter } from 'vue-router'
 import {
@@ -27,137 +27,30 @@ import CardGrid from '@/components/card-grid/index.vue'
 import {
   createOperationKey,
   thingModelNative,
-  ThingModelNativeError,
-  type ModelSummary,
-  type NativeModelProfile
+  type ModelSummary
 } from '@/service/api/thingmodel-native'
 import NativeModelProfileForm from '@/views/device/template/components/NativeModelProfile.vue'
-import { EMPTY_NATIVE_RESOURCES, normalizeNativeProfile } from '@/views/device/template/native-model-resources'
+import { useModelCatalog } from '@tp/device-management/model-catalog'
 
 const router = useRouter()
-const loading = ref(false)
-const showLoading = useDelayedListLoading(loading)
-const creating = ref(false)
-const createVisible = ref(false)
 const quickModel = ref<ModelSummary | null>(null)
-const rows = ref<ModelSummary[]>([])
-const total = ref(0)
-const deleting = ref<string[]>([])
-const deleteOperations = new Map<string, { revision: number; key: string }>()
-const query = reactive({ page: 1, pageSize: 10, name: '' })
-const form = reactive({ name: '', description: '', category: '' })
-const profile = ref<NativeModelProfile>({ ...EMPTY_NATIVE_RESOURCES.profile, tags: [] })
-let pendingCreate: { fingerprint: string; key: string } | null = null
-let listSequence = 0
+const edit = (id: string) => router.push({ path: '/device/thingsmodel/detail', query: { id } })
+const {
+  loading, creating, createVisible, rows, total, deleting, query, form, profile,
+  load, search, reset, openCreate, create, deleteConfirmation, remove, lifecycleLabel, statusType
+} = useModelCatalog({
+  thingModelNative, createOperationKey, edit,
+  translate: key => $t(key),
+  success: message => window.$message?.success(message),
+  error: message => window.$message?.error(message),
+  inlineErrors: false
+})
+const showLoading = useDelayedListLoading(loading)
 const availableViews = [
   { key: 'card', icon: GridOutline, label: 'common.viewCard' },
   { key: 'list', icon: ListOutline, label: 'common.viewList' }
 ]
 
-const load = async () => {
-  const sequence = ++listSequence
-  loading.value = true
-  try {
-    const result = await thingModelNative.list({
-      page: query.page,
-      pageSize: query.pageSize,
-      query: query.name || undefined
-    })
-    if (sequence !== listSequence) return
-    rows.value = result.items
-    total.value = result.total
-  } catch (error) {
-    console.error('Failed to load native thing models:', error)
-    if (sequence === listSequence) window.$message?.error($t('common.fetchDataFailed'))
-  } finally {
-    if (sequence === listSequence) loading.value = false
-  }
-}
-const edit = (id: string) => router.push({ path: '/device/thingsmodel/detail', query: { id } })
-const search = () => {
-  query.page = 1
-  void load()
-}
-const reset = () => {
-  query.page = 1
-  query.name = ''
-  void load()
-}
-const openCreate = () => {
-  form.name = ''
-  form.description = ''
-  form.category = ''
-  profile.value = { ...EMPTY_NATIVE_RESOURCES.profile, tags: [] }
-  pendingCreate = null
-  createVisible.value = true
-}
-const create = async () => {
-  if (!form.name.trim() || creating.value) return
-  const request = {
-    model: {
-      name: form.name.trim(),
-      descriptionI18n: form.description.trim() ? { default: form.description.trim() } : undefined,
-      category: form.category.trim() || undefined,
-      fields: [] as never[]
-    },
-    resources: {
-      ...EMPTY_NATIVE_RESOURCES,
-      profile: normalizeNativeProfile(profile.value),
-      webChartConfig: null,
-      appChartConfig: null
-    }
-  }
-  const requestFingerprint = JSON.stringify(request)
-  if (!pendingCreate || pendingCreate.fingerprint !== requestFingerprint)
-    pendingCreate = { fingerprint: requestFingerprint, key: createOperationKey() }
-  creating.value = true
-  try {
-    const result = await thingModelNative.create(request, pendingCreate.key)
-    pendingCreate = null
-    createVisible.value = false
-    window.$message?.success($t('common.saveSuccess'))
-    await edit(result.modelID)
-  } catch (error) {
-    console.error('Failed to create native thing model:', error)
-    window.$message?.error(error instanceof Error ? error.message : $t('common.saveFailed'))
-  } finally {
-    creating.value = false
-  }
-}
-
-const deleteConfirmation = (model: ModelSummary) => `确认删除“${model.name}”？已绑定设备继续使用已发布版本。`
-const remove = async (model: ModelSummary) => {
-  if (deleting.value.includes(model.modelID)) return
-  let operation = deleteOperations.get(model.modelID)
-  if (!operation || operation.revision !== model.draftRevision) {
-    operation = { revision: model.draftRevision, key: createOperationKey() }
-    deleteOperations.set(model.modelID, operation)
-  }
-  deleting.value.push(model.modelID)
-  try {
-    const result = await thingModelNative.delete(
-      { modelID: model.modelID, expectedDraftRevision: model.draftRevision },
-      operation.key
-    )
-    if (result.status !== 'DELETED') throw new Error('删除未完成，请刷新后重试。')
-    deleteOperations.delete(model.modelID)
-    window.$message?.success('物模型已删除')
-    if (rows.value.length === 1 && query.page > 1) query.page -= 1
-    await load()
-  } catch (error) {
-    console.error('删除物模型失败:', error)
-    const conflict = error instanceof ThingModelNativeError && error.status === 409
-    window.$message?.error(conflict ? '物模型已被修改，请刷新列表后重新删除。' : '删除失败，请稍后重试。')
-    if (conflict) await load()
-  } finally {
-    deleting.value = deleting.value.filter(id => id !== model.modelID)
-  }
-}
-
-const lifecycleLabel = (model: ModelSummary) =>
-  model.lifecycle === 'ARCHIVED' ? '已归档' : model.publishedRevision ? `已发布 v${model.publishedRevision}` : '未发布'
-const statusType = (model: ModelSummary) =>
-  model.lifecycle === 'ARCHIVED' ? 'default' : model.publishedRevision ? 'success' : 'warning'
 function confirmRemove(model: ModelSummary) {
   if (deleting.value.includes(model.modelID)) return
   window.$dialog?.warning({
@@ -194,15 +87,6 @@ const columns = computed(() => [
       })
   }
 ])
-onMounted(() => void load())
-onUnmounted(() => {
-  listSequence += 1
-})
-let hasActivated = false
-onActivated(() => {
-  if (hasActivated) void load()
-  hasActivated = true
-})
 </script>
 
 <template>

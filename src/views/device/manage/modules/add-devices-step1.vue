@@ -3,6 +3,8 @@ import { nanoid } from '@sa/utils'
 import RegistrationGroups from '@tp/device-foundation/RegistrationGroups.vue'
 import { initialRegistrationGroups, loadRegistrationGroups, registrationGroupMessages } from '@tp/device-foundation/groups'
 import { useAppStore } from '@/store/modules/app'
+import RegistrationFields from '@tp/device-management/RegistrationFields.vue'
+import { useRegistrationTemplates } from '@tp/device-management/registration-templates'
 import { deviceGroupNative } from '@/service/api/device-group-native'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { FormInst } from 'naive-ui'
@@ -38,11 +40,9 @@ const message = useMessage()
 const dialog = useDialog()
 const { isLoggedIn, requireMarketToken, clearToken } = useMarketAuth()
 const marketLoginRef = ref<InstanceType<typeof MarketLoginModal>>()
-const marketOptions = ref<any[]>([])
 const installedLocalOptions = ref<any[]>([])
 const selectedTemplateValue = ref('')
 const pendingMarketOption = ref<any | null>(null)
-const marketLoading = ref(false)
 const installLoading = ref(false)
 const creating = ref(false)
 const createAttempt = ref<{ payload: CreateDevice; key: string } | null>(null)
@@ -123,66 +123,6 @@ watch(
   },
   { immediate: true }
 )
-const templateOptions = computed(() => {
-  const options: any[] = [
-    {
-      label: $t('custom.devicePage.unlimitedDeviceConfig'),
-      value: ''
-    }
-  ]
-
-  if (localOptions.value.length > 0) {
-    options.push({
-      type: 'group',
-      label: $t('device_template.localTemplates'),
-      key: 'local-templates',
-      children: localOptions.value.map(option => ({
-        label: option.name,
-        value: `local:${option.id}`,
-        source: 'local',
-        deviceConfigId: option.id
-      }))
-    })
-  }
-
-  if (marketOptions.value.length > 0) {
-    options.push({
-      type: 'group',
-      label: $t('device_template.marketTemplates'),
-      key: 'market-templates',
-      children: marketOptions.value.map(option => ({
-        label: option.name,
-        value: `market:${option.id}`,
-        source: 'market',
-        marketTemplateId: option.id,
-        version: option.version
-      }))
-    })
-  }
-
-  return options
-})
-
-const fetchMarketTemplateOptions = async () => {
-  marketLoading.value = true
-  try {
-    const res: any = await getMarketTemplates({
-      page: 1,
-      page_size: 99,
-      sort_by: 'latest'
-    })
-    if (res.error) {
-      message.warning($t('market.loadFailed'))
-      return
-    }
-    marketOptions.value = res.data?.list || (Array.isArray(res.data) ? res.data : [])
-  } catch {
-    message.warning($t('market.loadFailed'))
-  } finally {
-    marketLoading.value = false
-  }
-}
-
 // Keep explicit names intact when the operator switches templates.
 let suggestedName = ''
 const applyLocalSelection = (value: string) => {
@@ -196,16 +136,6 @@ const applyLocalSelection = (value: string) => {
     formRef.value?.restoreValidation()
   }
 }
-
-function applyInitialConfigSelection() {
-  const configId = props.initialConfigId
-  if (!configId || formValue.value.device_config_id || !localOptions.value.some(option => option.id === configId)) {
-    return
-  }
-  applyLocalSelection(`local:${configId}`)
-}
-
-watch([() => props.initialConfigId, localOptions], applyInitialConfigSelection, { immediate: true })
 
 const showMissingPlugins = (plugins: any[]) => {
   if (!plugins?.length) return
@@ -294,26 +224,19 @@ const beginMarketTemplateInstall = (option: any) => {
   void doInstallPendingTemplate()
 }
 
-const handleTemplateChange = (value: string) => {
-  if (!value.startsWith('market:')) {
-    applyLocalSelection(value)
-    return
-  }
-
-  const marketTemplateId = value.slice('market:'.length)
-  const option = marketOptions.value.find(item => item.id === marketTemplateId)
-  if (!option) return
-
-  dialog.warning({
-    title: $t('market.installConfirmTitle'),
-    content: `${option.name}\n${$t('market.downloadRequired')}`,
-    positiveText: $t('market.downloadAndUse'),
-    negativeText: $t('common.cancel'),
-    onPositiveClick: () => {
-      beginMarketTemplateInstall(option)
-    }
-  })
-}
+const translate = $t as (key: string) => string
+const { templateOptions, marketLoading, fetchMarketTemplateOptions, handleTemplateChange } = useRegistrationTemplates({
+  localOptions,
+  initialConfigId: () => props.initialConfigId,
+  currentId: () => formValue.value.device_config_id,
+  applyLocalSelection,
+  beginMarketTemplateInstall,
+  allowUnbound: true,
+  translate,
+  warn: text => message.warning(text),
+  confirm: options => dialog.warning(options),
+  getMarketTemplates
+})
 
 const onMarketLoginSuccess = () => {
   void doInstallPendingTemplate()
@@ -417,35 +340,28 @@ onMounted(() => {
   <div>
     <n-card :bordered="false">
       <n-form ref="formRef" :label-width="80" :model="formValue" :rules="rules" size="small">
-        <n-form-item :label="$t('custom.devicePage.deviceName')" path="name">
-          <n-input
-            v-model:value="formValue.name"
-            :placeholder="$t('custom.devicePage.inputDeviceName')"
-            :disabled="Boolean(createAttempt || confirmedDevice)"
-          />
-        </n-form-item>
-        <n-form-item :label="$t('custom.devicePage.label')" path="label">
-          <n-dynamic-tags v-model:value="formValue.label" :disabled="Boolean(createAttempt || confirmedDevice)" />
-        </n-form-item>
-        <n-form-item :label="groupText.label">
-          <RegistrationGroups
-            v-model:value="initialGroupIds"
-            :load="loadGroups"
-            :locale="appStore.locale"
-            :disabled="creating || Boolean(createAttempt || confirmedDevice)"
-          />
-        </n-form-item>
-        <n-form-item :label="$t('device_template.equipmentConfig')" path="device_config_id">
-          <n-select
-            :value="selectedTemplateValue"
-            :placeholder="$t('custom.devicePage.selectDeviceConfig')"
-            :options="templateOptions"
-            :loading="marketLoading"
-            :disabled="installLoading || Boolean(createAttempt || confirmedDevice)"
-            filterable
-            @update:value="handleTemplateChange"
-          />
-        </n-form-item>
+        <RegistrationFields
+          v-model:name="formValue.name"
+          :translate="translate"
+          :locked="Boolean(createAttempt || confirmedDevice)"
+          :selected="selectedTemplateValue"
+          :options="templateOptions"
+          :loading="marketLoading"
+          :installing="installLoading"
+          @select="handleTemplateChange"
+        >
+          <n-form-item :label="$t('custom.devicePage.label')" path="label">
+            <n-dynamic-tags v-model:value="formValue.label" :disabled="Boolean(createAttempt || confirmedDevice)" />
+          </n-form-item>
+          <n-form-item :label="groupText.label">
+            <RegistrationGroups
+              v-model:value="initialGroupIds"
+              :load="loadGroups"
+              :locale="appStore.locale"
+              :disabled="creating || Boolean(createAttempt || confirmedDevice)"
+            />
+          </n-form-item>
+        </RegistrationFields>
         <template v-if="modbusKind === 'standalone'">
           <n-form-item label="IP 地址" required>
             <n-input

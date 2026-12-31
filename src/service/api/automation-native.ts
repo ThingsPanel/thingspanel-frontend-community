@@ -1,8 +1,5 @@
-// 场景和联动通过同一组原生规则接口读写。表单转换集中在 automation-form-mapping。
 import {
   AutomationApiError,
-  createRule,
-  deleteRule,
   getRule,
   getRun,
   listRules,
@@ -18,8 +15,8 @@ import {
   definitionToSceneForm,
   linkageFormToDefinition,
   sceneFormToDefinition
-} from './automation-form-mapping'
-import type { LinkageForm, MappingIssue, SceneForm } from './automation-form-mapping'
+} from '@tp/scene-automation/form-mapping'
+import type { LinkageForm, MappingIssue, SceneForm } from '@tp/scene-automation/form-mapping'
 
 // 设备/设备配置的下拉数据仍然由设备模块提供，不在这里重写。
 export {
@@ -37,15 +34,15 @@ export {
  * 塞进 `ref([])` 再逐字段渲染，本来就没有类型。在这里标成 `T | null` 只会让
  * 每个页面多出一堆断言，换不来任何保护。翻译本身的类型在 mapping 模块里。
  */
-export interface FlatResult<T = any> {
-  data: T | null
-  error: Error | null
-  response: null
-}
+import { createNativeForms, ok, paging, toRow, issuesToError, type FlatResult } from '@tp/scene-automation/native-forms'
+import * as rules from './automation-rules'
+import * as mapping from '@tp/scene-automation/form-mapping'
+export type { FlatResult } from '@tp/scene-automation/native-forms'
 
-function ok<T>(data: T): FlatResult {
-  return { data, error: null, response: null }
-}
+export const {
+  sceneInfo, sceneAdd, sceneDel, sceneAutomationsInfo, sceneAutomationsAdd,
+  sceneAutomationsDel, sceneAutomationsSwitch, alarmPolicyOptions, sceneOptions
+} = createNativeForms<SceneForm, LinkageForm>(rules, mapping, failed)
 
 function failed<T = any>(error: unknown): FlatResult {
   const err = error instanceof Error ? error : new Error(String(error))
@@ -63,30 +60,6 @@ function describe(error: Error): string {
     if (error.message) return error.message
   }
   return error.message || '请求失败'
-}
-
-function issuesToError(issues: MappingIssue[]): Error {
-  return new Error(Array.from(new Set(issues.map(item => item.message))).join('；'))
-}
-
-/** 旧分页参数 → 新分页参数。 */
-function paging(params: { page?: number; page_size?: number }): { limit: number; offset: number } {
-  const size = Number(params?.page_size) > 0 ? Number(params.page_size) : 10
-  const page = Number(params?.page) > 0 ? Number(params.page) : 1
-  return { limit: size, offset: (page - 1) * size }
-}
-
-/** 新规则 → 列表行。列表只用到 id / name / description / 时间 / 开关。 */
-function toRow(rule: Rule) {
-  return {
-    id: rule.id,
-    name: rule.name,
-    description: rule.definition?.description ?? '',
-    enabled: rule.enabled ? 'Y' : 'N',
-    created_at: rule.created_at,
-    updated_at: rule.updated_at,
-    version: rule.version
-  }
 }
 
 /**
@@ -157,38 +130,6 @@ export async function sceneGet(params: { name?: string; page?: number; page_size
   }
 }
 
-/** 场景详情，回显成旧表单。 */
-export async function sceneInfo(id: string) {
-  try {
-    const rule = await getRule(id)
-    const form = definitionToSceneForm(rule.definition, rule.name, rule.id)
-    return ok({
-      info: {
-        version: rule.version,
-        id: rule.id,
-        name: rule.name,
-        description: form.description,
-        notification_device_ids: form.notification_device_ids
-      },
-      actions: form.actions
-    })
-  } catch (error) {
-    return failed<unknown>(error)
-  }
-}
-
-/** 新建场景。 */
-export async function sceneAdd(form: SceneForm) {
-  try {
-    const mapped = sceneFormToDefinition(form)
-    if (mapped.issues.length > 0) throw issuesToError(mapped.issues)
-    const rule = await createRule({ name: form.name ?? '', definition: mapped.value, enabled: true })
-    return ok(rule)
-  } catch (error) {
-    return failed<Rule>(error)
-  }
-}
-
 async function saveEditedRule(current: Rule, form: SceneForm | LinkageForm, edited: Rule['definition']) {
   if (current.version !== form.version) throw new Error('规则已更新，请重新打开后再保存')
   const original = current.definition
@@ -235,17 +176,6 @@ export async function sceneEdit(form: SceneForm & { id: string }) {
     return ok(rule)
   } catch (error) {
     return failed<Rule>(error)
-  }
-}
-
-/** 删除场景。 */
-export async function sceneDel(id: string) {
-  try {
-    const current = await getRule(id)
-    await deleteRule(id, { version: current.version })
-    return ok({ deleted: true })
-  } catch (error) {
-    return failed<{ deleted: boolean }>(error)
   }
 }
 
@@ -311,33 +241,6 @@ export async function sceneAutomationsGet(params: {
   }
 }
 
-/** 联动详情，回显成旧表单。 */
-export async function sceneAutomationsInfo(id: string) {
-  try {
-    const rule = await getRule(id)
-    const form = definitionToLinkageForm(rule.definition, rule.name, rule.enabled, rule.id)
-    return ok({ ...form, version: rule.version })
-  } catch (error) {
-    return failed<LinkageForm>(error)
-  }
-}
-
-/** 新建联动。 */
-export async function sceneAutomationsAdd(form: LinkageForm) {
-  try {
-    const mapped = linkageFormToDefinition(form)
-    if (mapped.issues.length > 0) throw issuesToError(mapped.issues)
-    const rule = await createRule({
-      name: form.name ?? '',
-      definition: mapped.value,
-      enabled: form.enabled !== 'N'
-    })
-    return ok(rule)
-  } catch (error) {
-    return failed<Rule>(error)
-  }
-}
-
 /** 修改联动。 */
 export async function sceneAutomationsEdit(form: LinkageForm & { id: string }) {
   try {
@@ -351,34 +254,6 @@ export async function sceneAutomationsEdit(form: LinkageForm & { id: string }) {
       const toggled = await setRuleEnabled(form.id, form.enabled !== 'N', rule.version)
       return ok(toggled)
     }
-    return ok(rule)
-  } catch (error) {
-    return failed<Rule>(error)
-  }
-}
-
-/** 删除联动。 */
-export async function sceneAutomationsDel(id: string) {
-  try {
-    const current = await getRule(id)
-    await deleteRule(id, { version: current.version })
-    return ok({ deleted: true })
-  } catch (error) {
-    return failed<{ deleted: boolean }>(error)
-  }
-}
-
-/**
- * 联动开关。
- *
- * 旧接口 `switch/:id` 是「取反」，所以这里也要先读当前状态。不用前端传的值：
- * 页面上的 switch 可能因为上一次失败而没有回滚，按前端的值写会把「看起来关了
- * 其实开着」固化成真。
- */
-export async function sceneAutomationsSwitch(id: string) {
-  try {
-    const current = await getRule(id)
-    const rule = await setRuleEnabled(id, !current.enabled, current.version)
     return ok(rule)
   } catch (error) {
     return failed<Rule>(error)
@@ -407,37 +282,5 @@ export async function sceneAutomationsLog(query: {
 // ---------------------------------------------------------------------------
 // 给「动作/告警」下拉用的新数据源
 // ---------------------------------------------------------------------------
-
-/**
- * 动作里「触发告警」要选的告警列表。
- *
- * 以前来自旧告警配置接口。新模型里告警策略本身就是一种规则，所以列表从这里来，
- * 动作里存的 action_target 也就是策略 id，不需要再做一次 id 映射。
- */
-export async function alarmPolicyOptions(params: { name?: string } = {}) {
-  try {
-    const res = await listRules({ kind: 'alarm_policy', name: params.name || undefined, limit: 200, offset: 0 })
-    return ok(
-      res.rules.map(rule => ({
-        id: rule.id,
-        name: rule.name,
-        description: rule.definition?.description ?? '',
-        enabled: rule.enabled ? 'Y' : 'N'
-      }))
-    )
-  } catch (error) {
-    return failed<unknown[]>(error)
-  }
-}
-
-/** 场景下拉：动作里「激活场景」要选的场景列表。 */
-export async function sceneOptions(params: { name?: string } = {}) {
-  try {
-    const res = await listRules({ kind: 'scene', name: params.name || undefined, limit: 200, offset: 0 })
-    return ok(res.rules.map(toRow))
-  } catch (error) {
-    return failed<unknown[]>(error)
-  }
-}
 
 export type { LinkageForm, MappingIssue, SceneForm }

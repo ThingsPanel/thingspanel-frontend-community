@@ -104,9 +104,7 @@ async function loadFailures(page: number) {
 const notificationApiConfigured = Boolean(import.meta.env.VITE_NOTIFICATION_API_BASE_URL)
 const { tx } = useRecordText()
 function notificationErrorMessage(error: unknown, zhFallback: string, enFallback: string) {
-  if (error instanceof NotificationServiceUnavailableError)
-    return tx('通知服务暂不可用，请稍后重试。', 'The notification service is temporarily unavailable. Try again later.')
-  return error instanceof Error ? error.message : tx(zhFallback, enFallback)
+  return notificationMessage(error, error instanceof NotificationServiceUnavailableError, tx, zhFallback, enFallback)
 }
 const rows = ref<NotificationV2.DeliveryView[]>([])
 const requests = ref<NotificationV2.NotificationView[]>([])
@@ -191,66 +189,25 @@ onBeforeUnmount(() => {
   clearSession()
 })
 
-async function loadDeliveries() {
-  const generation = ++viewGeneration.value
-  listController.value?.abort()
-  const controller = new AbortController()
-  listController.value = controller
-  loading.value = true
-  errorText.value = ''
-  const params: Parameters<typeof notificationV2.listDeliveries>[0] = {
-    page: currentPage.value,
-    pageSize: pageSize.value
-  }
-  if (query.instanceId) params.instanceId = query.instanceId
-  if (query.sourceId.trim()) params.sourceId = query.sourceId.trim()
-  if (query.dispatchStatus) params.dispatchStatus = query.dispatchStatus
-  if (query.deliveryStatus) params.deliveryStatus = query.deliveryStatus
-  if (range.value) {
-    params.from = new Date(range.value[0]).toISOString()
-    params.to = new Date(range.value[1]).toISOString()
-  }
-  try {
-    const response = await notificationV2.listDeliveries(params, controller.signal)
-    if (generation !== viewGeneration.value) return
-    rows.value = response.data.items
-    total.value = response.data.total
-  } catch (error) {
-    if (
-      generation !== viewGeneration.value ||
-      controller.signal.aborted ||
-      error instanceof NotificationSessionChangedError
-    )
-      return
-    const status = (error as { httpStatus?: number }).httpStatus
-    errorText.value =
-      status === 403
-        ? tx('当前账号没有查看通知记录的权限。', 'Your account cannot read notification records.')
-        : notificationErrorMessage(error, '无法读取发送记录。', 'Could not load send records.')
-  } finally {
-    if (generation === viewGeneration.value) loading.value = false
-  }
+import { loadDeliveryPage, notificationMessage } from '@tp/alarm-notification/workflow'
+
+function loadDeliveries() {
+  return loadDeliveryPage<NotificationV2.DeliveryView>({
+    viewGeneration, listController, currentPage, pageSize, query, range, loading, errorText, rows, total,
+    tx, notificationErrorMessage,
+    sessionChanged: error => error instanceof NotificationSessionChangedError,
+    list: (params, signal) => notificationV2.listDeliveries(params, signal)
+  })
 }
+
+import { beginRequestPage, resetRequestQuery } from '@tp/alarm-notification/requests'
 
 async function loadRequests() {
   resetFailures()
   const generation = ++requestGeneration.value
-  requestController.value?.abort()
-  const controller = new AbortController()
-  requestController.value = controller
-  requestLoading.value = true
-  requestError.value = ''
-  const params: NotificationV2.NotificationListQuery = {
-    page: requestPage.value,
-    pageSize: requestPageSize.value
-  }
-  if (requestQuery.sourceType) params.sourceType = requestQuery.sourceType
-  if (requestQuery.sourceId.trim()) params.sourceId = requestQuery.sourceId.trim()
-  if (requestQuery.intakeStatus) params.intakeStatus = requestQuery.intakeStatus
-  if (requestRange.value) {
-    params.from = new Date(requestRange.value[0]).toISOString()
-    params.to = new Date(requestRange.value[1]).toISOString()
-  }
+  const { controller, params } = beginRequestPage(
+    requestController, requestLoading, requestError, requestQuery, requestRange.value, requestPage.value, requestPageSize.value
+  )
   try {
     const response = await notificationV2.listNotifications(params, controller.signal)
     if (generation !== requestGeneration.value) return
@@ -277,9 +234,7 @@ function handleRequestSearch() {
 }
 
 function handleRequestReset() {
-  requestQuery.sourceType = null
-  requestQuery.sourceId = ''
-  requestQuery.intakeStatus = null
+  resetRequestQuery(requestQuery)
   requestRange.value = null
   handleRequestSearch()
 }

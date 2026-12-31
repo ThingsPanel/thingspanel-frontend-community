@@ -4,9 +4,11 @@
  * 显示预览，点击编辑按钮打开ThingsVis编辑器弹窗
  */
 
+import { useModelChart, modelChartValue } from '@tp/device-management/model-chart'
+import type { NativeChartResourcesPort } from '@tp/device-management/model-chart'
 import { ref, computed, onMounted, watch } from 'vue'
 import type { PropType } from 'vue'
-import { NButton, NModal, NCard, NEmpty, NSelect, NSpace, NSpin, NIcon } from 'naive-ui'
+import { NAlert, NButton, NModal, NCard, NEmpty, NSelect, NSpace, NSpin, NIcon } from 'naive-ui'
 import { ExpandOutline, ContractOutline, CloseOutline } from '@vicons/ionicons5'
 import { $t } from '@/locales'
 import { getTemplat, putTemplat, telemetryApi, attributesApi } from '@/service/api'
@@ -15,8 +17,6 @@ import { extractPlatformFields } from '@/utils/thingsvis/platform-fields'
 import { canonicalizeThingsVisConfig } from '@/utils/thingsvis/chart-config-normalizer'
 import { normalizeAppChartConfig, prepareAppChartConfigForSave } from '@/utils/thingsvis/chart-config-initialization'
 import type { PlatformField } from '@/utils/thingsvis/types'
-import type { NativeChartResourcesPort } from '@/views/device/template/native-chart-resource-port'
-import type { NativeChartUpdateOptions } from '@/views/device/template/native-chart-resource-port'
 
 const emit = defineEmits(['update:stepCurrent', 'update:modalVisible'])
 
@@ -61,16 +61,23 @@ const platformDevices = computed(() => {
   ]
 })
 
-const loading = ref(true)
-const saving = ref(false)
-const showEditorModal = ref(false)
 const isEditorFullscreen = ref(false)
-const initialConfig = ref<any>(null)
-const platformFields = ref<PlatformField[]>([])
-const hasConfig = ref(false)
-const refreshInterval = ref(5000)
-let nativeOpenedRevision: number | undefined
-let nativeOpenedConfig: unknown = null
+const {
+  loading,
+  saving,
+  showEditorModal,
+  initialConfig,
+  refreshInterval,
+  hasConfig,
+  templateFields,
+  platformFields,
+  loadFailed,
+  loadNative,
+  openEditor,
+  updateNative
+} = useModelChart(props, 'appChartConfig', (raw): Partial<ReturnType<typeof normalizeAppChartConfig>> =>
+  normalizeAppChartConfig(raw)
+)
 
 const unwrapApiList = (payload: unknown): any[] => {
   const data = payload as { data?: unknown }
@@ -115,17 +122,6 @@ const back: () => void = () => {
 }
 
 // 打开编辑器
-const openEditor = () => {
-  isEditorFullscreen.value = false
-  if (props.nativeResourcePort) {
-    void loadTemplateData().then(() => {
-      showEditorModal.value = true
-    })
-  } else {
-    showEditorModal.value = true
-  }
-}
-
 const toggleEditorFullscreen = () => {
   isEditorFullscreen.value = !isEditorFullscreen.value
 }
@@ -171,29 +167,12 @@ const handleSave = async (payload: any) => {
   saving.value = true
   try {
     if (props.nativeResourcePort) {
-      const updateOptions: NativeChartUpdateOptions | undefined =
-        nativeOpenedRevision === undefined
-          ? undefined
-          : {
-              openedRevision: nativeOpenedRevision,
-              conflictKey: 'appChartConfig',
-              openedValue: nativeOpenedConfig
-            }
-      const updated = await props.nativeResourcePort.update(current => {
-        const cleanedPayload = prepareAppChartConfigForSave(
-          current.appChartConfig,
-          canonicalizeThingsVisConfig(payload)
+      await updateNative(current => ({
+        ...current,
+        appChartConfig: modelChartValue(
+          prepareAppChartConfigForSave(current.appChartConfig, canonicalizeThingsVisConfig(payload)), refreshInterval.value
         )
-        stripTemplateDeviceIds(cleanedPayload)
-        return {
-          ...current,
-          appChartConfig: { ...cleanedPayload, refreshInterval: refreshInterval.value }
-        }
-      }, updateOptions)
-      nativeOpenedRevision = updated.revision
-      nativeOpenedConfig = updated.resources.appChartConfig
-      initialConfig.value = normalizeAppChartConfig(updated.resources.appChartConfig || {})
-      hasConfig.value = Boolean(updated.resources.appChartConfig)
+      }))
       showEditorModal.value = false
       window.$message?.success($t('common.saveSuccess'))
       return
@@ -223,13 +202,12 @@ const handleSave = async (payload: any) => {
 
     // 更新状态
     initialConfig.value = configToSave
-    hasConfig.value = true
 
     // 关闭弹窗
     showEditorModal.value = false
   } catch (error) {
     console.error('保存 App 图表配置失败:', error)
-    window.$message?.error($t('common.saveFailed'))
+    window.$message?.error(props.nativeResourcePort && error instanceof Error ? error.message : $t('common.saveFailed'))
   } finally {
     saving.value = false
   }
@@ -237,24 +215,9 @@ const handleSave = async (payload: any) => {
 
 // 加载模板数据
 const loadTemplateData = async () => {
+  if (props.nativeResourcePort) return loadNative()
   loading.value = true
   try {
-    if (props.nativeResourcePort) {
-      const loaded = await props.nativeResourcePort.load()
-      nativeOpenedRevision = loaded.revision
-      nativeOpenedConfig = loaded.resources.appChartConfig
-      platformFields.value = props.nativePlatformFields || []
-      if (loaded.resources.appChartConfig) {
-        const config = normalizeAppChartConfig(loaded.resources.appChartConfig) as Record<string, any>
-        initialConfig.value = config
-        hasConfig.value = true
-        if (config.refreshInterval !== undefined) refreshInterval.value = config.refreshInterval
-      } else {
-        initialConfig.value = null
-        hasConfig.value = false
-      }
-      return
-    }
     const res = await getTemplat(props.deviceTemplateId)
 
     if (res.data) {
@@ -277,14 +240,13 @@ const loadTemplateData = async () => {
       // Controls also need command metadata (fan_mode, brightness, temperature,
       // etc.).  Read-only chart rendering can ignore it, but the field picker
       // must receive the complete model contract.
-      platformFields.value = extractedFields.length > 0 ? extractedFields : extractPlatformFields(res.data)
+      templateFields.value = extractedFields.length > 0 ? extractedFields : extractPlatformFields(res.data)
 
       // 加载已有配置
       if (res.data.app_chart_config) {
         try {
-          const config = normalizeAppChartConfig(res.data.app_chart_config) as Record<string, any>
+          const config = normalizeAppChartConfig(res.data.app_chart_config)
           initialConfig.value = config
-          hasConfig.value = true
           // 恢复刷新频率配置
           if (config.refreshInterval !== undefined) {
             refreshInterval.value = config.refreshInterval
@@ -292,7 +254,6 @@ const loadTemplateData = async () => {
         } catch (e) {
           console.warn('解析 app_chart_config 失败', e)
           initialConfig.value = null
-          hasConfig.value = false
         }
       }
     }
@@ -314,13 +275,6 @@ watch(showEditorModal, visible => {
   }
 })
 
-watch(
-  () => props.nativeResourcesRevision,
-  (revision, previous) => {
-    if (props.nativeResourcePort && revision !== undefined && previous !== undefined && revision !== previous)
-      void loadTemplateData()
-  }
-)
 </script>
 
 <template>
@@ -346,7 +300,11 @@ watch(
 
       <NSpin :show="loading" description="加载中...">
         <!-- 有配置时显示预览 -->
-        <div v-if="hasConfig && initialConfig" class="preview-area">
+        <NAlert v-if="loadFailed" type="error">
+          图表配置读取失败
+          <NButton size="small" :loading="loading" @click="loadNative()">重新加载</NButton>
+        </NAlert>
+        <div v-else-if="hasConfig && initialConfig" class="preview-area">
           <ThingsVisWidget
             mode="viewer"
             :config="previewConfig"

@@ -58,7 +58,8 @@ import {
   mergeDefinition,
   validateForm
 } from '@/utils/automation/form'
-import { firstIssueMessage, summarizeDefinition, toFormFieldErrors } from '@/utils/automation/summary'
+import { createRuleEditor } from '@tp/scene-automation/rule-editor'
+import { summarizeDefinition } from '@/utils/automation/summary'
 import ConditionEditor from '../modules/condition-editor.vue'
 import StepEditor from '../modules/step-editor.vue'
 import SimulateDrawer from '../modules/simulate-drawer.vue'
@@ -128,19 +129,14 @@ const modeOptions = [
 
 const summary = computed(() => summarizeDefinition(buildDefinition()))
 
-function addGroup() {
-  form.value.groups = [
-    ...form.value.groups,
-    {
-      conditions: [{ source: 'self', device_id: '', signal: 'telemetry', key: '', operator: '>', value: '', unit: '' }]
-    }
-  ]
-}
-
-function removeGroup(index: number) {
-  if (form.value.groups.length <= 1) return
-  form.value.groups = form.value.groups.filter((_, position) => position !== index)
-}
+const { addGroup, removeGroup, toggleEnabled, handleSaveError, validateAndPreview, confirmImpact } = createRuleEditor({
+  form, ruleId, isEdit, version, savedEnabled, saving, fieldErrors, formError, impact, impactVisible,
+  dialog, message, goBack, loadRule, buildDefinition, persist,
+  setRuleEnabled, getRule, validateRule, previewRuleChange,
+  reportProblem(problem) {
+    message.error(problem)
+  }
+})
 
 function openAlarmSettings() {
   if (target) return emit('close')
@@ -165,24 +161,6 @@ async function loadRule() {
     formError.value = (error as AutomationApiError).message || '规则加载失败'
   } finally {
     loading.value = false
-  }
-}
-
-async function toggleEnabled(next: boolean) {
-  if (!isEdit.value) {
-    form.value.enabled = next
-    return
-  }
-  try {
-    const updated = await setRuleEnabled(ruleId.value, next, version.value)
-    version.value = updated.version
-    savedEnabled.value = updated.enabled
-    form.value.enabled = updated.enabled
-    message.success(next ? '已启用' : '已停用')
-  } catch (error) {
-    const apiError = error as AutomationApiError
-    form.value.enabled = savedEnabled.value
-    message.error(apiError.message || '启停失败')
   }
 }
 
@@ -277,58 +255,6 @@ async function persist(options: { force?: boolean; previewToken?: string } = {})
   }
 }
 
-function handleSaveError(apiError: AutomationApiError, options: { force?: boolean; previewToken?: string }) {
-  if (apiError.outcomeUnknown) {
-    dialog.warning({
-      title: '结果未知',
-      content:
-        '网络在保存过程中中断，规则可能已经保存成功。先刷新列表确认，不要直接再点保存，否则可能建出两条一样的规则。',
-      positiveText: '去列表确认',
-      negativeText: '留在这里',
-      onPositiveClick: goBack
-    })
-    return
-  }
-  if (apiError.code === 'preview_stale' || apiError.code === 'preview_expired') {
-    impact.value = null
-    message.warning('预览已过期，请重新点击保存以确认最新影响范围')
-    return
-  }
-  if (apiError.code === 'binding_incompatible') {
-    impact.value = null
-    formError.value = apiError.message || '绑定参数已变化，请重新检查规则和影响范围'
-    message.warning('绑定参数不兼容，请修改后重新保存')
-    return
-  }
-  if (apiError.code === 'version_conflict' || apiError.httpStatus === 409) {
-    dialog.warning({
-      title: '这条规则刚被改过',
-      content: '你打开之后，这条规则在别处被修改了。覆盖保存会丢掉别人的改动；刷新可以看到最新的内容。',
-      positiveText: '以我的版本覆盖',
-      negativeText: '刷新',
-      onPositiveClick: async () => {
-        try {
-          const latest = await getRule(ruleId.value)
-          version.value = latest.version
-          await persist({ force: true, previewToken: options.previewToken })
-        } catch (error) {
-          message.error((error as AutomationApiError).message || '刷新失败')
-        }
-        return true
-      },
-      onNegativeClick: () => {
-        loadRule()
-      }
-    })
-    return
-  }
-  const mapped = apiError.fieldMap()
-  if (Object.keys(mapped).length) {
-    fieldErrors.value = { ...fieldErrors.value, ...mapped }
-  }
-  formError.value = apiError.message || '保存失败'
-}
-
 const prepareNotifications = useRuleNotifications()
 async function save() {
   if (saving.value) return
@@ -353,68 +279,7 @@ async function save() {
   } finally {
     saving.value = false
   }
-  const definition = buildDefinition()
-
-  saving.value = true
-  try {
-    const validation = await validateRule(definition)
-    if (!validation.valid) {
-      fieldErrors.value = toFormFieldErrors(validation.issues)
-      const problem = firstIssueMessage(validation.issues) ?? '规则没有通过校验'
-      message.error(problem)
-      return
-    }
-  } catch (error) {
-    const apiError = error as AutomationApiError
-    fieldErrors.value = apiError.fieldMap()
-    formError.value = apiError.message || '校验失败'
-    return
-  } finally {
-    saving.value = false
-  }
-
-  if (!isEdit.value) {
-    await persist()
-    return
-  }
-
-  // Editing: show what the change would touch before writing it.
-  saving.value = true
-  try {
-    const preview = await previewRuleChange(ruleId.value, definition)
-    if (preview.issues?.length) {
-      fieldErrors.value = toFormFieldErrors(preview.issues)
-      formError.value = firstIssueMessage(preview.issues) ?? '规则没有通过校验'
-      return
-    }
-    if (
-      !preview.scope ||
-      !Number.isSafeInteger(preview.scope.deviceCount) ||
-      preview.scope.deviceCount < 0 ||
-      typeof preview.requiresConfirmation !== 'boolean' ||
-      !preview.token
-    ) {
-      formError.value = '未能获取完整的影响范围，请重试'
-      return
-    }
-    if (preview.requiresConfirmation || preview.scope.deviceCount > 0 || preview.bindingIssues?.length) {
-      impact.value = preview
-      impactVisible.value = true
-      return
-    }
-    await persist({ previewToken: preview.token })
-  } catch (error) {
-    handleSaveError(error as AutomationApiError, {})
-  } finally {
-    saving.value = false
-  }
-}
-
-async function confirmImpact() {
-  if (saving.value || !impact.value || impact.value.bindingIssues?.length) return
-  const token = impact.value.token
-  impactVisible.value = false
-  await persist({ previewToken: token })
+  await validateAndPreview()
 }
 
 onMounted(async () => {

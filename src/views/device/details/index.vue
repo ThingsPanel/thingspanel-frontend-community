@@ -1,32 +1,30 @@
 <script setup lang="ts">
+import { importedTemplateSource } from '@tp/device-management/detail'
+import { useDeviceDetail } from '@tp/device-management/device-detail'
 import { nanoid } from '@sa/utils'
-import { computed, defineAsyncComponent, getCurrentInstance, markRaw, nextTick, onBeforeMount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, getCurrentInstance, markRaw, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useLoading } from '@sa/hooks'
 import { useWebSocket } from '@vueuse/core'
 import { $t } from '@/locales'
-import { toDeviceDetailView } from '@/views/device/detail-view'
-import { deviceNative, type UpdateDevice } from '@/service/api/device-native'
+import { deviceNative } from '@/service/api/device-native'
 import { deviceRuntimeNative } from '@/service/api/device-runtime-native'
 import { templateNative } from '@/service/api/template-native'
 import type { DeviceConfigNativeBinding } from '@/service/api/native-template-binding'
 import { localStg } from '@/utils/storage'
 import { useRouterPush } from '@/hooks/common/router'
-import { deviceStatusPath, readDeviceStatus } from '@/utils/device-status-frame'
+import { deviceStatusPath, readDeviceStatus } from '@tp/device-management/detail'
 import { getWebsocketServerUrl } from '@/utils/common/tool'
 import { hasThingsVisChartContent } from '@/utils/thingsvis/template-presets'
 import { resolveDeviceNativeModel } from '@/views/device/native-model-consumption'
-import { normalizeNativeDeviceTags } from '@/views/device/manage/modules/native-device-registration'
 import { message } from '@/utils/common/discrete'
 import { isDeviceDetailDemo } from '@/utils/device-detail-demo-data'
 import NativeDeviceCredentials from '@/views/device/details/modules/native-device-credentials.vue'
 import NativeDeviceInfo from '@/views/device/details/modules/native-device-info.vue'
 const route = useRoute()
-const { query } = useRoute()
-let { d_id } = query
-
 const getDeviceId = () => {
-  return (Array.isArray(d_id) ? d_id[0] : d_id) || ''
+  const id = route.query.d_id
+  return (Array.isArray(id) ? id[0] : id) || ''
 }
 
 const isDemoDevice = computed(() => Boolean(deviceData.value?.id) && isDeviceDetailDemo(getDeviceId()))
@@ -155,15 +153,6 @@ const baseComponents: TabComponent[] = [
   }
 ]
 
-const components = ref<TabComponent[]>([])
-
-const tabsRenderKey = ref(0)
-let lastTabsSig = ''
-let lastConfigId = ''
-let detailRequestId = 0
-let deviceETag = ''
-let pendingDeviceUpdate: { etag: string; id: string; key: string; payloadJSON: string } | null = null
-
 function requestedTabKey() {
   if (route.query.tab === 'calculated') return 'calculated'
   const requested = String(route.query.tab ?? '')
@@ -176,75 +165,8 @@ function requestedTabKey() {
     : ''
 }
 
-function getPreferredTabKey() {
-  const requested = requestedTabKey()
-  const keys = components.value.map(item => item.key)
-  if (requested && keys.includes(requested)) return requested
-
-  // Prefer chart first, otherwise telemetry, otherwise the first available.
-  if (keys.includes('chart')) return 'chart'
-  if (keys.includes('telemetry')) return 'telemetry'
-  return components.value[0]?.key || ''
-}
-
-function ensureActiveTab() {
-  const preferredKey = getPreferredTabKey()
-  if (!preferredKey) {
-    tabValue.value = ''
-    return
-  }
-
-  const requested = requestedTabKey()
-  if (requested && components.value.some(item => item.key === requested)) {
-    tabValue.value = requested
-    return
-  }
-
-  const exists = components.value.some(item => item.key === tabValue.value)
-  if (!exists) tabValue.value = preferredKey
-}
-
-function bumpRefreshKey(targetKey: string) {
-  const current = components.value.find(item => item.key === targetKey)
-  if (current) current.refreshKey += 1
-}
-
-// Default active: will be set by ensureActiveTab after data loads
-const tabValue = ref<string>('')
-const showDialog = ref(false)
-const showStatusHistoryDialog = ref(false)
-const tags = ref<string[]>([])
-const detailError = ref('')
-const relatedTemplateError = ref('')
-const importedTemplateName = ref('')
-const updateError = ref('')
-
-const deviceData: any = ref({})
-const structuredLabels = computed(() => Object.entries((deviceData.value?.labels ?? {}) as Record<string, string>))
-const device_type = ref('')
-const name = ref('')
-const device_is_online = ref<number | null>(null)
 const wsUrl = getWebsocketServerUrl() + deviceStatusPath
 const DEVICE_STATUS_INACTIVE_COLOR = 'var(--n-text-color)'
-const runtimeUnregistered = ref(false)
-const runtimeStateError = ref('')
-let onlineFrameVersion = 0
-
-async function refreshRuntimeState(id: string, currentRequestId = detailRequestId) {
-  const stateFrameVersion = ++onlineFrameVersion
-  try {
-    const state = await deviceRuntimeNative.readRuntimeState(id)
-    if (currentRequestId !== detailRequestId || stateFrameVersion !== onlineFrameVersion || id !== getDeviceId()) return
-    runtimeUnregistered.value = state.connectivity === 'unknown' && state.reason === 'runtime_unregistered'
-    runtimeStateError.value = ''
-    device_is_online.value = state.connectivity === 'online' ? 1 : state.connectivity === 'offline' ? 0 : null
-  } catch (error) {
-    if (currentRequestId !== detailRequestId || stateFrameVersion !== onlineFrameVersion || id !== getDeviceId()) return
-    device_is_online.value = null
-    runtimeUnregistered.value = false
-    runtimeStateError.value = error instanceof Error ? error.message : '设备状态读取失败'
-  }
-}
 const { open: subscribeStatus, close: closeStatus } = useWebSocket(wsUrl, {
   immediate: false,
   autoReconnect: { retries: 5, delay: 3000 },
@@ -284,120 +206,6 @@ const editConfig = () => {
   showDialog.value = true
 }
 
-const getDeviceDetail = async () => {
-  const currentRequestId = ++detailRequestId
-  const id = getDeviceId()
-  detailError.value = ''
-  relatedTemplateError.value = ''
-  importedTemplateName.value = ''
-  device_is_online.value = null
-  runtimeUnregistered.value = false
-  runtimeStateError.value = ''
-  if (!id) {
-    detailError.value = '缺少设备 ID。'
-    deviceData.value = {}
-    components.value = []
-    name.value = ''
-    return
-  }
-  try {
-    let { device, etag } = await deviceNative.get(id)
-    if (currentRequestId !== detailRequestId) return
-    let waitForConnector = false
-
-    if (!device.templateId) {
-      void deviceNative
-        .readTemplateBinding(id)
-        .then(({ binding }) => {
-          if (currentRequestId !== detailRequestId) return
-          importedTemplateName.value =
-            binding.importedAccess?.sourceTemplateName || binding.importedAccess?.sourceTemplateId || ''
-        })
-        .catch(error => {
-          if (currentRequestId === detailRequestId)
-            relatedTemplateError.value = error instanceof Error ? error.message : '接入来源读取失败'
-        })
-    }
-    let templateName = ''
-    if (device.templateId) {
-      try {
-        const { template } = await templateNative.get(device.templateId)
-        templateName = template.name
-        waitForConnector = template.configuration.access.mode === 'protocol_connector'
-      } catch (error) {
-        relatedTemplateError.value = error instanceof Error ? error.message : '设备模板名称暂不可读取。'
-      }
-    }
-    // Registration and the first connector poll happen asynchronously after creation.
-    if (waitForConnector && route.query.tab === 'telemetry') {
-      for (let attempt = 0; !device.runtimeRef && attempt < 8; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 500))
-        if (currentRequestId !== detailRequestId) return
-        const latest = await deviceNative.get(id)
-        device = latest.device
-        etag = latest.etag
-      }
-    }
-    if (currentRequestId !== detailRequestId) return
-    deviceETag = etag
-    void refreshRuntimeState(id, currentRequestId)
-    let gatewayName = ''
-    if (device.gatewayId) {
-      try {
-        const { device: gateway } = await deviceNative.get(device.gatewayId)
-        gatewayName = gateway.name
-      } catch {
-        gatewayName = ''
-      }
-    }
-    if (currentRequestId !== detailRequestId) return
-
-    const data = toDeviceDetailView(device, templateName, gatewayName)
-    deviceData.value = data
-    tags.value = [...(device.tags ?? [])]
-    name.value = device.name
-    device_type.value = data.device_type
-
-    // Resolve the initial tab from the pinned model before mounting content.
-    const hasTemplateChart = await resolveTemplateHasChartContent(data.device_config)
-    if (currentRequestId !== detailRequestId) return
-    let filtered = baseComponents.map(item => ({ ...item }))
-    if (!hasTemplateChart) filtered = filtered.filter(item => item.key !== 'chart')
-    if (device.deviceKind !== 'gateway') {
-      filtered = filtered.filter(item => item.key !== 'device-analysis')
-    }
-    if (device.deviceKind === 'subdevice') {
-      filtered = filtered.filter(item => item.key !== 'join')
-    }
-    components.value = filtered
-    ensureActiveTab()
-
-    const nextSig = components.value.map(item => item.key).join('|')
-    const currentConfigId = device.templateId || ''
-    if (nextSig !== lastTabsSig || (lastConfigId && lastConfigId !== currentConfigId)) {
-      const isFirstRender = lastTabsSig === ''
-      lastTabsSig = nextSig
-      lastConfigId = currentConfigId
-      if (!isFirstRender) {
-        await nextTick()
-        tabsRenderKey.value += 1
-      }
-    } else {
-      lastTabsSig = nextSig
-      lastConfigId = currentConfigId
-    }
-
-    if (currentRequestId === detailRequestId) subscribeStatus()
-  } catch (error) {
-    if (currentRequestId === detailRequestId) {
-      detailError.value = error instanceof Error ? error.message : '设备详情加载失败。'
-      deviceData.value = {}
-      components.value = []
-      name.value = ''
-    }
-  }
-}
-
 const resolveTemplateHasChartContent = async (binding: DeviceConfigNativeBinding | null | undefined) => {
   try {
     const resolved = await resolveDeviceNativeModel(binding)
@@ -408,111 +216,46 @@ const resolveTemplateHasChartContent = async (binding: DeviceConfigNativeBinding
   }
 }
 
-const closeModal = async () => {
-  await getDeviceDetail()
-  showDialog.value = false
-}
+const {
+  components, tabsRenderKey, tabValue, showDialog, showStatusHistoryDialog, tags, detailError,
+  relatedTemplateError, importedTemplateName, updateError, deviceData, structuredLabels, device_type,
+  name, device_is_online, runtimeUnregistered, runtimeStateError, refreshRuntimeState, getDeviceDetail,
+  closeModal, save
+} = useDeviceDetail({
+  deviceNative, getDeviceId, requestedTabKey, baseComponents, createKey: nanoid,
+  readRuntime: id => deviceRuntimeNative.readRuntimeState(id),
+  hasChart: resolveTemplateHasChartContent,
+  missingName: () => message.error($t('custom.devicePage.enterDeviceName')),
+  template: id => templateNative.get(id),
+  templateLink: async (id, templateId) => {
+    if (templateId) return
+    const { binding } = await deviceNative.readTemplateBinding(id)
+    return importedTemplateSource(binding.importedAccess)
+  },
+  subscribe: () => subscribeStatus(),
+  disconnect: () => closeStatus()
+})
 const { routerPushByKey } = useRouterPush()
 const clickConfig: () => void = () => {
+  const targetId = deviceData.value?.device_config_id
+  if (!targetId) return
   routerPushByKey('device_config-detail', {
     query: {
-      id: deviceData.value?.device_config_id
+      id: targetId
     }
   })
 }
 const clickGateway = () => {
+  const targetId = deviceData.value?.parent_id
+  if (!targetId) return
   routerPushByKey('device_details', {
     query: {
-      d_id: deviceData.value?.parent_id
+      d_id: targetId
     }
   })
 }
 const showAlarmHistory = ref(false)
 
-onBeforeMount(() => {
-  getDeviceDetail()
-})
-
-watch(
-  () => [route.query.d_id, route.query.tab],
-  async ([newId], [oldId]) => {
-    if (newId !== oldId) {
-      closeStatus()
-      d_id = newId
-      components.value = []
-      tabValue.value = ''
-      await getDeviceDetail()
-      bumpRefreshKey(tabValue.value)
-      return
-    }
-    ensureActiveTab()
-  },
-  { deep: true }
-)
-
-function labelsMatch(actual: Record<string, string>, expected: Record<string, string>) {
-  const sortEntries = (value: Record<string, string>) => Object.entries(value).sort(([a], [b]) => a.localeCompare(b))
-  return JSON.stringify(sortEntries(actual)) === JSON.stringify(sortEntries(expected))
-}
-
-const save = async () => {
-  if (!deviceData.value?.name?.trim()) {
-    message.error($t('custom.devicePage.enterDeviceName'))
-    return
-  }
-  if (!deviceETag) {
-    updateError.value = '设备版本信息已失效，请刷新详情后重试。'
-    return
-  }
-
-  let payload: UpdateDevice
-  try {
-    payload = {
-      name: deviceData.value.name.trim(),
-      description: deviceData.value.description ?? null,
-      tags: normalizeNativeDeviceTags(tags.value)
-    }
-  } catch (error) {
-    updateError.value = error instanceof Error ? error.message : '标签格式无效。'
-    return
-  }
-
-  const id = getDeviceId()
-  const payloadJSON = JSON.stringify(payload)
-  const expectedLabels = { ...((deviceData.value.labels ?? {}) as Record<string, string>) }
-  if (
-    !pendingDeviceUpdate ||
-    pendingDeviceUpdate.id !== id ||
-    pendingDeviceUpdate.etag !== deviceETag ||
-    pendingDeviceUpdate.payloadJSON !== payloadJSON
-  ) {
-    if (!globalThis.crypto?.getRandomValues) {
-      updateError.value = '当前环境无法安全提交修改，请稍后重试。'
-      return
-    }
-    pendingDeviceUpdate = { id, etag: deviceETag, key: nanoid(), payloadJSON }
-  }
-
-  updateError.value = ''
-  try {
-    await deviceNative.update(id, payload, pendingDeviceUpdate.etag, pendingDeviceUpdate.key)
-    const { device: verified, etag } = await deviceNative.get(id)
-    if (
-      verified.name !== payload.name ||
-      verified.description !== payload.description ||
-      JSON.stringify(verified.tags ?? []) !== JSON.stringify(payload.tags ?? []) ||
-      !labelsMatch(verified.labels ?? {}, expectedLabels)
-    ) {
-      throw new Error('保存结果暂未确认，请保留此页面并重试读取。')
-    }
-    deviceETag = etag
-    pendingDeviceUpdate = null
-    showDialog.value = false
-    await getDeviceDetail()
-  } catch (error) {
-    updateError.value = error instanceof Error ? error.message : '设备修改失败，输入内容仍保留。'
-  }
-}
 const getPlatform = computed(() => {
   const { proxy }: any = getCurrentInstance()
   return proxy.getPlatform()

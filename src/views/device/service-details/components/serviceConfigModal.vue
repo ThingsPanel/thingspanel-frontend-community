@@ -1,5 +1,6 @@
 <!-- eslint-disable require-atomic-updates -->
 <script setup lang="tsx">
+import { serviceImportActions, buildDeviceImportList, unboundDeviceNumbers, buildServiceDeviceImportItem } from '@tp/device-management/service-device-import'
 import { tableThemeOverrides } from '@/utils/table-theme'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -7,7 +8,6 @@ import { NAlert, NDataTable, NEmpty, NInput, NSelect } from 'naive-ui'
 import { batchAddServiceMenuList, getSelectServiceMenuList, getServiceListDrop } from '@/service/api/plugin'
 import { getDeviceConfigList } from '@/service/api/device'
 import { $t } from '@/locales'
-import { buildServiceDeviceImportItem } from '@/utils/service-device-import'
 
 const emit = defineEmits(['getList', 'go-back'])
 
@@ -217,7 +217,7 @@ const submitSevice: () => void = async () => {
   }
 
   // 1. Get all selected device numbers
-  const selectedDeviceNumbers = checkedRowKeys.value.filter(key => key && !boundDeviceKeys.value.has(String(key)))
+  const selectedDeviceNumbers = unboundDeviceNumbers(checkedRowKeys.value, boundDeviceKeys.value)
 
   if (!selectedDeviceNumbers || selectedDeviceNumbers.length === 0) {
     window.$message?.success('接入点配置已保存')
@@ -226,21 +226,11 @@ const submitSevice: () => void = async () => {
     return
   }
 
-  const checkedDevicesOnCurrentPageMap = new Map() // Use Map for faster lookup
-
-  pageData.value.tableData.forEach(item => {
-    // Store current page data for lookup
-    checkedDevicesOnCurrentPageMap.set(item.device_number, item)
-  })
-
-  // 3. Build device_list payload. The device template stays optional; preserve
-  // connector-specific mapping fields and stop before the request on invalid JSON.
   let deviceListPayload
   try {
-    deviceListPayload = selectedDeviceNumbers.map(deviceNumber => {
-      const rowData = checkedDevicesOnCurrentPageMap.get(deviceNumber) || selectedDeviceDrafts.value.get(deviceNumber)
-      return buildServiceDeviceImportItem(String(deviceNumber), rowData)
-    })
+    deviceListPayload = buildDeviceImportList(
+      selectedDeviceNumbers, pageData.value.tableData, selectedDeviceDrafts.value, buildServiceDeviceImportItem
+    )
   } catch (error: any) {
     window.$message?.error(error?.message || '设备通信配置无效，未提交设备')
     return
@@ -290,39 +280,10 @@ const submitSevice: () => void = async () => {
     // If errorMessage is still empty, do nothing (suppress common.operationFailed)
   }
 }
-const openModal = async (val: any, row: any, edit: any) => {
-  selectedDeviceDrafts.value = new Map()
-  boundDeviceKeys.value = new Set()
-  checkedRowKeys.value = []
-  queryInfo.value.page = 1
-  accessPointContext.value = {
-    voucher: val,
-    row,
-    edit: !!edit
-  }
-  if (edit) {
-    isEdit.value = edit
-    queryInfo.value.voucher = val
-    serviceModal.value = true
-    getLists()
-    device_config_id.value = row?.id || row
-  } else {
-    queryInfo.value.voucher = val
-    serviceModal.value = true
-    getLists()
-    device_config_id.value = row?.id || row
-  }
-}
-
-const close: () => void = () => {
-  serviceModal.value = false
-  isEdit.value = false
-  checkedRowKeys.value = []
-  selectedDeviceDrafts.value = new Map()
-  boundDeviceKeys.value = new Set()
-  pageData.value.tableData = []
-  accessPointContext.value = null
-}
+const { openModal, close, handleCheck } = serviceImportActions({
+  selectedDeviceDrafts, boundDeviceKeys, checkedRowKeys, accessPointContext,
+  serviceModal, isEdit, device_config_id, pageData, queryInfo, getLists
+})
 
 const backToAccessPointConfig = () => {
   const context = accessPointContext.value
@@ -332,23 +293,6 @@ const backToAccessPointConfig = () => {
     ...context.row,
     voucher: context.voucher
   })
-}
-
-const handleCheck = (rowKeys: any /*, rows: any, meta: any */) => {
-  const selected = new Set<string>(Array.isArray(rowKeys) ? rowKeys : [])
-  pageData.value.tableData.forEach((row: any) => {
-    if (row.is_bind) {
-      boundDeviceKeys.value.add(row.device_number)
-      selectedDeviceDrafts.value.set(row.device_number, { ...row })
-      return
-    }
-    if (selected.has(row.device_number)) {
-      selectedDeviceDrafts.value.set(row.device_number, { ...row })
-    } else {
-      selectedDeviceDrafts.value.delete(row.device_number)
-    }
-  })
-  checkedRowKeys.value = Array.from(new Set([...boundDeviceKeys.value, ...selectedDeviceDrafts.value.keys()]))
 }
 
 defineExpose({ openModal })

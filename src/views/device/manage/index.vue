@@ -1,12 +1,15 @@
 <script setup lang="tsx">
-import { computed, h, onBeforeMount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { createDeviceList } from '@tp/device-management/list-controller'
+import { deviceFilters } from '@tp/device-management/list-filters'
+import { deviceListParams, groupActions, restoreGroupSelection, type DeviceGroupSelection, type GroupScope } from '@tp/device-management/selection'
+import { computed, onBeforeMount, onMounted, ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { DrawerPlacement, StepsProps } from 'naive-ui'
 import { NAlert, NIcon, NTag, NButton, NEllipsis, useMessage } from 'naive-ui'
 import _ from 'lodash'
-import type { TreeSelectOption } from 'naive-ui/es/tree-select/src/interface'
-import { AppsOutline, FolderOpenOutline, FolderOutline, LayersOutline } from '@vicons/ionicons5'
+import DeviceGroupSidebar from '@tp/device-management/DeviceGroupSidebar.vue'
+import { LayersOutline } from '@vicons/ionicons5'
 import { localStg } from '@/utils/storage'
 import { createObservedAttributePoller } from '@/utils/thingsvis/observed-attribute-poller'
 import {
@@ -30,14 +33,11 @@ import { useRouterPush } from '@/hooks/common/router'
 import { $t } from '@/locales'
 import { usePageCache } from '../../../utils/usePageCache'
 
-interface ServiceIds {
-  service_identifier: string
-  service_plugin_id: string
-}
+import { createListServiceSelector, findGroupName } from '@tp/device-management/list-options'
+import { useListCatalog, useSummaryRefresh } from '@tp/device-management/list-catalog'
 
 const addKey = ref()
 const deviceNumber = ref()
-const configOptions = ref<any[]>([])
 const firstCredentialKind = ref<FirstCredentialKind | null>(null)
 const registeredDevice = ref<Device | null>(null)
 const tablePageRef = ref()
@@ -49,83 +49,44 @@ const router: any = useRouter()
 const message = useMessage()
 const initialDeviceConfigId = ref(typeof route.query.deviceConfigId === 'string' ? route.query.deviceConfigId : '')
 
-const secondLevelOptions = ref<DeviceManagement.ServiceData[]>([])
-const selectedFirstLevel = ref<string | null>(null)
-const serviceIds = ref<ServiceIds[]>([])
 const queryOfServiceIdentifier = ref(route.query.service_identifier)
 const queryOfServiceAccessId = ref(route.query.service_access_id)
 const { cache: query, setCache } = usePageCache()
-type DeviceGroupTreeOption = TreeSelectOption & {
-  deviceCount?: number
-  children?: DeviceGroupTreeOption[]
-}
 
-const groupOptions = ref<DeviceGroupTreeOption[]>([])
-const groupTreeError = ref('')
+const {
+  groupOptions, groupTreeError, groupTreeLoading, allDeviceCount, ungroupedDeviceCount, groupStatsError,
+  getDeviceGroupOptions, getDeviceConfigOptions, loadGroupOptions, loadDeviceGroupCounts, configOptions
+} = useListCatalog({
+  tree: depth => deviceGroupNative.tree(depth),
+  templates: query => templateNative.list(query),
+  allTemplates: () => $t('custom.devicePage.allDeviceTemplates'),
+  statistics: () => deviceNative.statistics({}).catch(async error => {
+      if (!(error instanceof DeviceNativeError) || error.status !== 404) throw error
+
+      const [all, ungrouped] = await Promise.all([
+        deviceNative.list({ page: 1, pageSize: 1 }),
+        deviceNative.list({ page: 1, pageSize: 1, groupScope: 'ungrouped' })
+      ])
+      return { total: all.total, ungrouped: ungrouped.total }
+    })
+})
+
 const selectedGroupName = computed(() => {
   if (selectedGroupScope.value === 'ungrouped') return $t('custom.devicePage.ungroupedDevices')
   if (selectedGroupScope.value !== 'group') return $t('custom.devicePage.allDevices')
 
-  const findGroupName = (groups: DeviceGroupTreeOption[]): string | undefined => {
-    for (const group of groups) {
-      if (String(group.key) === selectedGroupId.value) return String(group.label)
-      const nestedName = group.children ? findGroupName(group.children) : undefined
-      if (nestedName) return nestedName
-    }
-    return undefined
-  }
-
-  return findGroupName(groupOptions.value) || $t('custom.devicePage.group')
+  return findGroupName(groupOptions.value, selectedGroupId.value) || $t('custom.devicePage.group')
 })
-const groupTreeLoading = ref(false)
-type GroupScope = 'all' | 'ungrouped' | 'group'
-type DeviceGroupSelection = {
-  scope: GroupScope
-  groupId: string
-}
-const savedGroupSelection = localStg.get('deviceManageGroupSelection') as DeviceGroupSelection | null
-const hasCachedGroupSelection = Boolean(query.group_id || query.group_scope)
-const initialGroupSelection: DeviceGroupSelection = hasCachedGroupSelection
-  ? {
-      scope: query.group_id ? 'group' : query.group_scope === 'ungrouped' ? 'ungrouped' : 'all',
-      groupId: query.group_id ? String(query.group_id) : ''
-    }
-  : savedGroupSelection?.scope === 'group' && savedGroupSelection.groupId
-    ? { scope: 'group', groupId: String(savedGroupSelection.groupId) }
-    : savedGroupSelection?.scope === 'ungrouped'
-      ? { scope: 'ungrouped', groupId: '' }
-      : { scope: 'all', groupId: '' }
+const initialGroupSelection = restoreGroupSelection(
+  query,
+  localStg.get('deviceManageGroupSelection') as DeviceGroupSelection | null
+)
 const selectedGroupId = ref(initialGroupSelection.groupId)
 const selectedGroupScope = ref<GroupScope>(initialGroupSelection.scope)
-const allDeviceCount = ref<number | null>(null)
-const ungroupedDeviceCount = ref<number | null>(null)
-const groupStatsError = ref('')
 const deviceListError = ref('')
 const deviceListRefreshing = ref(false)
+const translateSidebar = $t as (key: string) => string
 const groupPanelVisible = ref(false)
-let deviceListRequestGeneration = 0
-let separateSummaries = false
-let summarySession: string | null | undefined
-let summaryRequest: AbortController | undefined
-type DeviceListRow = ReturnType<typeof deviceListRow> & { summary_pending: boolean }
-
-const renderGroupPrefix = ({ option }: { option: DeviceGroupTreeOption }) =>
-  h(
-    NIcon,
-    {
-      size: 16,
-      depth: option.children?.length ? 2 : 3
-    },
-    {
-      default: () => h(option.children?.length ? FolderOpenOutline : FolderOutline)
-    }
-  )
-
-const renderGroupLabel = ({ option }: { option: DeviceGroupTreeOption }) =>
-  h('span', { class: 'device-group-tree__label' }, [
-    h('span', { class: 'device-group-tree__label-text' }, option.label),
-    typeof option.deviceCount === 'number' ? h('span', { class: 'device-group-tree__count' }, option.deviceCount) : null
-  ])
 
 const onNativeDeviceRegistered = (device: Device, credentialKind: FirstCredentialKind | null) => {
   firstCredentialKind.value = credentialKind
@@ -150,71 +111,6 @@ const openNativeDeviceDetails = () => {
     query: { d_id: device.id, tab: registeredConnector.value ? 'telemetry' : 'join' }
   })
 }
-const getDeviceGroupOptions = async () => {
-  // 将原始数据转换为树形结构
-  function convertTreeNodeToTarget(
-    treeNode: Awaited<ReturnType<typeof deviceGroupNative.tree>>['nodes'][number]
-  ): DeviceGroupTreeOption {
-    const { group, children } = treeNode
-    const targetNode: DeviceGroupTreeOption = {
-      label: group.name,
-      key: String(group.id),
-      deviceCount: group.subtreeDeviceCount
-    }
-
-    if (children && children.length > 0) {
-      targetNode.children = children.map(convertTreeNodeToTarget)
-    }
-
-    return targetNode
-  }
-
-  // 将 TreeNode 数组转换为目标数据结构的数组
-  function convertTreeNodesToTarget(
-    treeNodes: Awaited<ReturnType<typeof deviceGroupNative.tree>>['nodes']
-  ): DeviceGroupTreeOption[] {
-    return treeNodes.map(convertTreeNodeToTarget)
-  }
-
-  const tree = await deviceGroupNative.tree(32)
-  if (tree.truncated) throw new Error('设备分组树超过可读取深度，暂不能完整显示')
-  return convertTreeNodesToTarget(tree.nodes)
-}
-
-const getDeviceConfigOptions = async () => {
-  const options: Array<{
-    id: string
-    name: string
-    deviceKind: string
-    accessMode: string
-    protocol: string
-    modbusDirect: boolean
-    imageAssetId?: string | null
-  }> = []
-  let page = 1
-  let total = Number.POSITIVE_INFINITY
-  while (options.length < total) {
-    const res = await templateNative.list({ page, pageSize: 100 })
-    options.push(
-      ...res.items.map(template => ({
-        id: template.id,
-        name: template.name,
-        imageAssetId: template.imageAssetId,
-        deviceKind: template.configuration?.deviceKind ?? '',
-        accessMode: template.configuration?.access?.mode ?? '',
-        modbusDirect: Array.isArray(template.configuration?.access?.parameters?.CommandRawList),
-        protocol: template.configuration?.access?.protocol ?? ''
-      }))
-    )
-    total = res.total
-    if (res.items.length === 0) break
-    page += 1
-  }
-  configOptions.value = [{ name: $t('custom.devicePage.allDeviceTemplates'), id: '' }, ...options]
-
-  return configOptions.value
-}
-
 const columns_to_show: Ref<any> = ref([
   {
     key: 'name',
@@ -414,9 +310,7 @@ const searchConfigs = ref<SearchConfig[]>([
 ])
 
 const deviceSearchConfigs = computed(() => searchConfigs.value.filter(item => item.key !== 'group_id'))
-const selectedGroupKeys = computed(() =>
-  selectedGroupScope.value === 'group' && selectedGroupId.value ? [selectedGroupId.value] : []
-)
+
 const dropOption = [
   {
     label: () => $t('custom.devicePage.manualAdd'),
@@ -437,203 +331,26 @@ const dropOption = [
 const serviceOptionsFailed = ref(false)
 let serviceOptionsReady: Promise<boolean>
 
-const fetchFirstLevelOptions = async () => {
-  const { data } = await deviceDictProtocolServiceFirstLevel({
-    language_code: localStg.get('lang'),
-    'axios-retry': { retries: 0 },
-    silentError: true
-  })
-
-  const protocolOptions = data.protocol.map(item => ({
-    label: item.name,
-    value: item.service_identifier,
-    type: 'protocol'
-  }))
-
-  const serviceOptions = data.service
-    ? data.service.map(item => {
-        serviceIds.value.push({
-          service_identifier: item.service_identifier,
-          service_plugin_id: item.service_plugin_id
-        })
-
-        return {
-          label: item.name,
-          value: item.service_identifier,
-          type: 'service'
-        }
-      })
-    : []
-
-  searchConfigs.value.map((item: any) => {
-    if (item.key === 'service_identifier') {
-      item.options = [
-        { label: $t('card.anyProtocolService'), value: '' },
-        {
-          type: 'group',
-          label: $t('common.protocol'),
-          key: 'protocol',
-          children: [...protocolOptions]
-        },
-        {
-          type: 'group',
-          label: $t('common.service'),
-          key: 'service',
-          children: [...serviceOptions]
-        }
-      ]
-    }
-    return item
-  })
-}
-
-const loadGroupOptions = async () => {
-  groupTreeLoading.value = true
-  groupTreeError.value = ''
-  try {
-    groupOptions.value = await getDeviceGroupOptions()
-  } catch (error) {
-    console.error('加载设备分组失败:', error)
-    groupOptions.value = []
-    groupTreeError.value = error instanceof Error ? error.message : '设备分组读取失败'
-  } finally {
-    groupTreeLoading.value = false
-  }
-}
-
-const loadDeviceGroupCounts = async () => {
-  try {
-    const statistics = await deviceNative.statistics({}).catch(async error => {
-      if (!(error instanceof DeviceNativeError) || error.status !== 404) throw error
-
-      // Older backends expose totals through the paginated list only.
-      const [all, ungrouped] = await Promise.all([
-        deviceNative.list({ page: 1, pageSize: 1 }),
-        deviceNative.list({ page: 1, pageSize: 1, groupScope: 'ungrouped' })
-      ])
-      return { total: all.total, ungrouped: ungrouped.total }
+const selector = createListServiceSelector({
+  readCatalog: async () => {
+    const { data } = await deviceDictProtocolServiceFirstLevel({
+      language_code: localStg.get('lang'),
+      'axios-retry': { retries: 0 },
+      silentError: true
     })
-    allDeviceCount.value = statistics.total
-    ungroupedDeviceCount.value = statistics.ungrouped
-    groupStatsError.value = ''
-  } catch (error) {
-    console.error('加载设备分组统计失败:', error)
-    allDeviceCount.value = null
-    ungroupedDeviceCount.value = null
-    groupStatsError.value = error instanceof Error ? error.message : '设备统计读取失败'
-  }
-}
-
-function toNativeDeviceFilters(params: Record<string, any>) {
-  const query: Record<string, unknown> = {}
-  if (typeof params.search === 'string' && params.search) query.search = params.search
-  if (typeof params.device_config_id === 'string' && params.device_config_id) query.templateId = params.device_config_id
-  if (typeof params.group_id === 'string' && params.group_id) {
-    query.groupId = params.group_id
-    query.includeDescendants = true
-  }
-  if (params.group_scope === 'ungrouped') query.groupScope = 'ungrouped'
-  if (typeof params.label === 'string' && params.label) query.label = params.label
-  if (params.is_online === 1 || params.is_online === '1') query.connectivity = 'online'
-  if (params.is_online === 0 || params.is_online === '0') query.connectivity = 'offline'
-  if (params.warn_status === 'Y') query.alarmState = 'active'
-  if (params.warn_status === 'N') query.alarmState = 'none'
-  if (params.device_type) {
-    const kind = String(params.device_type)
-    if (kind === '1') query.deviceKind = 'standalone'
-    if (kind === '2') query.deviceKind = 'gateway'
-    if (kind === '3') query.deviceKind = 'subdevice'
-  }
-  const identifier = typeof params.service_identifier === 'string' ? params.service_identifier : ''
-  if (identifier) {
-    const service = serviceIds.value.find(item => item.service_identifier === identifier)
-    if (service) {
-      query.accessWay = 'service'
-      query.providerId = service.service_plugin_id
-      if (typeof params.service_access_id === 'string' && params.service_access_id) {
-        query.serviceInstanceId = params.service_access_id
-      }
-    } else {
-      query.accessWay = 'protocol'
-      query.protocol = identifier.toLowerCase()
-    }
-  }
-  return query
-}
-
-const fetchSecondLevelOptions = async (firstLevelValue, page = 1) => {
-  if (!firstLevelValue) return
-  if (page === 1) {
-    // 清空二级选项
-    secondLevelOptions.value = []
-    searchConfigs.value.map((item: any) => {
-      if (item.key === 'service_access_id') {
-        item.options = []
-      }
-      return item
+    return data
+  },
+  readPage: async (pluginId, page, pageSize) => {
+    const { data } = await deviceDictProtocolServiceSecondLevel({
+      params: { service_plugin_id: pluginId, page, page_size: pageSize }
     })
-  }
-
-  const pluginId = serviceIds.value.filter(item => item.service_identifier === firstLevelValue)[0]?.service_plugin_id
-  const { data } = await deviceDictProtocolServiceSecondLevel({
-    params: {
-      service_plugin_id: pluginId,
-      page,
-      page_size: 100
-    }
-  })
-
-  const { list, total } = data
-  if (page === 1) {
-    secondLevelOptions.value = list
-  } else {
-    secondLevelOptions.value = [...secondLevelOptions.value, ...list]
-  }
-  if (total > secondLevelOptions.value.length) {
-    await fetchSecondLevelOptions(firstLevelValue, page + 1)
-  } else {
-    searchConfigs.value.map((item: any) => {
-      if (item.key === 'service_access_id') {
-        item.options = secondLevelOptions.value.map(item2 => ({
-          label: item2.name,
-          value: item2.id
-        }))
-      }
-      return item
-    })
-  }
-}
-
-const paramsUpdateHandle = async params => {
-  const firstSelected = params.service_identifier
-  if (firstSelected && selectedFirstLevel.value !== firstSelected) {
-    selectedFirstLevel.value = firstSelected
-    const identifierIndex = searchConfigs.value.findIndex(item => item.key === 'service_identifier')
-    const accessIndex = searchConfigs.value.findIndex(item => item.key === 'service_access_id')
-    // 重置二级选项
-    const isService = serviceIds.value.map(item => item.service_identifier).includes(firstSelected)
-    if (isService) {
-      if (accessIndex === -1) {
-        searchConfigs.value.splice(identifierIndex + 1, 0, {
-          key: 'service_access_id',
-          label: '选择二级服务',
-          type: 'select',
-          options: []
-        })
-      } else if (accessIndex > -1) {
-        tablePageRef.value?.forceChangeParamsByKey({
-          service_access_id: null
-        })
-      }
-      await fetchSecondLevelOptions(firstSelected)
-    } else if (accessIndex > -1) {
-      searchConfigs.value.splice(accessIndex, 1)
-      tablePageRef.value?.forceChangeParamsByKey({
-        service_access_id: null
-      })
-    }
-  }
-}
+    return data
+  },
+  translate: key => $t(key)
+}, () => searchConfigs.value, () => tablePageRef.value?.forceChangeParamsByKey({ service_access_id: null }))
+const paramsUpdateHandle = selector.update
+const fetchFirstLevelOptions = selector.load
+const toNativeDeviceFilters = (params: Record<string, unknown>) => deviceFilters(params, selector.services())
 
 const setServiceParams = () => {
   tablePageRef.value?.forceChangeParamsByKey({
@@ -655,91 +372,28 @@ onBeforeMount(async () => {
   if (queryOfServiceIdentifier.value || queryOfServiceAccessId.value) setServiceParams()
 })
 
-function stopSummaryRequest() {
-  summaryRequest?.abort()
-  summaryRequest = undefined
-}
+const { fetchData, refreshDeviceSummaries, stopSummaryRequest, dispose } = createDeviceList({
+  deviceListError,
+  deviceListRefreshing,
+  session: () => localStg.get('token'),
+  rows: () => tablePageRef.value?.dataList,
+  dense: () => tablePageRef.value?.currentViewType === 'dense',
+  requestParams: params => deviceListParams(params, selectedGroupScope.value, selectedGroupId.value, setCache),
+  servicesReady: () => serviceOptionsReady,
+  filters: toNativeDeviceFilters,
+  list: query => deviceNative.list(query as Parameters<typeof deviceNative.list>[0]),
+  summaries: (ids, signal) => deviceNative.summaries(ids, signal),
+  mapRow: deviceListRow,
+  templateName: device => deviceTemplateName({ ...device, device_config_id: device.templateId }),
+  failureMessage: '设备列表读取失败，请刷新重试。',
+  showError: text => message.error(text)
+})
 
-async function refreshDeviceSummaries() {
-  const rows: DeviceListRow[] | undefined = tablePageRef.value?.dataList
-  if (
-    !separateSummaries ||
-    !rows?.length ||
-    deviceListRefreshing.value ||
-    deviceListError.value ||
-    tablePageRef.value?.currentViewType === 'dense' ||
-    summaryRequest ||
-    summarySession !== localStg.get('token')
-  ) {
-    return
-  }
-
-  const generation = deviceListRequestGeneration
-  const request = new AbortController()
-  summaryRequest = request
-  const isCurrent = () =>
-    !request.signal.aborted &&
-    generation === deviceListRequestGeneration &&
-    tablePageRef.value?.dataList === rows &&
-    summarySession === localStg.get('token')
-  const apply = (
-    row: DeviceListRow,
-    runtimeSummary?: DeviceListRow['runtimeSummary'],
-    alarmSummary?: DeviceListRow['alarmSummary']
-  ) => {
-    Object.assign(row, deviceListRow({ ...row, runtimeSummary, alarmSummary }), { summary_pending: false })
-  }
-
-  try {
-    const items = await deviceNative.summaries(
-      rows.map(row => row.id),
-      request.signal
-    )
-    const byId = new Map(items.map(item => [item.id, item]))
-    if (items.length !== rows.length || byId.size !== rows.length || rows.some(row => !byId.has(row.id))) {
-      throw new Error('设备状态响应与当前列表不匹配')
-    }
-    if (!isCurrent()) return
-    for (const row of rows) {
-      const item = byId.get(row.id)
-      apply(row, item?.runtimeSummary ?? undefined, item?.alarmSummary ?? undefined)
-    }
-  } catch {
-    if (isCurrent()) rows.forEach(row => apply(row))
-  } finally {
-    if (summaryRequest === request) summaryRequest = undefined
-  }
-}
-
-watch(
-  () => [tablePageRef.value?.dataList, tablePageRef.value?.currentViewType] as const,
-  ([, viewType]) => {
-    if (viewType === 'dense') stopSummaryRequest()
-    else void refreshDeviceSummaries()
-  }
-)
-
-const summaryRefresh = createObservedAttributePoller({
-  intervalMs: 15000,
-  isVisible: () => !document.hidden && Boolean(tablePageRef.value?.$el?.getClientRects().length),
-  read: async () => {
-    await refreshDeviceSummaries()
-    return {}
-  },
-  push: () => {},
-  onError: error => console.error('Device summary refresh failed', error)
+useSummaryRefresh(tablePageRef, createObservedAttributePoller, {
+  refreshDeviceSummaries, stopSummaryRequest, dispose
 })
 onMounted(() => {
-  summaryRefresh.start()
-  if (initialDeviceConfigId.value) {
-    void activate('bottom', 'hands')
-  }
-})
-
-onUnmounted(() => {
-  summaryRefresh.stop()
-  stopSummaryRequest()
-  deviceListRequestGeneration++
+  if (initialDeviceConfigId.value) void activate('bottom', 'hands')
 })
 
 const topActions = [
@@ -819,112 +473,15 @@ watch(
     }
   }, 500)
 )
-const fetchData = async (params: Record<string, any>) => {
-  const generation = ++deviceListRequestGeneration
-  const session = localStg.get('token')
-  stopSummaryRequest()
-  deviceListRefreshing.value = true
-  deviceListError.value = ''
-  const requestParams = Object.fromEntries(
-    Object.entries(params).filter(([key]) => key !== 'group_id' && key !== 'group_scope')
-  )
-  if (selectedGroupScope.value === 'group' && selectedGroupId.value) {
-    requestParams.group_id = selectedGroupId.value
-  } else if (selectedGroupScope.value === 'ungrouped') {
-    requestParams.group_scope = 'ungrouped'
-  }
-  setCache({
-    ...requestParams,
-    group_id: selectedGroupScope.value === 'group' ? selectedGroupId.value : '',
-    group_scope: selectedGroupScope.value
-  })
-  // A service identifier cannot be classified as a protocol until the provider list is known.
-  if (requestParams.service_identifier) {
-    const ready = await serviceOptionsReady
-    if (generation !== deviceListRequestGeneration || !ready) {
-      const error = new Error('接入方式加载失败，无法应用筛选，请刷新页面重试。')
-      if (generation === deviceListRequestGeneration) {
-        deviceListRefreshing.value = false
-        deviceListError.value = error.message
-      }
-      return { error }
-    }
-  }
-  const filters = toNativeDeviceFilters(requestParams)
-  const summariesFilter = Boolean(filters.connectivity || filters.alarmState)
-  const nativeQuery = {
-    ...filters,
-    includeSummaries: summariesFilter ? undefined : false,
-    page: Number(requestParams.page) || 1,
-    pageSize: Number(requestParams.page_size) || 10
-  }
-  let nativePage: Awaited<ReturnType<typeof deviceNative.list>>
-  try {
-    nativePage = await deviceNative.list(nativeQuery as Parameters<typeof deviceNative.list>[0])
-  } catch (error) {
-    if (generation !== deviceListRequestGeneration) return { error, data: { list: [], total: 0 } }
-    deviceListRefreshing.value = false
-    deviceListError.value = error instanceof Error ? error.message : '设备列表读取失败，请刷新重试。'
-    message.error(error instanceof Error ? error.message : '设备列表读取失败，请刷新重试。')
-    return { error, data: { list: [], total: 0 } }
-  }
-  if (generation !== deviceListRequestGeneration) {
-    return { error: new Error('已忽略过期的设备列表响应'), data: { list: [], total: 0 } }
-  }
-  deviceListRefreshing.value = false
-  deviceListError.value = ''
-  separateSummaries = !summariesFilter
-  summarySession = session
-  return {
-    data: {
-      list: nativePage.items.map(device => ({
-        ...deviceListRow(device),
-        summary_pending: separateSummaries,
-        device_config_name: deviceTemplateName({ device_config_id: device.templateId })
-      })),
-      total: nativePage.total
-    }
-  }
-}
-
-const persistGroupSelection = () => {
-  const selection: DeviceGroupSelection = {
-    scope: selectedGroupScope.value,
-    groupId: selectedGroupScope.value === 'group' ? selectedGroupId.value : ''
-  }
-  localStg.set('deviceManageGroupSelection', selection)
-  setCache({
-    group_id: selection.groupId,
-    group_scope: selection.scope
-  })
-}
-
-const handleGroupSelect = (keys: Array<string | number>) => {
-  selectedGroupScope.value = keys.length ? 'group' : 'all'
-  selectedGroupId.value = keys.length ? String(keys[0]) : ''
-  persistGroupSelection()
-  tablePageRef.value?.handleSearch()
-}
-
-const handleAllGroups = () => {
-  selectedGroupScope.value = 'all'
-  selectedGroupId.value = ''
-  persistGroupSelection()
-  tablePageRef.value?.handleSearch()
-}
-
-const handleUngroupedDevices = () => {
-  selectedGroupScope.value = 'ungrouped'
-  selectedGroupId.value = ''
-  persistGroupSelection()
-  tablePageRef.value?.handleSearch()
-}
-
-const handleFilterReset = () => {
-  selectedGroupScope.value = 'all'
-  selectedGroupId.value = ''
-  persistGroupSelection()
-}
+const { handleGroupSelect, handleAllGroups, handleUngroupedDevices, handleFilterReset } = groupActions(
+  selectedGroupScope,
+  selectedGroupId,
+  (selection, cache) => {
+    localStg.set('deviceManageGroupSelection', selection)
+    setCache(cache)
+  },
+  () => tablePageRef.value?.handleSearch()
+)
 
 const toggleGroupPanel = () => {
   groupPanelVisible.value = !groupPanelVisible.value
@@ -938,69 +495,22 @@ const toggleGroupPanel = () => {
 <template>
   <div class="device-manage-page">
     <div class="device-manage-layout" :class="{ 'device-manage-layout--with-group': groupPanelVisible }">
-      <aside v-if="groupPanelVisible" id="device-group-sidebar" class="device-group-sidebar">
-        <div class="device-group-system">
-          <button
-            type="button"
-            class="device-group-system-item device-group-system-item--root"
-            :class="{ 'device-group-system-item--active': selectedGroupScope === 'all' }"
-            :aria-current="selectedGroupScope === 'all' ? 'page' : undefined"
-            @click="handleAllGroups"
-          >
-            <span class="device-group-system-item__icon" aria-hidden="true">
-              <NIcon size="16"><AppsOutline /></NIcon>
-            </span>
-            <span class="device-group-system-item__label">{{ $t('custom.devicePage.allDevices') }}</span>
-            <span v-if="allDeviceCount !== null" class="device-group-system-item__count">{{ allDeviceCount }}</span>
-          </button>
-          <div class="device-group-system__child">
-            <button
-              type="button"
-              class="device-group-system-item device-group-system-item--child"
-              :class="{ 'device-group-system-item--active': selectedGroupScope === 'ungrouped' }"
-              :aria-current="selectedGroupScope === 'ungrouped' ? 'page' : undefined"
-              @click="handleUngroupedDevices"
-            >
-              <span class="device-group-system-item__icon" aria-hidden="true">
-                <NIcon size="15"><FolderOutline /></NIcon>
-              </span>
-              <span class="device-group-system-item__label">{{ $t('custom.devicePage.ungroupedDevices') }}</span>
-              <span v-if="ungroupedDeviceCount !== null" class="device-group-system-item__count">
-                {{ ungroupedDeviceCount }}
-              </span>
-            </button>
-          </div>
-        </div>
-        <NAlert v-if="groupStatsError" type="error" :bordered="false" class="device-group-stats-error">
-          设备统计暂时无法读取：{{ groupStatsError }}
-        </NAlert>
-        <div class="device-group-divider" aria-hidden="true" />
-        <div class="device-group-tree">
-          <NAlert v-if="groupTreeError" type="error" :bordered="false">
-            {{ groupTreeError }}
-            <NButton text size="small" @click="loadGroupOptions">重试</NButton>
-          </NAlert>
-          <n-spin :show="groupTreeLoading">
-            <n-tree
-              v-if="groupOptions.length && !groupTreeError"
-              block-line
-              selectable
-              :data="groupOptions"
-              :selected-keys="selectedGroupKeys"
-              :default-expand-all="true"
-              :indent="18"
-              show-line
-              key-field="key"
-              label-field="label"
-              children-field="children"
-              :render-prefix="renderGroupPrefix"
-              :render-label="renderGroupLabel"
-              @update:selected-keys="handleGroupSelect"
-            />
-            <n-empty v-else-if="!groupTreeError" size="small" :description="$t('custom.devicePage.noDeviceGroups')" />
-          </n-spin>
-        </div>
-      </aside>
+      <DeviceGroupSidebar
+        v-if="groupPanelVisible"
+        :translate="translateSidebar"
+        :selected-group-scope="selectedGroupScope"
+        :selected-group-id="selectedGroupId"
+        :group-options="groupOptions"
+        :group-tree-loading="groupTreeLoading"
+        :all-device-count="allDeviceCount"
+        :ungrouped-device-count="ungroupedDeviceCount"
+        :group-stats-error="groupStatsError"
+        :group-tree-error="groupTreeError"
+        @retry="loadGroupOptions"
+        @select="handleGroupSelect"
+        @all="handleAllGroups"
+        @ungrouped="handleUngroupedDevices"
+      />
 
       <main class="device-manage-content">
         <data-table-page
@@ -1200,224 +710,6 @@ const toggleGroupPanel = () => {
   grid-template-columns: 236px minmax(0, 1fr);
 }
 
-.device-group-sidebar {
-  position: relative;
-  min-width: 0;
-  height: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px 14px;
-  overflow: auto;
-  background: rgb(var(--primary-color) / 2%);
-  border: 1px solid rgb(var(--primary-color) / 8%);
-  border-radius: 12px;
-}
-
-.device-group-system {
-  position: relative;
-}
-
-.device-group-system-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 36px;
-  padding: 0 10px;
-  color: var(--text-color-2);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  transition:
-    color 0.18s ease,
-    background-color 0.18s ease,
-    transform 0.18s ease;
-}
-
-.device-group-system-item--root {
-  height: 40px;
-  font-weight: 550;
-}
-
-.device-group-system__child {
-  position: relative;
-  margin: 2px 0 0 14px;
-  padding-left: 12px;
-}
-
-.device-group-system__child::before {
-  position: absolute;
-  top: 0;
-  bottom: 17px;
-  left: 2px;
-  width: 1px;
-  content: '';
-  background: rgb(var(--primary-color) / 12%);
-}
-
-.device-group-system-item--child {
-  height: 34px;
-  padding: 0 8px;
-  color: var(--text-color-3);
-  font-size: 12px;
-}
-
-.device-group-system-item:hover {
-  color: var(--primary-color);
-  background: rgb(var(--primary-color) / 7%);
-}
-
-.device-group-system-item--active {
-  color: var(--primary-color);
-  background: rgb(var(--primary-color) / 10%);
-}
-
-.device-group-system-item--child.device-group-system-item--active {
-  background: rgb(var(--primary-color) / 8%);
-}
-
-.device-group-system-item:active {
-  transform: translateY(1px);
-}
-
-.device-group-system-item__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 20px;
-  width: 20px;
-  height: 20px;
-  color: var(--text-color-3);
-}
-
-.device-group-system-item--root .device-group-system-item__icon {
-  flex-basis: 24px;
-  width: 24px;
-  height: 24px;
-  color: var(--primary-color);
-  background: rgb(var(--primary-color) / 8%);
-  border-radius: 6px;
-}
-
-.device-group-system-item__label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.device-group-system-item__count {
-  min-width: 20px;
-  margin-left: auto;
-  color: var(--text-color-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.device-group-system-item--active .device-group-system-item__count {
-  color: var(--primary-color);
-}
-
-.device-group-divider {
-  height: 1px;
-  margin: 12px 8px 10px;
-  background: rgb(var(--primary-color) / 8%);
-}
-
-.device-group-tree {
-  padding: 0;
-}
-
-.device-group-tree :deep(.n-tree) {
-  --n-node-border-radius: 8px;
-}
-
-.device-group-tree :deep(.n-tree-node-wrapper) {
-  padding: 1px 0;
-}
-
-.device-group-tree :deep(.n-tree-node-content) {
-  min-height: 36px;
-  padding: 0 8px 0 4px;
-  color: var(--text-color-2);
-  border-radius: 8px;
-}
-
-.device-group-tree :deep(.n-tree-node-content__prefix) {
-  width: 20px;
-  margin-right: 6px;
-  color: rgb(var(--primary-color) / 68%);
-}
-
-.device-group-tree :deep(.n-tree-node-content__text) {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 450;
-}
-
-.device-group-tree :deep(.device-group-tree__label) {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  width: 100%;
-  line-height: 20px;
-}
-
-.device-group-tree :deep(.device-group-tree__label-text) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.device-group-tree :deep(.device-group-tree__count) {
-  flex: 0 0 auto;
-  min-width: 20px;
-  margin-left: auto;
-  padding-left: 8px;
-  color: var(--text-color-3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.device-group-tree :deep(.n-tree-node-switcher) {
-  color: var(--text-color-3);
-}
-
-.device-group-tree :deep(.n-tree-node-indent::before),
-.device-group-tree :deep(.n-tree-node-indent::after) {
-  border-color: rgb(var(--primary-color) / 12%);
-}
-
-.device-group-tree :deep(.n-tree-node-content:hover) {
-  color: var(--text-color);
-  background: rgb(var(--primary-color) / 7%);
-}
-
-.device-group-tree :deep(.n-tree-node--selected) {
-  color: var(--primary-color);
-  background: rgb(var(--primary-color) / 10%);
-}
-
-.device-group-tree :deep(.n-tree-node--selected .n-tree-node-content) {
-  color: var(--primary-color);
-}
-
-.device-group-tree :deep(.n-tree-node--selected .n-tree-node-content__text) {
-  font-weight: 600;
-}
-
-.device-group-tree :deep(.n-tree-node--selected .n-tree-node-content__prefix),
-.device-group-tree :deep(.n-tree-node--selected .n-tree-node-switcher) {
-  color: var(--primary-color);
-}
-
 .device-manage-content {
   min-width: 0;
   min-height: 0;
@@ -1468,12 +760,6 @@ const toggleGroupPanel = () => {
     display: block;
     height: auto;
     overflow: visible;
-  }
-
-  .device-group-sidebar {
-    height: auto;
-    max-height: 240px;
-    margin-bottom: 12px;
   }
 
   .device-manage-content {

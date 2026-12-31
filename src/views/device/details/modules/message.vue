@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { coerceValueByType } from '@tp/device-management/connection-fields'
 import { computed, getCurrentInstance, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import type { FormInst } from 'naive-ui'
@@ -55,27 +56,6 @@ const normalizeExtendedInfo = (payload: unknown): Array<{ name: string; value: a
   return []
 }
 
-const coerceValueByType = (value: unknown, type: ExtensionInfo['type']) => {
-  if (value === null || value === undefined || value === '') {
-    return undefined
-  }
-
-  switch (type) {
-    case 'Number': {
-      const numberValue = Number(value)
-      return Number.isNaN(numberValue) ? undefined : numberValue
-    }
-    case 'Boolean': {
-      if (typeof value === 'boolean') return value
-      if (value === 'true' || value === 'false') {
-        return value === 'true'
-      }
-      return Boolean(value)
-    }
-    default:
-      return String(value)
-  }
-}
 
 const { query } = useRoute()
 const message = useMessage()
