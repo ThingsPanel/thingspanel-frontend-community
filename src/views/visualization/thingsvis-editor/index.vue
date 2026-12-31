@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fetchDashboardWithRetry } from '~/packages/thingsvis-ui/src/dashboards'
+import { fetchDashboardWithRetry } from '@tp/thingsvis-ui/dashboards'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NBreadcrumb, NBreadcrumbItem } from 'naive-ui'

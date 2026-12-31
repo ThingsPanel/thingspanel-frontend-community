@@ -2,7 +2,7 @@
 import { NButton, NEmpty, NSpace } from 'naive-ui'
 import { dataClearSettingEnabledTypeOptions } from '@/constants/business'
 import { $t } from '@/locales'
-import { useRetentionSettings } from '~/packages/platform-management-ui/src/retention'
+import { useRetentionSettings } from '@tp/platform-management-ui/retention'
 import { tableThemeOverrides } from '@/utils/table-theme'
 const { loading, visible, tableData, columns, formRef, editData, handleSubmit } = useRetentionSettings()
 </script>

@@ -190,7 +190,7 @@ function setTableData(data: UserManagement.User[]) {
   }
 }
 
-import { loadManagementPage } from '~/packages/platform-management-ui/src/management'
+import { loadManagementPage } from '@tp/platform-management-ui/management'
 
 async function getTableData() {
   startLoading()

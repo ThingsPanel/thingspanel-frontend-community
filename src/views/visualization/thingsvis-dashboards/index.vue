@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { createDashboardLoader } from '~/packages/thingsvis-ui/src/dashboards'
+import { createDashboardLoader } from '@tp/thingsvis-ui/dashboards'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { gatewayLink, installations } from '@/views/resource-hub/device/edge-install'
 import DashboardViewer from '../thingsvis-menu-dashboard/index.vue'

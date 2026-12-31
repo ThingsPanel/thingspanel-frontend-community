@@ -35,8 +35,8 @@
 </template>
 
 <script setup lang="ts">
-import { fetchDashboardWithRetry } from '~/packages/thingsvis-ui/src/dashboards'
-import { extractWsFields, mapFieldIds, sanitizeDataSourcesForHostSave } from '~/packages/thingsvis-ui/src/frame'
+import { fetchDashboardWithRetry } from '@tp/thingsvis-ui/dashboards'
+import { extractWsFields, mapFieldIds, sanitizeDataSourcesForHostSave } from '@tp/thingsvis-ui/frame'
 import { loadPickerGroups } from '@/service/api/device-picker'
 import { telemetryDataCurrent } from '@/service/api/device'
 import { fetchLatestReadings } from '@/service/api/latest-readings'

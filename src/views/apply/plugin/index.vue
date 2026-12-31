@@ -18,7 +18,7 @@ import DeviceSettings from './components/DeviceSettings.vue'
 import serviceModal from './components/serviceModal.vue'
 import NotificationAvailablePlugins from '@/views/alarm/notification-group/NotificationAvailablePlugins.vue'
 import NotificationPlugins from './NotificationPlugins.vue'
-import InstallPlugins from './InstallPlugins.vue'
+import InstallPlugins from '@tp/resource-integration/install'
 import McpManagement from '@/views/device/market/McpManagement.vue'
 const router = useRouter()
 const route = useRoute()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { rememberSystemFunctions } from '~/packages/platform-management-ui/src/management'
+import { rememberSystemFunctions } from '@tp/platform-management-ui/management'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { editFunction, getFunction } from '@/service/api/setting'

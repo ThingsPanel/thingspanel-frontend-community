@@ -20,7 +20,7 @@ import { resolveDeviceNativeModel } from '@/views/device/native-model-consumptio
 import { createObservedAttributePoller } from '@/utils/thingsvis/observed-attribute-poller'
 import type { DeviceConfigNativeBinding } from '@/service/api/native-template-binding'
 
-import { normalizeTemplateChartConfig } from '~/packages/thingsvis-ui/src/device-chart'
+import { normalizeTemplateChartConfig } from '@tp/thingsvis-ui/device-chart'
 
 
 const props = defineProps<{

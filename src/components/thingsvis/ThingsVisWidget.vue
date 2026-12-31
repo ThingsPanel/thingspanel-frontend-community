@@ -3,7 +3,7 @@
 </template>
 
 <script setup lang="ts">
-import { fitViewerCanvas } from '~/packages/thingsvis-ui/src/viewer'
+import { fitViewerCanvas } from '@tp/thingsvis-ui/viewer'
 import { buildRequestedAlarmStatusData, DEVICE_ALARM_STATUS_FIELD_IDS } from '@/utils/thingsvis/device-alarms'
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { ThingsVisClient } from '@/utils/thingsvis/sdk/client'

@@ -57,7 +57,7 @@ const pagination: PaginationProps = reactive({
   pageSizes: [10, 15, 20, 25, 30]
 })
 
-import { loadOperationLogs } from '~/packages/platform-management-ui/src/management'
+import { loadOperationLogs } from '@tp/platform-management-ui/management'
 
 const getTableData = async () => {
   const currentRequestId = ++requestId.value
