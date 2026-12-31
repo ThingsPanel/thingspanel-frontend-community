@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { DeviceGroup } from './device-group-native-transport'
+import type { DeviceGroup } from '@tp/device-foundation/group-management/contracts'
 import {
-  acceptDeviceGroupEditorReload,
   canManageDeviceGroups,
   canSubmitDeviceGroupEditor,
   createDeviceGroupEditorState,
@@ -35,7 +34,7 @@ const group: DeviceGroup = {
 test('new child form keeps a specified parent and only uses root for no parent', () => {
   assert.equal(initialParentSelection('parent-1'), 'parent-1')
   assert.equal(initialParentSelection(undefined), ROOT_DEVICE_GROUP_SELECTION)
-  assert.equal(initialParentSelection('0'), ROOT_DEVICE_GROUP_SELECTION)
+  assert.equal(initialParentSelection('0'), '0')
 })
 
 test('only the confirmed tenant administrator role enables group mutations', () => {
@@ -47,18 +46,18 @@ test('only the confirmed tenant administrator role enables group mutations', () 
 test('409/412 conflict preserves draft and ETag and blocks save until explicit reload', () => {
   const original = { group, etag: '"v2"' }
   const draft = { name: 'My unsaved name', parentId: 'parent-1', description: 'Keep these edits' }
-  const conflicted = markDeviceGroupEditorConflict(createDeviceGroupEditorState(original), draft)
+  const conflicted = markDeviceGroupEditorConflict(createDeviceGroupEditorState(original), draft, 'version')
   assert.equal(conflicted.current.etag, '"v2"')
   assert.equal(conflicted.current.group, group)
   assert.deepEqual(conflicted.draft, draft)
-  assert.equal(conflicted.conflict, true)
+  assert.equal(conflicted.conflict, 'version')
   assert.equal(canSubmitDeviceGroupEditor(conflicted), false)
   assert.equal(canSubmitDeviceGroupEditor(null), false)
 
   const latest = { group: { ...group, resourceVersion: 3, name: 'New server name' }, etag: '"v3"' }
-  const reloaded = acceptDeviceGroupEditorReload(latest)
+  const reloaded = createDeviceGroupEditorState(latest)
   assert.equal(reloaded.current.etag, '"v3"')
   assert.equal(reloaded.draft.name, 'New server name')
-  assert.equal(reloaded.conflict, false)
+  assert.equal(reloaded.conflict, null)
   assert.equal(canSubmitDeviceGroupEditor(reloaded), true)
 })

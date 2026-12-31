@@ -7,10 +7,12 @@
  * @LastEditTime: 2024-03-24 16:04:26
 -->
 <script setup lang="tsx">
+import { policyPagination } from '@tp/alarm-notification/policy-table'
+import { alarmLevels } from '@tp/alarm-notification/rules'
 import RequestTrace from '../../notification-record/RequestTrace.vue'
 import { readTrace, explainTrace, traceSource } from '../../notification-record/trace'
 import { alarmLifecycleLabel, canAcknowledgeAlarm } from '@/utils/alarm-presentation'
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, shallowReactive, ref } from 'vue'
 import type { Ref } from 'vue'
 import { NButton, NCard, NEmpty, NFlex, NInput } from 'naive-ui'
 import type { DataTableColumns, PaginationProps } from 'naive-ui'
@@ -132,24 +134,7 @@ const queryData = ref({
   page_size: 10
 })
 const tableData = ref<ColumnsData[]>([])
-const pagination: PaginationProps = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 15, 20, 25, 30],
-  onChange: (page: number) => {
-    pagination.page = page
-    // eslint-disable-next-line @typescript-eslint/no-use-before-define
-    getAlarmHistory()
-  },
-  onUpdatePageSize: (pageSize: number) => {
-    pagination.pageSize = pageSize
-    pagination.page = 1
-    // eslint-disable-next-line @typescript-eslint/no-use-before-define
-    getAlarmHistory()
-  }
-})
+const pagination: PaginationProps = shallowReactive(policyPagination(() => pagination, () => getAlarmHistory()))
 const getAlarmHistory = async () => {
   queryData.value.page = pagination.page as number
   queryData.value.page_size = pagination.pageSize as number
@@ -188,18 +173,11 @@ const alarmStatusOptions = ref([
     label: $t('common.allAlarmLevels'),
     value: ''
   },
-  {
-    label: $t('common.highAlarm'),
-    value: 'H'
-  },
-  {
-    label: $t('common.intermediateAlarm'),
-    value: 'M'
-  },
-  {
-    label: $t('common.lowAlarm'),
-    value: 'L'
-  },
+  ...alarmLevels(key => $t(({
+    'common.high': 'common.highAlarm',
+    'common.middle': 'common.intermediateAlarm',
+    'common.low': 'common.lowAlarm'
+  } as const)[key])),
   {
     label: $t('common.normal'),
     value: 'N'

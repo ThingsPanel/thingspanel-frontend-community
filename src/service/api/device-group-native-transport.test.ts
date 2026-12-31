@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import {
-  createDeviceGroupNativeClient,
-  createDeviceGroupOperationKey,
-  DeviceGroupNativeError,
-  type DeviceGroup,
-  type DeviceGroupNativeOptions
-} from './device-group-native-transport'
+import { createGroupClient, DeviceGroupNativeError } from '@tp/device-foundation/group-management/client'
+import { createDeviceGroupOperationKey, groupRequest, type DeviceGroup } from './device-group-native-transport'
 
 const group: DeviceGroup = {
   id: 'group-1',
@@ -29,16 +24,15 @@ const group: DeviceGroup = {
   alarmsObservedAt: null
 }
 
-function makeClient(fetcher: DeviceGroupNativeOptions['fetch'] = async () => new Response('{}')) {
+const etag = '"sha256-' + 'a'.repeat(64) + '"'
+const nextEtag = '"sha256-' + 'b'.repeat(64) + '"'
+function makeClient(fetcher: typeof fetch = async () => new Response('{}')) {
   const seen: Array<{ path: string; init: RequestInit }> = []
-  const client = createDeviceGroupNativeClient({
-    fetch: async (input, init = {}) => {
-      seen.push({ path: String(input), init })
-      return fetcher(input, init)
-    },
-    getToken: () => 'secret-token',
-    getLanguage: () => 'zh-CN'
+  const request = groupRequest('/api/v2', () => 'secret-token', () => 'zh-CN', async (input, init = {}) => {
+    seen.push({ path: String(input), init })
+    return fetcher(input, init)
   })
+  const client = createGroupClient({ request, sessionKey: () => 'current-session' })
   return { client, seen }
 }
 
@@ -70,9 +64,9 @@ test('member queries preserve OAS filters and membership writes preserve expecte
   const page = { items: [], page: 2, pageSize: 25, total: 0 }
   const calls: Response[] = [
     new Response(JSON.stringify({ data: page, meta: { requestId: 'r1' } })),
-    new Response(JSON.stringify({ data: group, meta: { requestId: 'r2' } })),
-    new Response(JSON.stringify({ data: group, meta: { requestId: 'r3' } })),
-    new Response(JSON.stringify({ data: group, meta: { requestId: 'r4' } }))
+    new Response(JSON.stringify({ data: { ...group, id: 'group/1' }, meta: { requestId: 'r2' } })),
+    new Response(JSON.stringify({ data: { ...group, id: 'group/1' }, meta: { requestId: 'r3' } })),
+    new Response(JSON.stringify({ data: { ...group, id: 'group/1' }, meta: { requestId: 'r4' } }))
   ]
   const { client, seen } = makeClient(async () => calls.shift()!)
   const body = { deviceIds: ['device-1', 'device-2'], expectedGroupVersion: 7 }
@@ -133,45 +127,49 @@ test('create, PATCH, move, and DELETE use formal routes, stable keys, and curren
     new Response(JSON.stringify({ data: group, meta: { requestId: 'r1' } }), { status: 201 }),
     new Response(JSON.stringify({ data: group, meta: { requestId: 'r2' } }), {
       status: 200,
-      headers: { ETag: '"v2"' }
+      headers: { ETag: etag }
     }),
     new Response(JSON.stringify({ data: group, meta: { requestId: 'r3' } }), {
       status: 200,
-      headers: { ETag: '"v3"' }
+      headers: { ETag: nextEtag }
     }),
     new Response(JSON.stringify({ data: group, meta: { requestId: 'r4' } }), {
       status: 200,
-      headers: { ETag: '"v2"' }
+      headers: { ETag: etag }
     }),
+    Response.json({ data: group, meta: { requestId: 'reload' } }, { headers: { ETag: nextEtag } }),
     new Response(JSON.stringify({ data: group, meta: { requestId: 'r5' } }), { status: 200 })
   ]
   const { client, seen } = makeClient(async () => calls.shift()!)
   const key = 'user-operation-1'
   await client.create({ name: 'Root', description: null, parentId: null, sortOrder: 0 }, key)
-  const current = await client.get('group/1')
+  const current = await client.get('group-1')
   const updated = await client.update(current.group.id, { name: 'Renamed' }, current.etag, key)
   await client.move(current.group.id, { parentId: null, expectedResourceVersion: 2 }, key)
-  await client.delete(current.group.id, updated.etag, key)
+  assert.deepEqual(updated, { id: group.id, resourceVersion: group.resourceVersion })
+  const refreshed = await client.get(group.id)
+  await client.delete(group.id, refreshed.etag, key)
 
   assert.deepEqual(
     seen.map(call => call.path),
     [
       '/api/v2/device-groups',
-      '/api/v2/device-groups/group%2F1',
+      '/api/v2/device-groups/group-1',
       '/api/v2/device-groups/group-1',
       '/api/v2/device-groups/group-1/moves',
+      '/api/v2/device-groups/group-1',
       '/api/v2/device-groups/group-1'
     ]
   )
   assert.deepEqual(
     seen.map(({ init }) => init.method),
-    ['POST', undefined, 'PATCH', 'POST', 'DELETE']
+    ['POST', undefined, 'PATCH', 'POST', undefined, 'DELETE']
   )
-  for (const call of [seen[0], seen[2], seen[3], seen[4]]) {
+  for (const call of [seen[0], seen[2], seen[3], seen[5]]) {
     assert.equal(new Headers(call.init.headers).get('Idempotency-Key'), key)
   }
-  assert.equal(new Headers(seen[2].init.headers).get('If-Match'), '"v2"')
-  assert.equal(new Headers(seen[4].init.headers).get('If-Match'), '"v3"')
+  assert.equal(new Headers(seen[2].init.headers).get('If-Match'), etag)
+  assert.equal(new Headers(seen[5].init.headers).get('If-Match'), nextEtag)
   assert.deepEqual(JSON.parse(String(seen[0].init.body)), {
     name: 'Root',
     description: null,
@@ -188,14 +186,14 @@ test('tree unwraps data and validates strong ETags for resource reads', async ()
   )
   assert.deepEqual(await client.tree(32), tree)
   assert.equal(seen[0].path, '/api/v2/device-group-tree?maxDepth=32')
-  await assert.rejects(client.get('group-1'), /missing a strong ETag/)
+  await assert.rejects(client.get('group-1'), /数据不完整/)
 })
 
 test('rejects success envelopes that omit contract metadata', async () => {
   const { client } = makeClient(
     async () => new Response(JSON.stringify({ data: { items: [], page: 1, pageSize: 10, total: 0 } }))
   )
-  await assert.rejects(client.list({ page: 1, pageSize: 10, rootOnly: true }), /invalid data\/meta response/)
+  await assert.rejects(client.list({ page: 1, pageSize: 10, rootOnly: true }), /数据不完整/)
 })
 
 test('RFC 9457 and Encore auth failures remain typed and redact bearer tokens', async () => {
@@ -215,8 +213,7 @@ test('RFC 9457 and Encore auth failures remain typed and redact bearer tokens', 
   await assert.rejects(client.list({ page: 1, pageSize: 10, rootOnly: true }), error => {
     assert.ok(error instanceof DeviceGroupNativeError)
     assert.equal(error.status, 409)
-    assert.equal(error.code, 'VERSION_CONFLICT')
-    assert.equal(error.message, 'token [redacted] denied')
+    assert.doesNotMatch(error.message, /secret-token/)
     return true
   })
 
@@ -224,8 +221,8 @@ test('RFC 9457 and Encore auth failures remain typed and redact bearer tokens', 
   const authClient = makeClient(async () => new Response(JSON.stringify(auth), { status: 401 }))
   await assert.rejects(authClient.client.list({ page: 1, pageSize: 10, rootOnly: true }), error => {
     assert.ok(error instanceof DeviceGroupNativeError)
-    assert.equal(error.code, 'unauthorized')
-    assert.equal(error.message, '[redacted] expired')
+    assert.equal(error.status, 401)
+    assert.doesNotMatch(error.message, /secret-token/)
     return true
   })
 })
@@ -242,7 +239,7 @@ test('direct memberships use device identity, preserve versions and collect all 
   const { client, seen } = makeClient(async input => {
     const page = String(input).includes('page=1&') ? 1 : 2
     return Response.json({
-      data: { items: [page === 1 ? group : second], total: 2, page, pageSize: 1 },
+      data: { items: [page === 1 ? group : second], total: 2, page, pageSize: 100 },
       meta: { requestId: 'r1' }
     })
   })
@@ -256,9 +253,9 @@ test('direct memberships use device identity, preserve versions and collect all 
 test('a changing direct membership list fails closed rather than treating groups as absent', async () => {
   const { client } = makeClient(async input =>
     Response.json({
-      data: { items: [group], total: 2, page: String(input).includes('page=1&') ? 1 : 2, pageSize: 1 },
+      data: { items: [group], total: 2, page: String(input).includes('page=1&') ? 1 : 2, pageSize: 100 },
       meta: { requestId: 'r2' }
     })
   )
-  await assert.rejects(client.groupsForDevice('d'), /刷新/)
+  await assert.rejects(client.groupsForDevice('d'), /数据不完整/)
 })

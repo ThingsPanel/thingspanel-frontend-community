@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
-import ModelImpact from '../../../packages/device-foundation/src/ModelImpact.vue'
+import ModelImpact from '@tp/device-foundation/ModelImpact.vue'
 
 const preview = {
   templateName: '温湿度模板', before: { modelId: 'a', publishedRevision: 1 },

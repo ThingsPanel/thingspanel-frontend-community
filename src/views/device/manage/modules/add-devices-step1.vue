@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { nanoid } from '@sa/utils'
 import RegistrationGroups from '@tp/device-foundation/RegistrationGroups.vue'
-import { initialRegistrationGroups, loadRegistrationGroups, registrationGroupMessages } from '@tp/device-foundation/groups'
+import { initialRegistrationGroups, registrationGroupMessages } from '@tp/device-foundation/groups'
 import { useAppStore } from '@/store/modules/app'
 import RegistrationFields from '@tp/device-management/RegistrationFields.vue'
 import { useRegistrationTemplates } from '@tp/device-management/registration-templates'
-import { deviceGroupNative } from '@/service/api/device-group-native'
+import { deviceGroupNative, groupAccess } from '@/service/api/device-group-native'
 import { computed, onMounted, ref, watch } from 'vue'
 import type { FormInst } from 'naive-ui'
 import { useDialog, useMessage } from 'naive-ui'
@@ -34,7 +34,6 @@ const props = defineProps<{
 const appStore = useAppStore()
 const groupText = computed(() => registrationGroupMessages(appStore.locale))
 const initialGroupIds = ref<string[]>([])
-const loadGroups = () => loadRegistrationGroups(query => deviceGroupNative.list(query))
 const formRef = ref<FormInst | null>(null)
 const message = useMessage()
 const dialog = useDialog()
@@ -356,7 +355,7 @@ onMounted(() => {
           <n-form-item :label="groupText.label">
             <RegistrationGroups
               v-model:value="initialGroupIds"
-              :load="loadGroups"
+              :list="deviceGroupNative.list" :access="groupAccess"
               :locale="appStore.locale"
               :disabled="creating || Boolean(createAttempt || confirmedDevice)"
             />

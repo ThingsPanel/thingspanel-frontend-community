@@ -15,7 +15,7 @@ import {
 } from './device-group-delete-state'
 
 test('unknown delete keeps the original ETag and key through later authorization or conflict errors', () => {
-  syncDeviceGroupDeleteSession(true, 'user-a', 'tenant-a')
+  syncDeviceGroupDeleteSession('user-a:tenant-a')
   const generation = getDeviceGroupDeleteSessionGeneration()
   createDeviceGroupDeleteIntent('group-a', '"v7"', 'delete-key-0001', generation)
   assert.equal(failDeviceGroupDelete('group-a', undefined, generation).retained, true)
@@ -71,7 +71,7 @@ test('token refresh for the same user and tenant preserves the same pending dele
   const generation = getDeviceGroupDeleteSessionGeneration()
   const intent = createDeviceGroupDeleteIntent('group-token-refresh', '"v3"', 'same-actor-key', generation)
   failDeviceGroupDelete('group-token-refresh', undefined, generation)
-  assert.equal(syncDeviceGroupDeleteSession(true, 'user-a', 'tenant-a'), false)
+  assert.equal(syncDeviceGroupDeleteSession('user-a:tenant-a'), false)
   assert.equal(getDeviceGroupDeleteSessionGeneration(), generation)
   assert.equal(getDeviceGroupDeleteIntent('group-token-refresh'), intent)
 })
@@ -88,7 +88,7 @@ test('old account late ETag read cannot create or reuse an intent after session 
     () => 'old-account-key',
     oldGeneration
   )
-  assert.equal(syncDeviceGroupDeleteSession(true, 'user-b', 'tenant-b'), true)
+  assert.equal(syncDeviceGroupDeleteSession('user-b:tenant-b'), true)
   finishGet('"old-account-etag"')
   await assert.rejects(pending, DeviceGroupDeleteSessionChangedError)
   assert.equal(isCurrentDeviceGroupDeleteSession(oldGeneration), false)

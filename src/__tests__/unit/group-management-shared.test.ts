@@ -1,9 +1,9 @@
 import { defineComponent, h, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import GroupMemberPicker from '../../../packages/device-foundation/src/group-management/GroupMemberPicker.vue'
-import { provideGroupManagement, type GroupManagementHost } from '../../../packages/device-foundation/src/group-management/context'
-import { createOrReuseDeviceGroupMembershipIntent } from '../../../packages/device-foundation/src/group-management/membership-state'
+import GroupMemberPicker from '@tp/device-foundation/group-management/GroupMemberPicker.vue'
+import { provideGroupManagement, type GroupManagementHost } from '@tp/device-foundation/group-management/context'
+import { createOrReuseDeviceGroupMembershipIntent } from '@tp/device-foundation/group-management/membership-state'
 
 vi.mock('naive-ui', async importOriginal => ({
   ...await importOriginal<typeof import('naive-ui')>(),
@@ -13,10 +13,16 @@ const table = defineComponent({ name: 'TestTable', props: ['data', 'columns'], t
 function renderPicker(roles: string[], list = vi.fn().mockResolvedValue({ items: [], total: 0 })) {
   const addMembers = vi.fn()
   const host = {
-    useAuthStore: () => ({ token: 'test', userInfo: { id: 'user', tenantId: 'tenant', roles } }),
-    deviceNative: { list }, deviceGroupNative: { addMembers },
-    $t: (key: string) => key, tableThemeOverrides: {}, createDeviceGroupOperationKey: () => 'key',
-    DeviceGroupNativeError: class extends Error {}, useDelayedListLoading: () => ref(false)
+    access: { sessionKey: () => 'session', permissionsFor: () => ({
+      canRead: true, canReadMembers: true, canAddMembers: roles.includes('TENANT_ADMIN')
+    }) },
+    request: async (path: string, init: RequestInit) => {
+      if (init.method === 'POST') return addMembers()
+      const data = await list(path)
+      return Response.json({ data: { ...data, page: 1, pageSize: 5 }, meta: { requestId: 'r1' } })
+    },
+    $t: (key: string) => key, tableThemeOverrides: {}, createDeviceGroupOperationKey: () => 'device-key',
+    useDelayedListLoading: () => ref(false)
   } as unknown as GroupManagementHost
   const root = defineComponent({ setup() {
     provideGroupManagement(host)
@@ -31,19 +37,20 @@ function renderPicker(roles: string[], list = vi.fn().mockResolvedValue({ items:
 }
 
 describe('shared group management', () => {
-  it('member picker consumes the host device service without changing its v2 query', async () => {
+  it('member picker only requests authorized candidates from this group', async () => {
     const { wrapper, list } = renderPicker(['TENANT_ADMIN'])
     try {
       await flushPromises()
-      expect(list).toHaveBeenCalledWith({ page: 1, pageSize: 5, search: undefined })
+      expect(list).toHaveBeenCalledWith('/api/v2/device-groups/group-1/member-candidates?page=1&pageSize=5')
       expect(wrapper.findComponent(table).props('data')).toEqual([])
     } finally { wrapper.unmount() }
   })
   it('does not expose member confirmation to a user without management permission', async () => {
-    const { wrapper, addMembers } = renderPicker(['USER'])
+    const { wrapper, addMembers, list } = renderPicker(['USER'])
     try {
       await flushPromises()
       expect(wrapper.text()).not.toContain('custom.groupPage.confirm')
+      expect(list).not.toHaveBeenCalled()
       expect(addMembers).not.toHaveBeenCalled()
     } finally { wrapper.unmount() }
   })
