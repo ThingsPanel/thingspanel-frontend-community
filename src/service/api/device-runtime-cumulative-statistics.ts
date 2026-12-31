@@ -1,29 +1,7 @@
+export type { CumulativeDeviceStatistics } from '@tp/device-management/diagnostics'
 import { localStg } from '@/utils/storage'
 import { createMetadataNativeRequester } from './metadata-native-http'
-import type { DiagnosticCounter } from './device-diagnostics-native-transport'
-
-export interface CumulativeDeviceStatistics {
-  uplink: DiagnosticCounter
-  downlink: DiagnosticCounter
-  storage: DiagnosticCounter
-}
-
-function cumulativeCounter(value: unknown): DiagnosticCounter {
-  if (value && typeof value === 'object' && 'success' in value && 'total' in value) {
-    const { success, total } = value
-    if (
-      typeof success === 'number' &&
-      typeof total === 'number' &&
-      Number.isSafeInteger(success) &&
-      Number.isSafeInteger(total) &&
-      success >= 0 &&
-      total >= success
-    ) {
-      return { success, total, complete: true, successRate: total > 0 ? success / total : null }
-    }
-  }
-  return { success: null, total: null, successRate: null, complete: false }
-}
+import { cumulativeStatistics, type CumulativeDeviceStatistics } from '@tp/device-management/diagnostics'
 
 export async function readCumulativeDeviceStatistics(deviceId: string): Promise<CumulativeDeviceStatistics | null> {
   const request = createMetadataNativeRequester({
@@ -39,11 +17,7 @@ export async function readCumulativeDeviceStatistics(deviceId: string): Promise<
       { method: 'GET', cache: 'no-store', signal: AbortSignal.timeout(3000) }
     )
     if (data?.deviceId !== deviceId || !data.stats) return null
-    return {
-      uplink: cumulativeCounter(data.stats.uplink),
-      downlink: cumulativeCounter(data.stats.downlink),
-      storage: cumulativeCounter(data.stats.storage)
-    }
+    return cumulativeStatistics(data.stats)
   } catch {
     return null
   }

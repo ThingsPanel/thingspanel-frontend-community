@@ -54,9 +54,7 @@ const notificationApiConfigured = Boolean(import.meta.env.VITE_NOTIFICATION_API_
 const { locale } = useI18n()
 const tx = (zh: string, en: string) => (locale.value.toLowerCase().startsWith('zh') ? zh : en)
 function notificationErrorMessage(error: unknown, zhFallback: string, enFallback: string) {
-  if (error instanceof NotificationServiceUnavailableError)
-    return tx('通知服务暂不可用，请稍后重试。', 'The notification service is temporarily unavailable. Try again later.')
-  return error instanceof Error ? error.message : tx(zhFallback, enFallback)
+  return notificationMessage(error, error instanceof NotificationServiceUnavailableError, tx, zhFallback, enFallback)
 }
 const capabilities = computed(() => getNotificationUiCapabilities())
 const rows = ref<NotificationV2.GroupView[]>([])
@@ -115,9 +113,9 @@ function resetDraft() {
   selectedGroup.value = null
 }
 
-function groupFieldId(field: string, bindingId?: string) {
-  return `notification-group-${bindingId ? `${encodeURIComponent(bindingId)}-` : ''}${encodeURIComponent(field)}`
-}
+import { createGroupFields, createMemberSearch, isAppChannel, appAlarmTemplate, matchesAppAlarm } from '@tp/alarm-notification/group-editor'
+const { groupFieldId, groupFieldAriaProps, groupInputProps, focusFirstInvalidGroupField } =
+  createGroupFields(bindings, bindingErrors, bindingErrorFields, groupFieldLabel, nextTick)
 function groupFieldLabel(field: string) {
   const labels: Record<string, [string, string]> = {
     name: ['方案名称', 'Policy name'],
@@ -135,21 +133,6 @@ function groupFieldLabel(field: string) {
   }
   const label = labels[field]
   return label ? tx(label[0], label[1]) : field
-}
-function groupFieldAriaProps(field: string, bindingId?: string) {
-  const error = bindingId ? bindingErrors.value[bindingId] : bindingErrors.value.name
-  const errorField = bindingId ? bindingErrorFields.value[bindingId] : 'name'
-  const invalid = Boolean(error && (!bindingId || errorField === field)) || undefined
-  return {
-    id: groupFieldId(field, bindingId),
-    'aria-label': groupFieldLabel(field),
-    'aria-invalid': invalid,
-    'aria-describedby':
-      error && (!bindingId || errorField === field) ? `${groupFieldId(field, bindingId)}-error` : undefined
-  }
-}
-function groupInputProps(field: string, bindingId?: string) {
-  return groupFieldAriaProps(field, bindingId)
 }
 
 function bindingControlForErrorPath(path: string) {
@@ -169,24 +152,6 @@ function bindingControlForErrorPath(path: string) {
   return 'instance'
 }
 
-function focusFirstInvalidGroupField() {
-  const invalidField = bindingErrors.value.name
-    ? groupFieldId('name')
-    : bindings.value
-        .map(binding => {
-          const field = bindingErrorFields.value[binding.bindingId]
-          return field ? groupFieldId(field, binding.bindingId) : ''
-        })
-        .find(Boolean)
-  if (!invalidField) return
-  void nextTick(() => {
-    const root = document.getElementById(invalidField)
-    const control = root?.matches('input, select, textarea, button, [tabindex]')
-      ? root
-      : root?.querySelector<HTMLElement>('input, select, textarea, button, [tabindex]')
-    control?.focus()
-  })
-}
 
 const policyId = ref<string | null>(null)
 async function policySaved() {
@@ -326,6 +291,8 @@ function addBinding() {
   templateMappings[item.bindingId] = []
 }
 
+import { createMemberEditor, notificationMessage } from '@tp/alarm-notification/workflow'
+
 function removeBinding(bindingId: string) {
   bindings.value = bindings.value.filter(binding => binding.bindingId !== bindingId)
   delete bindingErrors.value[bindingId]
@@ -333,63 +300,19 @@ function removeBinding(bindingId: string) {
 }
 
 function isAppInstance(binding: NotificationV2.GroupBinding) {
-  const instance = instances.value.find(item => item.id === binding.instanceId)
-  const plugin = plugins.value.find(item => item.id === instance?.pluginRegistrationId)
-  return plugin?.pluginId === 'thingspanel.unipush' && plugin.pluginVersion === '2.0.0'
+  return isAppChannel(binding.instanceId, instances.value, plugins.value)
 }
 function useAppAlarm(binding: NotificationV2.GroupBinding) {
   const userId = binding.recipientSource.kind === 'member' ? binding.recipientSource.userId : ''
   binding.recipientSource = { kind: 'member', userId, contactField: 'appDevice' }
-  const paramsMapping = { title: 'subject', text: 'text', alarmId: 'alarmId', alarmKind: 'alarmKind' }
+  const { paramsMapping } = appAlarmTemplate()
   binding.contentBinding = { kind: 'template', templateId: 'device_alarm', locale: 'zh-CN', paramsMapping }
   templateMappings[binding.bindingId] = mappingRows(binding.contentBinding)
 }
 
-function selectedMembers(binding: NotificationV2.GroupBinding): string[] {
-  return (
-    memberSelections[binding.bindingId] ??
-    (binding.recipientSource.kind === 'member' && binding.recipientSource.userId
-      ? [binding.recipientSource.userId]
-      : [])
-  )
-}
-
-function updateMembers(binding: NotificationV2.GroupBinding, values: string[] | null) {
-  const members = [...new Set(values || [])]
-  if (binding.recipientSource.kind !== 'member') return
-  const ids = (memberBindingIds[binding.bindingId] ??= {})
-  if (binding.recipientSource.userId && !ids[binding.recipientSource.userId])
-    ids[binding.recipientSource.userId] = binding.bindingId
-  members.forEach(userId => {
-    ids[userId] ??= notificationV2.createIdempotencyKey()
-  })
-  memberSelections[binding.bindingId] = members
-  binding.recipientSource.userId = members[0] || ''
-}
-
-function groupMemberBindings(items: NotificationV2.GroupBinding[]) {
-  const grouped: NotificationV2.GroupBinding[] = []
-  const representatives = new Map<string, NotificationV2.GroupBinding>()
-  items.forEach(binding => {
-    if (binding.recipientSource.kind !== 'member') {
-      grouped.push(binding)
-      return
-    }
-    const { userId, contactField } = binding.recipientSource
-    const key = JSON.stringify([binding.instanceId, contactField, binding.contentBinding])
-    const existing = representatives.get(key)
-    if (existing && !memberSelections[existing.bindingId].includes(userId)) {
-      memberSelections[existing.bindingId].push(userId)
-      memberBindingIds[existing.bindingId][userId] = binding.bindingId
-      return
-    }
-    grouped.push(binding)
-    representatives.set(key, binding)
-    memberSelections[binding.bindingId] = userId ? [userId] : []
-    memberBindingIds[binding.bindingId] = userId ? { [userId]: binding.bindingId } : {}
-  })
-  return grouped
-}
+const { selectedMembers, updateMembers, groupMemberBindings } = createMemberEditor<NotificationV2.GroupBinding>(
+  memberSelections, memberBindingIds, () => notificationV2.createIdempotencyKey()
+)
 
 function instanceOf(binding: NotificationV2.GroupBinding) {
   return instances.value.find(i => i.id === binding.instanceId)
@@ -459,21 +382,7 @@ function changeInstance(binding: NotificationV2.GroupBinding, id: string) {
 }
 
 function isAppAlarmPreset(binding: NotificationV2.GroupBinding) {
-  if (
-    !isAppInstance(binding) ||
-    binding.recipientSource.kind !== 'member' ||
-    binding.recipientSource.contactField !== 'appDevice'
-  )
-    return false
-  const content = binding.contentBinding
-  const expected = { title: 'subject', text: 'text', alarmId: 'alarmId', alarmKind: 'alarmKind' }
-  return (
-    content.kind === 'template' &&
-    content.templateId === 'device_alarm' &&
-    content.locale === 'zh-CN' &&
-    Object.keys(content.paramsMapping).length === 4 &&
-    Object.entries(expected).every(([key, value]) => content.paramsMapping[key] === value)
-  )
+  return matchesAppAlarm(isAppInstance(binding), binding.recipientSource, binding.contentBinding)
 }
 
 function policyState(row: NotificationV2.GroupView): {
@@ -589,23 +498,9 @@ function recipientGroupOptions(binding: NotificationV2.GroupBinding) {
   })
 }
 
-async function searchMembers(query = '') {
-  const generation = ++memberSearchGeneration.value
-  memberError.value = ''
-  memberLoading.value = true
-  try {
-    const response = await getUserList({ page: 1, page_size: 50, name: query })
-    if (generation !== memberSearchGeneration.value) return
-    const users = response?.data?.list || []
-    memberOptions.value = users.map(user => ({ label: user.name || user.user_id, value: user.user_id }))
-  } catch {
-    if (generation !== memberSearchGeneration.value) return
-    memberOptions.value = []
-    memberError.value = tx('成员列表加载失败，请重试。', 'Could not load members. Try again.')
-  } finally {
-    if (generation === memberSearchGeneration.value) memberLoading.value = false
-  }
-}
+const searchMembers = createMemberSearch({
+  memberSearchGeneration, memberError, memberLoading, memberOptions, getUserList, tx
+})
 
 // Only an inactive native policy with a confirmed publication state may
 // release its last channel without requiring a replacement account.

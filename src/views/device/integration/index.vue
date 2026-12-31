@@ -3,6 +3,7 @@ import { onUnmounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import type { PaginationProps } from 'naive-ui'
 import _ from 'lodash'
+import { servicePageLoader } from '@tp/device-management/service-device-import'
 import { getServiceList } from '@/service/api/device'
 import DevCardItem from '@/components/dev-card-item/index.vue'
 import AdvancedListLayout from '@/components/list-page/index.vue'
@@ -24,22 +25,7 @@ const queryParams = reactive({
 const deviceTemplateList = ref([] as any[])
 const dataTotal = ref(0)
 
-const getData = async () => {
-  loading.value = true
-  try {
-    const res = await getServiceList({
-      page: pagination.page as number,
-      ...queryParams
-    })
-    if (!res.error) {
-      deviceTemplateList.value = res.data.list
-      dataTotal.value = res.data.total
-      pagination.pageCount = Math.max(1, Math.ceil(res.data.total / Number(queryParams.page_size)))
-    }
-  } finally {
-    loading.value = false
-  }
-}
+const getData = servicePageLoader({ loading, pagination, queryParams, deviceTemplateList, dataTotal, getServiceList })
 
 getData()
 

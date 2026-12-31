@@ -2,17 +2,13 @@
 import DeviceActions from '../shared/DeviceActions.vue'
 import ResourceHubNav from '@/components/ResourceHubNav.vue'
 import { useRoute, useRouter } from 'vue-router'
-import { onMounted, ref, computed, h, onActivated } from 'vue'
-import { NButton, NInput, NIcon, NPagination, NDataTable, NTag, NSpace, NEmpty, NModal } from 'naive-ui'
+import { computed, h } from 'vue'
+import { NButton, NInput, NIcon, NPagination, NDataTable, NTag, NEmpty } from 'naive-ui'
 import { IosSearch } from '@vicons/ionicons4'
 import { templateNative, type DeviceAccessTemplate } from '@/service/api/template-native'
-import { TemplateNativeError } from '@/service/api/template-native-transport'
+import { useTemplateCatalog } from '@tp/device-management/template-catalog'
+import TemplateCopy from '@tp/device-management/TemplateCopy.vue'
 import { newIdempotencyKey } from '@/service/api/device-write-attempt'
-import {
-  templateCopyErrorMessage,
-  templateDeleteErrorMessage,
-  templateInUseMessage
-} from '@/service/api/template-delete'
 import { fileAssetsNative } from '@/service/api/file-assets-native'
 import { useAuthStore } from '@/store/modules/auth'
 import { canManageDeviceGroups } from '@/service/api/device-group-editor-state'
@@ -31,20 +27,6 @@ const { routerPushByKey } = useRouterPush()
 const authStore = useAuthStore()
 const canWrite = computed(() => canManageDeviceGroups(authStore.userInfo.roles))
 
-// 查询参数
-const queryData = ref({
-  page: 1,
-  pageSize: 10,
-  name: ''
-})
-
-// 数据
-const deviceConfigList = ref([] as GatewayTemplateRow[])
-const dataTotal = ref(0)
-const loading = ref(false)
-const listError = ref('')
-const coverUrls = ref<Record<string, string>>({})
-let requestSequence = 0
 type GatewayTemplateRow = DeviceAccessTemplate & { gatewayInstallation?: Installation }
 
 function installedTemplateRow(record: Installation): GatewayTemplateRow {
@@ -77,104 +59,57 @@ function matchesInstalledTemplate(row: GatewayTemplateRow, keyword: string) {
     .some(value => String(value || '').toLowerCase().includes(keyword.toLowerCase()))
 }
 
-async function loadCoverUrls(items: DeviceAccessTemplate[], sequence: number) {
-  const assetIds = [...new Set(items.map(item => item.imageAssetId).filter((id): id is string => Boolean(id)))]
-  const urls: Record<string, string> = {}
-  let cursor = 0
-  const worker = async () => {
-    while (cursor < assetIds.length) {
-      const assetId = assetIds[cursor++]
-      try {
-        const { asset } = await fileAssetsNative.get(assetId)
-        if (asset.downloadUrl) urls[assetId] = asset.downloadUrl
-      } catch {
-        // A missing or expired cover falls back to the standard template image.
-      }
-    }
+async function loadPage(page: number, pageSize: number, keyword: string) {
+  const [installedRecords, firstPage] = await Promise.all([
+    installations().catch(() => []),
+    templateNative.list({
+      page: 1,
+      pageSize,
+      ...(keyword ? { search: keyword } : {})
+    })
+  ])
+  const installedRows: GatewayTemplateRow[] = [...new Map<string, GatewayTemplateRow>(
+    installedRecords.map(record => [record.local_template_id, installedTemplateRow(record)] as const)
+  ).values()]
+    .filter(row => matchesInstalledTemplate(row, keyword))
+    .filter(row => !firstPage.items.some(item => item.id === row.id))
+  const offset = (page - 1) * pageSize
+  const pageInstalled = installedRows.slice(offset, offset + pageSize)
+  const remainingCount = pageSize - pageInstalled.length
+  const nativeOffset = Math.max(0, offset - installedRows.length)
+  const nativeStartPage = Math.floor(nativeOffset / pageSize) + 1
+  let nativeItems: DeviceAccessTemplate[] = []
+  let nativeTotal = firstPage.total
+  let remotePage = nativeStartPage
+  let remoteOffset = nativeOffset % pageSize
+  while (nativeItems.length < remainingCount && remotePage <= Math.ceil(nativeTotal / pageSize)) {
+    const result = remotePage === 1 ? firstPage : await templateNative.list({
+      page: remotePage,
+      pageSize,
+      ...(keyword ? { search: keyword } : {})
+    })
+    nativeTotal = result.total
+    nativeItems.push(...result.items.slice(remoteOffset, remoteOffset + remainingCount - nativeItems.length))
+    if (!result.items.length) break
+    remoteOffset = 0
+    remotePage += 1
   }
-  await Promise.all(Array.from({ length: Math.min(4, assetIds.length) }, () => worker()))
-  if (sequence === requestSequence) {
-    coverUrls.value = Object.fromEntries(
-      items.flatMap(item => {
-        const url = item.imageAssetId ? urls[item.imageAssetId] : undefined
-        return url ? [[item.id, url]] : []
-      })
-    )
-  }
+  return { items: [...pageInstalled, ...nativeItems], total: installedRows.length + nativeTotal }
 }
 
-// 获取数据
-const getData = async () => {
-  const sequence = ++requestSequence
-  loading.value = true
-  listError.value = ''
-  try {
-    const pageSize = queryData.value.pageSize
-    const keyword = queryData.value.name.trim()
-    const [installedRecords, firstPage] = await Promise.all([
-      installations().catch(() => []),
-      templateNative.list({
-        page: 1,
-        pageSize,
-        ...(keyword ? { search: keyword } : {})
-      })
-    ])
-    const installedRows: GatewayTemplateRow[] = [...new Map<string, GatewayTemplateRow>(
-      installedRecords.map(record => [record.local_template_id, installedTemplateRow(record)] as const)
-    ).values()]
-      .filter(row => matchesInstalledTemplate(row, keyword))
-      .filter(row => !firstPage.items.some(item => item.id === row.id))
-    const offset = (queryData.value.page - 1) * pageSize
-    const pageInstalled = installedRows.slice(offset, offset + pageSize)
-    const remainingCount = pageSize - pageInstalled.length
-    const nativeOffset = Math.max(0, offset - installedRows.length)
-    const nativeStartPage = Math.floor(nativeOffset / pageSize) + 1
-    let nativeItems: DeviceAccessTemplate[] = []
-    let nativeTotal = firstPage.total
-    let remotePage = nativeStartPage
-    let remoteOffset = nativeOffset % pageSize
-    while (nativeItems.length < remainingCount && remotePage <= Math.ceil(nativeTotal / pageSize)) {
-      const result = remotePage === 1 ? firstPage : await templateNative.list({
-        page: remotePage,
-        pageSize,
-        ...(keyword ? { search: keyword } : {})
-      })
-      nativeTotal = result.total
-      nativeItems.push(...result.items.slice(remoteOffset, remoteOffset + remainingCount - nativeItems.length))
-      if (!result.items.length) break
-      remoteOffset = 0
-      remotePage += 1
-    }
-    if (sequence === requestSequence) {
-      deviceConfigList.value = [...pageInstalled, ...nativeItems]
-      dataTotal.value = installedRows.length + nativeTotal
-      coverUrls.value = {}
-      void loadCoverUrls(deviceConfigList.value, sequence)
-    }
-  } catch (error) {
-    if (sequence === requestSequence) {
-      deviceConfigList.value = []
-      dataTotal.value = 0
-      coverUrls.value = {}
-      listError.value = error instanceof Error ? error.message : '设备模板加载失败'
-    }
-  } finally {
-    if (sequence === requestSequence) loading.value = false
-  }
-}
-
-// 搜索处理
-const handleQuery = async () => {
-  queryData.value.page = 1
-  await getData()
-}
-
-// 重置搜索
-const handleReset = async () => {
-  queryData.value.page = 1
-  queryData.value.name = ''
-  await getData()
-}
+const {
+  queryData, deviceConfigList, dataTotal, loading, listError, coverUrls, handleQuery, handleReset,
+  copyTarget, copyName, copying, openCopy, submitCopy, handleDelete, handlePageChange, handlePageSizeChange
+} = useTemplateCatalog<GatewayTemplateRow>({
+  templateNative, newIdempotencyKey,
+  loadPage,
+  getAsset: id => fileAssetsNative.get(id),
+  canWrite: () => canWrite.value,
+  edit: id => handleEdit(id),
+  confirm: options => window.$dialog?.warning(options),
+  success: message => window.$message?.success(message),
+  error: (message, options) => window.$message?.error(message, options)
+})
 
 // 新建配置
 const handleAddNew = () => {
@@ -266,91 +201,11 @@ const handleEdit = (id: string) => {
   routerPushByKey('device_config-edit', { query: { id } })
 }
 
-// 复制处理：弹窗取新名称，成功后进入新模板的编辑页
-const copyTarget = ref<{ id: string; name?: string } | null>(null)
-const copyName = ref('')
-const copying = ref(false)
-const openCopy = (row: { id: string; name?: string }) => {
-  if (!canWrite.value) return
-  copyTarget.value = row
-  copyName.value = `${row.name || ''} 副本`.trim()
-}
-const submitCopy = async () => {
-  const target = copyTarget.value
-  const name = copyName.value.trim()
-  if (!target || copying.value) return
-  if (!name) {
-    window.$message?.error('请输入新模板名称')
-    return
-  }
-  copying.value = true
-  try {
-    const { template } = await templateNative.copy(target.id, name, newIdempotencyKey())
-    window.$message?.success('模板已复制')
-    copyTarget.value = null
-    routerPushByKey('device_config-edit', { query: { id: template.id } })
-  } catch (error) {
-    window.$message?.error(templateCopyErrorMessage(error))
-  } finally {
-    copying.value = false
-  }
-}
-
-// 删除处理：先取最新 ETag，再带条件删除；仍有设备使用时服务端拒绝
-const handleDelete = (row: { id: string; name?: string }) => {
-  if (!canWrite.value) return
-  window.$dialog?.warning({
-    title: '删除设备模板',
-    content: `确认删除模板“${row.name || row.id}”？仍有设备使用时不能删除。`,
-    positiveText: '删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        const { etag } = await templateNative.get(row.id)
-        await templateNative.remove(row.id, etag, newIdempotencyKey())
-        window.$message?.success('模板已删除')
-      } catch (error) {
-        if (error instanceof TemplateNativeError && error.status === 409) {
-          // 说明是哪几台设备在用；这一步失败时退回通用提示
-          const references = await templateNative.references(row.id, { pageSize: 5 }).catch(() => null)
-          window.$message?.error(templateInUseMessage(references), { duration: 8000 })
-        } else {
-          window.$message?.error(templateDeleteErrorMessage(error))
-        }
-      } finally {
-        getData()
-      }
-    }
-  })
-}
-
-// 分页处理
-const handlePageChange = (page: number) => {
-  queryData.value.page = page
-  getData()
-}
-
-// 分页大小处理
-const handlePageSizeChange = (pageSize: number) => {
-  queryData.value.pageSize = pageSize
-  queryData.value.page = 1
-  getData()
-}
-
 // 排序处理
 const handleSorterChange = () => {
   // 根据需要实现排序逻辑
 }
 
-// 组件挂载时获取数据
-onMounted(() => {
-  getData()
-})
-
-// 打开时自动刷新页面
-onActivated(() => {
-  getData()
-})
 import { ListOutline, GridOutline as CardIcon } from '@vicons/ionicons5'
 import SvgIcon from '@/components/custom/svg-icon.vue'
 
@@ -539,23 +394,7 @@ const availableViews = [
         />
       </template>
     </AdvancedListLayout>
-    <NModal
-      :show="!!copyTarget"
-      preset="card"
-      title="复制设备模板"
-      style="width: 420px"
-      :mask-closable="!copying"
-      @update:show="(v: boolean) => !v && !copying && (copyTarget = null)"
-    >
-      <p class="mb-2">将复制“{{ copyTarget?.name }}”的当前配置，不复制设备。</p>
-      <NInput v-model:value="copyName" maxlength="128" placeholder="新模板名称" @keyup.enter="submitCopy" />
-      <template #footer>
-        <NSpace justify="end">
-          <NButton :disabled="copying" @click="copyTarget = null">取消</NButton>
-          <NButton type="primary" :loading="copying" @click="submitCopy">复制</NButton>
-        </NSpace>
-      </template>
-    </NModal>
+    <TemplateCopy v-model:target="copyTarget" v-model:name="copyName" :copying="copying" @submit="submitCopy" />
   </div>
 </template>
 

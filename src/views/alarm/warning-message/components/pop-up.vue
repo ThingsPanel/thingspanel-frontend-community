@@ -7,6 +7,7 @@ import { useMessage } from 'naive-ui'
 import { addWarningMessage, editInfo } from '@/service/api/alarm-api'
 import { useNaiveForm } from '@/hooks/common/form'
 import { $t } from '@/locales'
+import { alarmLevels, alarmRequiredFields } from '@tp/alarm-notification/rules'
 export interface Props {
   visible: boolean
   type?: 'add' | 'edit'
@@ -49,20 +50,7 @@ const modalVisible = computed({
   }
 })
 
-const alarmLevel = ref([
-  {
-    label: $t('common.high'),
-    value: 'H'
-  },
-  {
-    label: $t('common.middle'),
-    value: 'M'
-  },
-  {
-    label: $t('common.low'),
-    value: 'L'
-  }
-])
+const alarmLevel = ref(alarmLevels(key => $t(key)))
 const closeModal = () => {
   modalVisible.value = false
   emit('newEdit')
@@ -76,18 +64,7 @@ const formData = ref({
   notification_group_id: 'record-only',
   description: ''
 })
-const rules = {
-  name: {
-    required: true,
-    trigger: ['blur', 'input'],
-    message: $t('common.enterAlarmName')
-  },
-  alarm_level: {
-    required: true,
-    trigger: ['blur', 'change'],
-    message: $t('common.enterAlarmLevel')
-  }
-}
+const rules = alarmRequiredFields($t('common.enterAlarmName'), $t('common.enterAlarmLevel'))
 const saving = ref(false)
 function handleReset(e: Event) {
   e.preventDefault()

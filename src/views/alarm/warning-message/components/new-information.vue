@@ -7,7 +7,7 @@
  * @LastEditTime: 2024-03-20 19:48:13
 -->
 <script setup lang="tsx">
-import { computed, getCurrentInstance, h, reactive, ref } from 'vue'
+import { computed, getCurrentInstance, h, shallowReactive, ref } from 'vue'
 import type { Ref } from 'vue'
 import type { DataTableColumns, PaginationProps } from 'naive-ui'
 import { NButton, NEmpty, NPopconfirm, useMessage } from 'naive-ui'
@@ -59,22 +59,8 @@ function handleEditPwd(row, type) {
 
 const loading = ref(false)
 const message = useMessage()
-const pagination: PaginationProps = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 15, 20, 25, 30],
-  onChange: (page: number) => {
-    pagination.page = page
-    list()
-  },
-  onUpdatePageSize: (pageSize: number) => {
-    pagination.pageSize = pageSize
-    pagination.page = 1
-    list()
-  }
-})
+import { policyColumns, policyPagination, updateEnabled } from '@tp/alarm-notification/policy-table'
+const pagination: PaginationProps = shallowReactive(policyPagination(() => pagination, () => list()))
 
 interface ColumnsData {
   name: string
@@ -119,38 +105,7 @@ async function list() {
 }
 
 const columns: Ref<DataTableColumns<ColumnsData>> = ref([
-  {
-    key: 'name',
-    title: $t('generate.alarm-name'),
-    align: 'left',
-    minWidth: '140px',
-    ellipsis: {
-      tooltip: true
-    }
-  },
-  {
-    key: 'description',
-    title: $t('generate.alarm-description'),
-    align: 'left',
-    minWidth: '180px',
-    ellipsis: {
-      tooltip: true
-    }
-  },
-  {
-    key: 'alarm_level',
-    title: $t('common.alarm_level'),
-    align: 'left',
-    minWidth: '100px',
-    render(row) {
-      if (row.alarm_level === 'H') {
-        return $t('common.high')
-      } else if (row.alarm_level === 'M') {
-        return $t('common.middle')
-      }
-      return $t('common.low')
-    }
-  },
+  ...policyColumns<ColumnsData>($t),
 
   {
     key: 'notification_group_name',
@@ -218,14 +173,7 @@ function handleDeleteTable(rowId) {
 /** 编辑:启动停止 */
 
 async function editInfos() {
-  const { data } = await editInfo(params)
-  if (data) {
-    params.enabled === 'Y' ? message.success($t('common.startSuccess')) : message.success($t('common.stopSuccess'))
-
-    list()
-  } else {
-    params.enabled === 'Y' ? message.error($t('common.startFail')) : message.error($t('common.stopFail'))
-  }
+  await updateEnabled(params, editInfo, message, $t, list)
 }
 
 /** 删除告警 */

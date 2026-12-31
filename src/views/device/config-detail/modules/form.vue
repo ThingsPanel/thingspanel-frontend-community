@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { initializeProtocol } from '@tp/device-management/connection-fields'
 import { ref, watchEffect } from 'vue'
 import type { SelectMixedOption } from 'naive-ui/es/select/src/interface'
 import { find } from 'lodash'
@@ -14,18 +15,7 @@ interface Props {
 
 const props = defineProps<Props>()
 watchEffect(() => {
-  const str = '{}'
-  const thejson = JSON.parse(str)
-  if (props.formElements) {
-    props.formElements.forEach(element => {
-      if (element.type === 'table') {
-        protocol_config.value[element.dataKey] ??= thejson[element.dataKey] || []
-      } else {
-        rules.value[element.dataKey] = element.validate || {}
-        protocol_config.value[element.dataKey] ??= thejson[element.dataKey] || ''
-      }
-    })
-  }
+  initializeProtocol(props.formElements, protocol_config.value, rules.value)
 })
 
 const onCreate = () => {

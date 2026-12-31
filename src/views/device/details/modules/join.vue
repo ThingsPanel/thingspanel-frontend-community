@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { populateVoucher, voucherUpdate } from '@tp/device-management/connection-fields'
 import { defineProps, onMounted, reactive, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import type { FormInst, FormRules } from 'naive-ui'
@@ -87,27 +88,12 @@ onMounted(async () => {
 watchEffect(() => {
   const str = deviceDataStore?.deviceData?.voucher || '{}'
   const thejson = JSON.parse(str)
-  if (formElements.value && Array.isArray(formElements.value)) {
-    formElements.value.forEach(element => {
-      if (element.type === 'table' && Array.isArray(element.array)) {
-        element.array.forEach(subElement => {
-          formRules.value[element.dataKey] = subElement.validate || {}
-          formData[subElement.dataKey] ??= thejson[subElement.dataKey] || ''
-        })
-      } else {
-        formRules.value[element.dataKey] = element.validate || {}
-        formData[element.dataKey] = thejson[element.dataKey] || ''
-      }
-    })
-  }
+  populateVoucher(formElements.value, thejson, formData, formRules.value)
 })
 
 const handleSubmit = async () => {
   await formRef.value?.validate()
-  await updateDeviceVoucher({
-    device_id: props.id,
-    voucher: JSON.stringify(formData)
-  })
+  await updateDeviceVoucher(voucherUpdate(props.id, formData))
   window.$message?.success($t('common.updateSuccess'))
 }
 const copy = async param => {

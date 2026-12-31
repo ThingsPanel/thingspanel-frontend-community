@@ -1,11 +1,17 @@
 <script setup lang="tsx">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import SceneScheduleDialog from '@tp/scene-automation/SceneScheduleDialog.vue'
+import SceneHistory from '@tp/scene-automation/SceneHistory.vue'
+import { nativeSceneHost } from '@tp/scene-automation/runs'
+import { useAuthStore } from '@/store/modules/auth'
+import { automationApiBase } from '@/service/api/automation-base-url'
+import { canManageAutomationRules } from '@/service/api/automation-rule-permissions'
 import type { Ref } from 'vue'
 import { NButton, NCard, NEmpty, NFlex, NPagination, NSpace, useDialog, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { IosSearch } from '@vicons/ionicons4'
 import moment from 'moment'
-import { sceneActive, sceneDel, sceneGet, sceneLog } from '@/service/api/automation-native'
+import { sceneActive, sceneDel, sceneGet } from '@/service/api/automation-native'
 import { useRouterPush } from '@/hooks/common/router'
 import { $t } from '@/locales'
 import { formatDateTime } from '@/utils/common/datetime'
@@ -14,9 +20,10 @@ import { tableThemeOverrides } from '@/utils/table-theme'
 const dialog = useDialog()
 const message = useMessage()
 const { routerPushByKey } = useRouterPush()
-const showLog = ref(false)
-const logDataTotal = ref(0)
-const logData = ref([])
+const scheduledScene = ref<{ id: string; name: string } | null>(null)
+const sceneHistory = ref<InstanceType<typeof SceneHistory> | null>(null)
+const initialRange = (): [number, number] => [moment().subtract(7, 'days').valueOf(), moment().valueOf()]
+const formatRunTime = (date: string) => moment(date).format('YYYY-MM-DD HH:mm:ss')
 // 新建场景
 const sceneAdd = () => {
   routerPushByKey('automation_scene-edit')
@@ -51,7 +58,27 @@ const sceneActivation = async (item: any) => {
     await getData()
   }
 }
-const tableData = ref([])
+const tableData = ref<any[]>([])
+const auth = useAuthStore()
+const apiBase = automationApiBase(import.meta.env.VITE_AUTOMATION_API_BASE_URL)
+const sessionKey = () => auth.token && auth.userInfo.tenant_id
+  ? JSON.stringify([auth.token, auth.userInfo.tenant_id, auth.userInfo.id, auth.userInfo.userId, auth.userInfo.roles, auth.userInfo.authority])
+  : null
+const canManage = () => Boolean(sessionKey() && canManageAutomationRules(auth.userInfo.roles))
+const sceneHost = nativeSceneHost({
+  sessionKey,
+  tenantID: () => auth.userInfo.tenant_id || null,
+  permissionsFor(id) {
+    const granted = canManage() && tableData.value.some(row => row.id === id)
+    return { canRead: granted, canEdit: granted }
+  },
+  request(path, init) {
+    if (!canManage()) throw new Error('无权访问场景')
+    const headers = new Headers(init.headers)
+    headers.set('Authorization', 'Bearer ' + auth.token)
+    return fetch(apiBase + path, { ...init, headers, redirect: 'error', cache: 'no-store' })
+  }
+})
 const queryData = ref({
   name: '',
   page: 1,
@@ -61,8 +88,12 @@ const dataTotal = ref(0)
 const rowKey = (row: { id: string }) => row.id
 
 const listError = ref('')
+let pageRequest = 0
 const getData = async () => {
+  const current = ++pageRequest
+  const session = sessionKey()
   const { data, error } = await sceneGet(queryData.value)
+  if (!session || session !== sessionKey() || current !== pageRequest) return
   listError.value = error?.message || (!data ? '加载场景失败，请重试' : '')
   if (!data || error) return
   tableData.value = data.list
@@ -77,31 +108,8 @@ const handleReset = async () => {
   queryData.value.page = 1
   await getData()
 }
-const logQuery = ref({
-  id: '',
-  page: 1,
-  page_size: 10,
-  time: ref<[number, number]>([moment().subtract(7, 'days').valueOf(), moment().valueOf()]),
-  execution_start_time: '',
-  execution_end_time: '',
-  execution_result: ''
-})
-const getLogList = async () => {
-  if (logQuery.value.time) {
-    logQuery.value.execution_start_time = moment(logQuery.value.time[0]).format()
-    logQuery.value.execution_end_time = moment(logQuery.value.time[1]).format()
-  }
-  const res = await sceneLog(logQuery.value)
-  logData.value = res.data?.list || []
-  logDataTotal.value = res.data?.total || 0
-}
-// 查看日志
-const openLog = (item: any) => {
-  logQuery.value.id = item.id
-  getLogList()
-  showLog.value = true
-}
-// 删除场景
+const openLog = (item: { id: string }) => sceneHistory.value?.open(item.id)
+
 const deleteScene = async (item: any) => {
   dialog.warning({
     title: $t('common.deletePrompt'),
@@ -117,10 +125,6 @@ const deleteScene = async (item: any) => {
     }
   })
 }
-const bodyStyle = ref({
-  width: '1000px'
-})
-
 const columns: Ref<any> = ref([
   {
     key: 'name',
@@ -156,17 +160,21 @@ const columns: Ref<any> = ref([
     key: 'actions',
     title: $t('common.actions'),
     align: 'left',
-    width: '300px',
+    width: '370px',
     render: row => {
       return (
         <NSpace justify={'start'}>
           <NButton size="small" secondary type="primary" onClick={() => sceneActivation(row)}>
             {$t('generate.activate')}
           </NButton>
+          <NButton size="small" quaternary disabled={!sceneHost.permissionsFor(String(row.id))?.canRead}
+            onClick={() => { scheduledScene.value = { id: String(row.id), name: String(row.name) } }}>
+            定时任务
+          </NButton>
           <NButton size="small" quaternary onClick={() => sceneEdit(row)}>
             {$t('common.edit')}
           </NButton>
-          <NButton size="small" quaternary onClick={() => openLog(row)}>
+          <NButton size="small" quaternary disabled={!sceneHost.permissionsFor(String(row.id))?.canRead} onClick={() => openLog(row)}>
             {$t('page.irrigation.time.log.name')}
           </NButton>
           <NButton type="error" quaternary size="small" onClick={() => deleteScene(row)}>
@@ -178,39 +186,13 @@ const columns: Ref<any> = ref([
   }
 ]) as Ref<DataTableColumns<DataService.Data>>
 
-const execution_result_options = ref([
-  {
-    label: $t('custom.device_details.whole'),
-    value: ''
-  },
-  {
-    label: $t('generate.execution-successful'),
-    value: 'S'
-  },
-  {
-    label: $t('generate.execution-failed'),
-    value: 'F'
-  }
-])
-
-const queryLog = () => {
-  logQuery.value.page = 1
-  // eslint-disable-next-line @typescript-eslint/no-use-before-define
-  getLogList()
-}
-
-const logClose = () => {
-  logQuery.value = {
-    id: '',
-    page: 1,
-    page_size: 10,
-    time: [moment().subtract(7, 'days').valueOf(), moment().valueOf()],
-    execution_start_time: '',
-    execution_end_time: '',
-    execution_result: ''
-  }
-}
-getData()
+watch(sessionKey, current => {
+  scheduledScene.value = null
+  tableData.value = []
+  dataTotal.value = 0
+  queryData.value = { name: '', page: 1, page_size: 10 }
+  if (current) void getData()
+}, { immediate: true, flush: 'sync' })
 </script>
 
 <template>
@@ -274,106 +256,25 @@ getData()
         />
       </NFlex>
     </NCard>
-    <n-modal
-      v-model:show="showLog"
-      :style="bodyStyle"
-      preset="card"
-      :title="$t('page.irrigation.time.log.name')"
-      size="huge"
-      :bordered="false"
-      @close="logClose()"
-    >
-      <NFlex class="mb-6">
-        <n-date-picker v-model:value="logQuery.time" type="datetimerange" @update:value="queryLog" />
-        <n-select
-          v-model:value="logQuery.execution_result"
-          :options="execution_result_options"
-          class="max-w-40"
-          :placeholder="$t('generate.select-execution-status')"
-          @update:value="queryLog"
-        ></n-select>
-        <NButton type="primary" @click="queryLog()">{{ $t('common.search') }}</NButton>
-      </NFlex>
-      <n-empty
-        v-if="logDataTotal === 0"
-        size="huge"
-        :description="$t('common.nodata')"
-        class="min-h-60 justify-center"
-      ></n-empty>
-      <template v-else>
-        <NTable size="small" :bordered="false" :single-line="false" class="detail-table mb-6">
-          <thead>
-            <tr>
-              <th>{{ $t('generate.order-number') }}</th>
-              <th class="w-180px">{{ $t('generate.execution-time') }}</th>
-              <th>{{ $t('generate.execution-description') }}</th>
-              <th class="w-120px">{{ $t('generate.execution-status') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(sceneItem, index) in logData" :key="index">
-              <td class="w-100px">{{ index + 1 }}</td>
-              <td>{{ moment(sceneItem['executed_at']).format('yyyy-MM-DD HH:mm:ss') }}</td>
-              <td>{{ sceneItem['detail'] }}</td>
-              <td>
-                <span v-if="sceneItem['execution_result'] === 'S'">{{ $t('generate.execution-successful') }}</span>
-                <span v-if="sceneItem['execution_result'] === 'F'">{{ $t('generate.execution-failed') }}</span>
-                <span v-if="sceneItem['execution_result'] !== 'S' && sceneItem['execution_result'] !== 'F'">
-                  {{ sceneItem['execution_label'] || sceneItem['status'] }}
-                </span>
-              </td>
-            </tr>
-          </tbody>
-        </NTable>
-        <NFlex justify="end">
-          <NPagination
-            v-model:page="logQuery.page"
-            :page-size="logQuery.page_size"
-            :item-count="logDataTotal"
-            @update:page="getLogList"
-          />
-        </NFlex>
-      </template>
-    </n-modal>
+    <SceneScheduleDialog
+      v-if="scheduledScene"
+      :key="scheduledScene.id"
+      :scene="scheduledScene"
+      :host="sceneHost"
+      @close="scheduledScene = null"
+    />
+    <SceneHistory
+      ref="sceneHistory"
+      :scene-host="sceneHost"
+      :initial-range="initialRange"
+      :format-time="formatRunTime"
+      :translate="$t"
+      retry-label="重试"
+    />
   </div>
 </template>
 
 <style scoped>
-.detail-table {
-  width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--tp-edge);
-  border-radius: var(--tp-panel-radius);
-  background: var(--tp-surface);
-  box-shadow: var(--tp-shadow);
-
-  :deep(th),
-  :deep(td) {
-    padding: 12px;
-    color: var(--tp-body);
-    font-size: 14px;
-    line-height: 1.5;
-    border-bottom: 1px solid var(--tp-divider);
-  }
-
-  :deep(th) {
-    height: 44px;
-    background: var(--tp-header);
-    font-weight: 600;
-  }
-
-  :deep(td) {
-    background: var(--tp-surface);
-  }
-
-  :deep(tbody tr:hover > td) {
-    background: var(--tp-tint) !important;
-    box-shadow:
-      inset 0 1px 0 var(--tp-edge),
-      inset 0 -1px 0 var(--tp-edge);
-  }
-}
-
 .content-header {
   display: block;
 }

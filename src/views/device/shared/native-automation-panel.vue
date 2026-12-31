@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import SceneList from '@/views/automation/scene-linkage/modules/dataList.vue'
 import { useRouter } from 'vue-router'
 import { NDrawer, NDrawerContent, NAlert, NButton, NCard, NEmpty, NFlex, NInput, NSelect, NTag } from 'naive-ui'
+import { createBindingActions } from '@tp/device-management/device-bindings'
+import { useBindingForm } from '@tp/device-management/binding-form'
 import { useAuthStore } from '@/store/modules/auth'
 import {
   AutomationNativeError,
@@ -41,15 +43,13 @@ const writing = ref(false)
 const readError = ref('')
 const optionsError = ref('')
 const issues = ref<AutomationIssue[]>([])
-const errorIssues = ref<AutomationIssue[]>([])
 const deviceRules = ref<EffectiveAutomationRule[]>([])
 const templateData = ref<TemplateBindingsResponse | null>(null)
 const rules = ref<AutomationRule[]>([])
+const { errorIssues, selectedRuleId, parameterValues, resetParameters, setParameterValue, fieldIssue, paramsForSubmit } =
+  useBindingForm(rules)
 const totalRules = ref(0)
 const ruleOffset = ref(0)
-const selectedRuleId = ref('')
-const parameterValues = reactive<Record<string, string>>({})
-const pendingKeys = new Map<string, string>()
 let requestGeneration = 0
 
 const selectedRule = computed(() => rules.value.find(rule => rule.id === selectedRuleId.value) ?? null)
@@ -90,14 +90,6 @@ const visibleDeviceRules = computed(() => deviceRules.value.filter(rule => rule.
 const sourceLabel = (source: string) =>
   ({ template: '来自设备模板', device: '本设备绑定', condition: '条件匹配' })[source] || source
 const ruleName = (id: string) => rules.value.find(rule => rule.id === id)?.name || '规则名称暂不可用'
-
-function operationKey(fingerprint: string): string {
-  const existing = pendingKeys.get(fingerprint)
-  if (existing) return existing
-  const key = createAutomationRequestId()
-  pendingKeys.set(fingerprint, key)
-  return key
-}
 
 function openRule(id?: string) {
   if (props.scope === 'template') {
@@ -198,98 +190,26 @@ function togglePicker() {
   choosing.value = !choosing.value
   resetParameters(null)
 }
-function resetParameters(ruleId: string | null) {
-  for (const key of Object.keys(parameterValues)) delete parameterValues[key]
-  const selectedId = ruleId ?? ''
-  const rule = rules.value.find(item => item.id === selectedId)
-  for (const param of rule?.definition.params ?? []) parameterValues[param.key] = ''
-  selectedRuleId.value = selectedId
-  errorIssues.value = []
-}
-
-function setParameterValue(key: string, value: string | null) {
-  parameterValues[key] = value ?? ''
-}
-
-function fieldIssue(field: string) {
-  return errorIssues.value.find(issue => issue.field === field || issue.field.endsWith(`.${field}`))?.message
-}
-
-function paramsForSubmit(): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(parameterValues).filter(
-      (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== ''
-    )
-  )
-}
-
-function isCurrentOperation(generation: number, scope: 'device' | 'template', targetId: string) {
-  return generation === requestGeneration && props.scope === scope && props.targetId === targetId
-}
-
-async function attachRule() {
-  if (!canManage.value || writing.value || !selectedRule.value || unavailable(selectedRule.value)) return
-  const generation = requestGeneration
-  const scope = props.scope
-  const targetId = props.targetId
-  const ruleId = selectedRule.value.id
-  const params = paramsForSubmit()
-  const bodyBase = {
-    scope_type: scope === 'device' ? ('device' as const) : ('device_config' as const),
-    scope_id: targetId,
-    params
-  }
-  const fingerprint = JSON.stringify({ ruleId, scope, targetId, kind, ...bodyBase })
-  writing.value = true
-  errorIssues.value = []
-  try {
-    await automationNative.attach(ruleId, { ...bodyBase, request_id: operationKey(fingerprint) })
-    if (!isCurrentOperation(generation, scope, targetId)) return
-    pendingKeys.delete(fingerprint)
+const { attachRule, detach } = createBindingActions({
+  createRequestId: createAutomationRequestId,
+  target: () => ({ scope: props.scope, targetId: props.targetId, kind }),
+  generation: () => requestGeneration,
+  canWrite: () => canManage.value && !writing.value,
+  ruleId: () => selectedRule.value && !unavailable(selectedRule.value) ? selectedRule.value.id : undefined,
+  params: paramsForSubmit,
+  writing: id => { writing.value = id !== null },
+  setIssues: issues => { errorIssues.value = issues },
+  attach: (id, body) => automationNative.attach(id, body),
+  detach: (id, requestId) => automationNative.detach(id, requestId),
+  reset: () => {
     choosing.value = false
     resetParameters('')
-    writing.value = false
-    await reload()
-  } catch (error) {
-    if (!isCurrentOperation(generation, scope, targetId)) return
-    if (error instanceof AutomationNativeError) errorIssues.value = error.fieldIssues
-    const outcome =
-      error instanceof AutomationNativeError && error.outcomeUnknown
-        ? ' 结果暂不确定，请先刷新核实；重试会沿用本次提交。'
-        : ''
-    readError.value = `${visibleError(error)}${outcome}`
-  } finally {
-    if (isCurrentOperation(generation, scope, targetId)) writing.value = false
-  }
-}
-
-async function detach(binding: AutomationBinding | EffectiveAutomationRule) {
-  const bindingId = 'id' in binding ? binding.id : binding.binding_id
-  if (!canManage.value || writing.value || !bindingId) return
-  const generation = requestGeneration
-  const scope = props.scope
-  const targetId = props.targetId
-  const fingerprint = JSON.stringify({ op: 'detach', bindingId, scope, targetId, kind })
-  writing.value = true
-  errorIssues.value = []
-  try {
-    await automationNative.detach(bindingId, operationKey(fingerprint))
-    if (!isCurrentOperation(generation, scope, targetId)) return
-    pendingKeys.delete(fingerprint)
-    writing.value = false
-    await reload()
-  } catch (error) {
-    if (!isCurrentOperation(generation, scope, targetId)) return
-    if (error instanceof AutomationNativeError) errorIssues.value = error.fieldIssues
-    const outcome =
-      error instanceof AutomationNativeError && error.outcomeUnknown
-        ? ' 结果暂不确定，请先刷新核实；重试会沿用本次提交。'
-        : ''
-    readError.value = `${visibleError(error)}${outcome}`
-  } finally {
-    if (isCurrentOperation(generation, scope, targetId)) writing.value = false
-  }
-}
+  },
+  reload,
+  failure: error => error instanceof AutomationNativeError ? error : undefined,
+  visibleError,
+  report: message => { readError.value = message }
+})
 
 watch(
   () => [props.scope, props.targetId],
