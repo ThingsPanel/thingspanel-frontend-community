@@ -61,9 +61,9 @@
     "@sa/hooks": "workspace:*",
     "@sa/materials": "workspace:*",
     "@sa/utils": "workspace:*",
-    "@tp/alarm-notification": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/alarm-notification",
-    "@tp/device-management": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/device-management",
-    "@tp/scene-automation": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/scene-automation",
+    "@tp/alarm-notification": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#7e3c6363b71a518315ef3b822cb689160cb2a69c&path:/packages/alarm-notification",
+    "@tp/device-management": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#7e3c6363b71a518315ef3b822cb689160cb2a69c&path:/packages/device-management",
+    "@tp/scene-automation": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#7e3c6363b71a518315ef3b822cb689160cb2a69c&path:/packages/scene-automation",
     "@tp/device-foundation": "workspace:0.4.0",
     "@soybeanjs/vue-materials": "0.2.0",
     "@vexip-ui/hooks": "^2.4.0",
@@ -117,10 +117,10 @@
     "vuedraggable": "4.1.0",
     "wangeditor": "4.7.15",
     "xgplayer": "3.0.9",
-    "@tp/platform-management-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-management-ui",
-    "@tp/resource-integration": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/resource-integration",
-    "@tp/thingsvis-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/thingsvis-ui",
-    "@tp/platform-access-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#121b6fe3f2fd19f4ff1ca9bbc7a909360f9597d8&path:/packages/platform-access-ui"
+    "@tp/platform-management-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#7e3c6363b71a518315ef3b822cb689160cb2a69c&path:/packages/platform-management-ui",
+    "@tp/resource-integration": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#7e3c6363b71a518315ef3b822cb689160cb2a69c&path:/packages/resource-integration",
+    "@tp/thingsvis-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#7e3c6363b71a518315ef3b822cb689160cb2a69c&path:/packages/thingsvis-ui",
+    "@tp/platform-access-ui": "git+https://github.com/ThingsPanel/thingspanel-common-components.git#7e3c6363b71a518315ef3b822cb689160cb2a69c&path:/packages/platform-access-ui"
   },
   "devDependencies": {
     "@amap/amap-jsapi-types": "0.0.13",
